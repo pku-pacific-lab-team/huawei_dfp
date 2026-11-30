@@ -6,10 +6,18 @@ from ..operators.moe import MoERoutingPlan
 from .projection import _column_ranges
 
 
-def uniform_stages(c, arch, pp=None, tp=None, ep=None, etp=None):
+def simulated_layers(c, backbone):
+    return range(30, 34) if backbone else range(c["num_hidden_layers"])
+
+
+def uniform_stages(c, arch, pp=None, tp=None, ep=None, etp=None, *, backbone=False):
     small = arch in ("tsp", "tsp_cim")
-    defaults = (61, 16, 128, 1) if small else (4, 4, 8, 1)
-    caps = (c["num_hidden_layers"], c["num_attention_heads"], c["n_routed_experts"], c["moe_intermediate_size"])
+    layers = simulated_layers(c, backbone)
+    if backbone:
+        defaults = (len(layers), 16, 56, 1) if small else (2, 1, 1, 1)
+    else:
+        defaults = (61, 16, 128, 1) if small else (4, 4, 8, 1)
+    caps = (len(layers), c["num_attention_heads"], c["n_routed_experts"], c["moe_intermediate_size"])
     degrees = []
     for value, default, cap in zip((pp, tp, ep, etp), defaults, caps):
         value = min(default, cap) if value is None else value
@@ -18,7 +26,8 @@ def uniform_stages(c, arch, pp=None, tp=None, ep=None, etp=None):
         degrees.append(value)
     pp, tp, ep, etp = degrees
     stages, offset = [], 0
-    for start, end in _column_ranges(c["num_hidden_layers"], pp):
+    for start, end in _column_ranges(len(layers), pp):
+        start, end = layers.start + start, layers.start + end
         moe = end > c["first_k_dense_replace"]
         chips = list(range(offset, offset + (max(tp, ep * etp) if moe else tp)))
         groups = [chips[i * etp : (i + 1) * etp] for i in range(ep)] if moe else []
@@ -27,21 +36,34 @@ def uniform_stages(c, arch, pp=None, tp=None, ep=None, etp=None):
     return stages
 
 
-def recommended_stages(c, arch):
-    if arch not in ("tsp", "tsp_cim"):
-        return uniform_stages(c, arch, pp=31, tp=1, ep=1, etp=1)
+def _tsp_backbone_stage(layer, offset):
+    chips = list(range(offset, offset + 64))
+    attention = chips[:16]
+    groups = [attention[i:i + 2] for i in range(0, len(attention), 2)]
+    groups.extend([chip] for chip in chips[16:])
+    # Each attention pair shards two routed experts. Each dedicated chip owns five.
+    owners = [group for group, ranks in enumerate(groups) for _ in range(2 if len(ranks) == 2 else 5)]
+    return dict(layers=[layer, layer + 1], chips=chips, attention_chips=attention,
+                expert_groups=groups, expert_owners=owners, shared_group=0)
 
-    layers = c["num_hidden_layers"]
+
+def recommended_stages(c, arch, *, backbone=False):
+    layers = simulated_layers(c, backbone)
+    if arch not in ("tsp", "tsp_cim"):
+        return uniform_stages(c, arch, pp=(len(layers) + 1) // 2, tp=1, ep=1, etp=1, backbone=backbone)
+    if backbone:
+        return [_tsp_backbone_stage(layer, stage * 64) for stage, layer in enumerate(layers)]
+
     dense_layers = c["first_k_dense_replace"]
     # Group zero shares the router chip with one routed expert and the shared expert.
     # The remaining groups hold up to five whole routed experts on a dedicated chip.
     owners = [0] + [1 + (expert - 1) // 5 for expert in range(1, c["n_routed_experts"])]
     dedicated_count = max(owners)  # Group numbers 1 through dedicated_count.
     stages, offset = [], 0
-    for layer in range(layers):
+    for layer in layers:
         if layer == 0:
             tp = 16  # The first dense stage also owns the embedding.
-        elif layer == layers - 1:
+        elif layer == c["num_hidden_layers"] - 1:
             tp = 128
         else:
             tp = 8 if layer < dense_layers else 32
@@ -60,10 +82,11 @@ def recommended_stages(c, arch):
     return stages
 
 
-def placements(c, stages):
+def placements(c, stages, *, backbone=False):
     if not isinstance(stages, list) or not stages:
         raise ValueError("Expected a nonempty PP stage list")
-    out, used, start = [], set(), 0
+    layers = simulated_layers(c, backbone)
+    out, used, start = [], set(), layers.start
     allowed = {"layers", "chips", "attention_chips", "expert_groups", "expert_owners", "shared_group"}
 
     def ids(group):
@@ -83,7 +106,7 @@ def placements(c, stages):
             or len(interval) != 2
             or any(type(x) is not int for x in interval)
             or interval[0] != start
-            or not start < interval[1] <= c["num_hidden_layers"]
+            or not start < interval[1] <= layers.stop
         ):
             raise ValueError("PP requires consecutive, ordered, nonempty layers")
         att = item.get("attention_chips", chips)
@@ -140,12 +163,14 @@ def placements(c, stages):
         )
         used.update(chips)
         start = interval[1]
-    if start != c["num_hidden_layers"]:
-        raise ValueError("PP plan must cover all layers")
+    if start != layers.stop:
+        raise ValueError("PP plan must cover all simulated layers")
     return out
 
 
-def route_table(c, request, scenario):
+def route_table(c, request, scenario, *, backbone=False):
+    layers = simulated_layers(c, backbone)
+    moe_layers = range(max(layers.start, c["first_k_dense_replace"]), layers.stop)
     experts, k, groups = c["n_routed_experts"], c["num_experts_per_tok"], c["n_group"]
     width, selected = experts // groups, c["topk_group"]
 
@@ -186,7 +211,7 @@ def route_table(c, request, scenario):
             type(s) is not int
             or not 0 <= s < request.decode_steps
             or type(l) is not int
-            or not c["first_k_dense_replace"] <= l < c["num_hidden_layers"]
+            or l not in moe_layers
             or (s, l) in overrides
         ):
             raise ValueError("Invalid or duplicate step/layer in routing scenario")
@@ -194,7 +219,7 @@ def route_table(c, request, scenario):
     return {
         (s, l): overrides.get((s, l), base)
         for s in range(request.decode_steps)
-        for l in range(c["first_k_dense_replace"], c["num_hidden_layers"])
+        for l in moe_layers
     }
 
 

@@ -35,6 +35,9 @@ def compute_path_cycles(schedule, events, chips, stages, profiles):
             if event.get("kind") in ("tp_all_reduce_sum", "tp_all_gather", "tp_gather"):
                 end = max(times.values())
                 times = dict.fromkeys(event.get("destinations", ids), end)
+        elif node.get("operation") == "input" and deps:
+            # An externally supplied hidden state starts the next serial Decode step.
+            times = dict.fromkeys(node["chips"], max(latest[d] for d in deps))
         elif "deliveries" in event:
             # PP can send different rank replicas independently. Co-located
             # consumers keep the local result without a recorded delivery.
@@ -47,7 +50,7 @@ def compute_path_cycles(schedule, events, chips, stages, profiles):
             times = {chip: ready(deps, chip) for chip in ids}
         finished[name] = times
         latest[name] = max(times.values())
-    return latest["model.logits"]
+    return latest[schedule[-1]["id"]]
 
 
 def tile_metrics(schedule, events, chips, stages, profiles, clock_hz):

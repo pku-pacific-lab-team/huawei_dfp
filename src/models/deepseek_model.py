@@ -48,15 +48,14 @@ class R1Profiles(ModelProfiles):
         return self.bind_reserved(shape, balance, chip["chip_id"], location)
 
 
-def rank_layouts(c, stage):
+def rank_layouts(c, stage, *, backbone=False):
     att = stage["attention_chips"]
     layouts = {chip: {} for chip in stage["chips"]}
-    for field, width in (
-        ("heads", c["num_attention_heads"]),
-        ("dense_columns", c["intermediate_size"]),
-        ("embedding_columns", c["hidden_size"]),
-        ("vocab_columns", c["vocab_size"]),
-    ):
+    fields = [("heads", c["num_attention_heads"])]
+    if not backbone:
+        fields.extend([("dense_columns", c["intermediate_size"]), ("embedding_columns", c["hidden_size"]),
+                       ("vocab_columns", c["vocab_size"])])
+    for field, width in fields:
         for chip, interval in zip(att, _column_ranges(width, len(att)), strict=True):
             layouts[chip][field] = list(interval)
     for i, group in enumerate(stage["expert_groups"]):
@@ -65,7 +64,7 @@ def rank_layouts(c, stage):
     return layouts
 
 
-def inventory(c, request, stages, profiles):
+def inventory(c, request, stages, profiles, *, backbone=False):
     chips = {}
     b, h, k = request.batch, c["hidden_size"], c["num_experts_per_tok"]
     final = request.sequence_length + request.decode_steps
@@ -75,7 +74,7 @@ def inventory(c, request, stages, profiles):
         moe = end - first - dense
         owner_counts = Counter(stage["expert_owners"])
         root = stage["attention_chips"][0]
-        for cid, layout in rank_layouts(c, stage).items():
+        for cid, layout in rank_layouts(c, stage, backbone=backbone).items():
             chip = dict(chip_id=cid, stage=s, layers=[first, end], **layout)
             sizes = {}
 
@@ -95,9 +94,9 @@ def inventory(c, request, stages, profiles):
                         weight(shape, count)
                         add("kv_cache", profiles.alloc(shape, "kv_cache"), count)
                 add("rope_table", profiles.alloc(shape, "rope_table"))
-                if s == 0:
+                if not backbone and s == 0:
                     weight(("embedding", span(chip, "embedding_columns")))
-                if s == len(stages) - 1:
+                if not backbone and s == len(stages) - 1:
                     weight(("head", span(chip, "vocab_columns"), cid == root, False))
             if moe and cid == root:
                 weight(("router", b), moe)
@@ -147,7 +146,7 @@ def inventory(c, request, stages, profiles):
     return chips
 
 
-def reconcile(c, request, stages, length, ledger):
+def reconcile(c, request, stages, length, ledger, *, backbone=False):
     b, h = request.batch, c["hidden_size"]
     q, r, n, d, v = (
         c[key] for key in ("q_lora_rank", "kv_lora_rank", "qk_nope_head_dim", "qk_rope_head_dim", "v_head_dim")
@@ -155,7 +154,8 @@ def reconcile(c, request, stages, length, ledger):
     heads = c["num_attention_heads"]
     common = h * (q + r + d)
     by_head = q * (n + d) + n * r + (2 * r + d) * length + r * v + v * h
-    macs, physical_kv = b * h * c["vocab_size"], 0
+    macs = 0 if backbone else b * h * c["vocab_size"]
+    physical_kv = 0
     for stage in stages:
         for layer in range(*stage["layers"]):
             tp = len(stage["attention_chips"])
@@ -170,9 +170,10 @@ def reconcile(c, request, stages, length, ledger):
                 )
     if macs != ledger:
         raise ValueError(f"R1 MAC conservation failed at length {length}: {ledger} vs {macs}")
-    logical_kv = b * (r + d) * c["num_hidden_layers"]
+    first, stop = stages[0]["layers"][0], stages[-1]["layers"][1]
+    logical_kv = b * (r + d) * (stop - first)
     copies = sum((s["layers"][1] - s["layers"][0]) * (len(s["attention_chips"]) - 1) for s in stages)
-    moe = c["num_hidden_layers"] - c["first_k_dense_replace"]
+    moe = max(0, stop - max(first, c["first_k_dense_replace"]))
     return dict(
         effective_length=length,
         executed_useful_macs=ledger,
@@ -185,15 +186,16 @@ def reconcile(c, request, stages, length, ledger):
     )
 
 
-def _run_deepseek(c, request, architecture, spec, stages, routing, mode, auto_tile=False, *, config_dir=None):
+def _run_deepseek(c, request, architecture, spec, stages, routing, mode, auto_tile=False, *,
+                  config_dir=None, backbone=False):
     if mode not in ("count", "timing") or c["n_shared_experts"] != 1 or c["moe_layer_freq"] != 1:
         raise ValueError("Expected count/timing and one shared expert on every post-dense layer")
     lengths = request.effective_lengths(c)
-    stages = placements(c, stages)
-    routes = route_table(c, request, routing)
+    stages = placements(c, stages, backbone=backbone)
+    routes = route_table(c, request, routing, backbone=backbone)
     planner = R1Profiles(R1Kernels(architecture, spec, "count", c, config_dir=config_dir), c, request)
-    chips = inventory(c, request, stages, planner)
-    schedule, events, ledgers = decode_schedule(c, request, stages, chips, planner, routes)
+    chips = inventory(c, request, stages, planner, backbone=backbone)
+    schedule, events, ledgers = decode_schedule(c, request, stages, chips, planner, routes, backbone=backbone)
     profiles, comparison = planner.evaluate(mode, auto_tile, schedule, events, chips.values(), stages)
     totals = [0] * request.decode_steps
     for chip in chips.values():
@@ -220,6 +222,7 @@ def _run_deepseek(c, request, architecture, spec, stages, routing, mode, auto_ti
     return dict(
         schema_version=1,
         kind="deepseek_decode_model",
+        model_scope="backbone" if backbone else "full",
         model="deepseek_r1",
         architecture=architecture,
         mode=mode,
@@ -237,8 +240,10 @@ def _run_deepseek(c, request, architecture, spec, stages, routing, mode, auto_ti
         intra_chip_handoff_cycles=0,
         capacity_bytes=planner.k.capacity * (planner.k.units if planner.k.resident else 1),
         unit_capacity_bytes=planner.k.capacity if planner.k.resident else None,
-        step_totals=[reconcile(c, request, stages, length, total) for length, total in zip(lengths, totals)],
-        latency_scope="local compute; inter-chip communication and token selection pending",
+        step_totals=[reconcile(c, request, stages, length, total, backbone=backbone)
+                     for length, total in zip(lengths, totals)],
+        latency_scope=("serial hidden-state steps; inter-chip transfers untimed" if backbone else
+                       "local compute; inter-chip communication and token selection pending"),
         **comparison,
     )
 
@@ -257,15 +262,17 @@ def run_deepseek_model(
     mode="timing",
     auto_tile=False,
     config_dir=None,
+    backbone=False,
 ):
     c = load_model("deepseek_r1")
     if stages is None and all(v is None for v in (pp, tp, ep, etp)):
-        stages = recommended_stages(c, architecture)
+        stages = recommended_stages(c, architecture, backbone=backbone)
     elif stages is None:
-        stages = uniform_stages(c, architecture, pp, tp, ep, etp)
+        stages = uniform_stages(c, architecture, pp, tp, ep, etp, backbone=backbone)
     elif any(v is not None for v in (pp, tp, ep, etp)):
         raise ValueError("Use a stage plan or uniform parallelism degrees")
     return dict(
-        _run_deepseek(c, request, architecture, spec, stages, routing, mode, auto_tile, config_dir=config_dir),
+        _run_deepseek(c, request, architecture, spec, stages, routing, mode, auto_tile,
+                      config_dir=config_dir, backbone=backbone),
         source=dict(SOURCES["deepseek_r1"]),
     )

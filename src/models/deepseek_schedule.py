@@ -105,8 +105,7 @@ class DecodeLedger:
                 self.nodes[-1].update(service="external_token_selection", service_cycles=None)
         return n
 
-    def finish(self, last, owner):
-        self.node("model.logits", [last], operation="output", chips=[owner])
+    def finish(self):
         by_id = {row["id"]: row for row in self.events}
         for node in self.nodes:
             for dep in node["depends_on"]:
@@ -170,29 +169,22 @@ def expert_layer(dag, c, request, stage, step, prefix, front, route):
     )
 
 
-def decode_schedule(c, request, stages, chips, planner, routes):
+def decode_schedule(c, request, stages, chips, planner, routes, *, backbone=False):
     dag = DecodeLedger(chips, planner)
     b, h = request.batch, c["hidden_size"]
     first, last = stages[0]["attention_chips"], stages[-1]["attention_chips"]
-    prev = dag.node("request.token_ids", [], operation="input", chips=first[:1])
+    prev = None if backbone else dag.node("request.token_ids", [], operation="input", chips=first[:1])
     for step, length in enumerate(request.effective_lengths(c)):
         prefix = f"step.{step}"
-        source = last[0] if step else first[0]
-        prev = dag.transfer(
-            prefix + "/token_ids",
-            "decode_feedback" if step else "token_distribution",
-            [prev],
-            [(source, d) for d in first],
-            (b,),
-            "INT32",
-        )
-        prev = dag.run(
-            step,
-            prefix + "/embedding",
-            first,
-            lambda chip: ("embedding", span(chip, "embedding_columns")),
-            {"token_ids": [prev]},
-        )
+        if backbone:
+            prev = dag.node(prefix + "/hidden_input", [prev] if step else [], operation="input",
+                            chips=first, shape=[b, h], dtype="INT8")
+        else:
+            source = last[0] if step else first[0]
+            prev = dag.transfer(prefix + "/token_ids", "decode_feedback" if step else "token_distribution",
+                                [prev], [(source, d) for d in first], (b,), "INT32")
+            prev = dag.run(step, prefix + "/embedding", first,
+                           lambda chip: ("embedding", span(chip, "embedding_columns")), {"token_ids": [prev]})
         for si, stage in enumerate(stages):
             ids = stage["attention_chips"]
             if si:
@@ -220,9 +212,14 @@ def decode_schedule(c, request, stages, chips, planner, routes):
                 if not dense:
                     prev = expert_layer(dag, c, request, stage, step, name, prev, routes[step, layer])
 
-        def head(chip):
-            leader = chip["chip_id"] == last[0]
-            return ("head", span(chip, "vocab_columns"), leader, leader and step + 1 < request.decode_steps)
+        if not backbone:
+            def head(chip):
+                leader = chip["chip_id"] == last[0]
+                return ("head", span(chip, "vocab_columns"), leader, leader and step + 1 < request.decode_steps)
 
-        prev = dag.run(step, prefix + "/head", last, head, {"input": [prev]})
-    return dag.finish(prev, last[0])
+            prev = dag.run(step, prefix + "/head", last, head, {"input": [prev]})
+    if backbone:
+        dag.node("model.hidden", [prev], operation="output", chips=last, shape=[b, h], dtype="INT8")
+    else:
+        dag.node("model.logits", [prev], operation="output", chips=last[:1])
+    return dag.finish()

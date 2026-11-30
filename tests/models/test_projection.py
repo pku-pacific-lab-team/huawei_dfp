@@ -124,7 +124,7 @@ class ProjectionTest(unittest.TestCase):
                     "--mode", "count", "--output", str(target)]
             subprocess.run(args, cwd=folder, check=True, capture_output=True)
             previous = target.read_bytes()
-            self.assertEqual(json.loads(previous)["effective_lengths"], [8191, 8192])
+            self.assertEqual(json.loads(previous)["effective_lengths"], [4097, 4098])
             failed = subprocess.run([*args, "--sequence-length", "8192"], cwd=folder, capture_output=True)
             self.assertEqual(failed.returncode, 2)
             self.assertEqual(target.read_bytes(), previous)

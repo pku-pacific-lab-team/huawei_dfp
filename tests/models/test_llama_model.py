@@ -177,7 +177,7 @@ class LlamaModelTest(unittest.TestCase):
             subprocess.run(cmd, cwd=tmp, check=True, capture_output=True)
             original = [p.read_bytes() for p in (output,comm)]
             compute, communication = [json.loads(s) for s in original]
-            self.assertEqual(compute["effective_lengths"], [8191])
+            self.assertEqual(compute["effective_lengths"], [4097])
             self.assertEqual(communication["kind"], "llama_communication")
             self.assertEqual(compute["stages"], communication["stages"])
             self.assertTrue(communication["events"])

@@ -9,6 +9,7 @@ import sys
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from .cli import supplied_option
+from .model_chart import refresh_cycle_chart, report_filename
 from ..models.block_graph import BlockCapacityError
 from ..models.config import DecodeRequest
 from ..models.deepseek_model import run_deepseek_model
@@ -17,6 +18,7 @@ from ..models.llama_model import run_llama_model
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL_FLAGS = (
+    "--backbone",
     "--plan",
     "--pp",
     "--tp",
@@ -34,6 +36,8 @@ MODEL_FLAGS = (
 def add_model_arguments(parser):
     group = parser.add_argument_group("whole-model Decode")
     group.add_argument("--model", choices=("llama3_70b", "deepseek_r1"))
+    group.add_argument("--backbone", action="store_true",
+                       help="Simulate hidden states through LLaMA blocks 0-63 or DeepSeek MoE blocks 30-33")
     group.add_argument("--plan", type=Path, help="JSON array of PP stages and physical chip groups")
     for flag, description in (("pp", "pipeline stages"), ("tp", "attention/dense ranks"),
                               ("ep", "expert groups"), ("etp", "ranks per expert group")):
@@ -76,6 +80,8 @@ def write_model_reports(report, output, network, *, communication_kind=None):
     }
     if "configuration" in report:
         communication["configuration"] = report["configuration"]
+    if "model_scope" in report:
+        communication["model_scope"] = report["model_scope"]
     communication.update(kind=communication_kind or report["model"] + "_communication",
                          events=report["communication_events"])
     compute = {k: v for k, v in report.items() if k != "communication_events"}
@@ -127,11 +133,13 @@ def model_run(args, arch, load_spec, argv=None):
         raise ValueError("Expected an array of PP stages")
     request = DecodeRequest.for_model(args.model, args.batch, args.sequence_length, args.decode_steps)
     options = dict(stages=stage_plan, pp=args.pp, tp=args.tp, mode=args.mode, auto_tile=args.auto_tile,
-                   config_dir=args.config_dir)
+                   config_dir=args.config_dir, backbone=args.backbone)
+    model_name = args.model + ("_backbone" if args.backbone else "")
+    filename = report_filename(arch, args.model, args.mode, args.backbone, args.auto_tile)
     output = (
         Path(args.output)
         if supplied_option("--output", argv)
-        else ROOT / "results" / "issue4" / f"{arch}_{args.model}_{args.mode}{'_auto_tile' if args.auto_tile else ''}.json"
+        else ROOT / "results" / "issue4" / filename
     )
     network = args.communication_output or output.with_suffix(".communication.json")
     try:
@@ -150,5 +158,11 @@ def model_run(args, arch, load_spec, argv=None):
     except BlockCapacityError as exc:
         print(json.dumps(dict(status="insufficient_capacity", **exc.to_dict())), file=sys.stderr)
         return 2
-    print(f"{arch} | {args.model} | {len(report['chips'])} chips | {output} | {network}")
+    print(f"{arch} | {model_name} | {len(report['chips'])} chips | {output} | {network}")
+    if args.mode == "timing" and output.name == filename:
+        chart = refresh_cycle_chart(output.parent, backbone=args.backbone, auto_tile=args.auto_tile)
+        if chart:
+            print(chart)
+        else:
+            print("Chart pending: all four architectures need comparable timing reports for both models.")
     return 0

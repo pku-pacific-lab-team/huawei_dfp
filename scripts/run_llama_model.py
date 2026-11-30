@@ -18,6 +18,7 @@ from src.runtime.model_cli import write_model_reports
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--architecture", choices=tuple(BACKENDS), required=True)
+    parser.add_argument("--backbone", action="store_true", help="Simulate decoder blocks 0-63 on hidden states")
     parser.add_argument("--plan", type=Path, help="JSON list of stages with half-open layers and ordered chip IDs")
     parser.add_argument("--pp", type=int, help="Number of stages for uniform placement")
     parser.add_argument("--tp", type=int, help="Chips per stage for uniform placement")
@@ -30,7 +31,8 @@ def main(argv=None):
     parser.add_argument("--communication-output", type=Path)
     args = parser.parse_args(argv)
     suffix = "_auto_tile" if args.auto_tile else ""
-    output = args.output or ROOT / "results" / "issue4" / f"{args.architecture}_llama_model_{args.mode}{suffix}.json"
+    model_name = "llama_model_backbone" if args.backbone else "llama_model"
+    output = args.output or ROOT / "results" / "issue4" / f"{args.architecture}_{model_name}_{args.mode}{suffix}.json"
     network = args.communication_output or output.with_suffix(".communication.json")
     try:
         if output.resolve() == network.resolve():
@@ -42,7 +44,8 @@ def main(argv=None):
                 raise ValueError("Expected a JSON list of PP stages")
         request = DecodeRequest(args.batch, args.sequence_length, args.decode_steps)
         report = run_llama_model(request, args.architecture, load_hardware(args.architecture),
-                                 stages=stages, pp=args.pp, tp=args.tp, mode=args.mode, auto_tile=args.auto_tile)
+                                 stages=stages, pp=args.pp, tp=args.tp, mode=args.mode, auto_tile=args.auto_tile,
+                                 backbone=args.backbone)
         write_model_reports(report, output, network, communication_kind="llama_communication")
     except BlockCapacityError as exc:
         parser.exit(2, json.dumps(dict(status="insufficient_capacity", **exc.to_dict())) + "\n")

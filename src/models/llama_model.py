@@ -7,7 +7,7 @@ from functools import lru_cache
 from .block_graph import BlockCapacityError
 from .config import SOURCES, load_model
 from .configuration import model_configuration
-from .compute_path import tile_metrics
+from .compute_path import compute_path_cycles, tile_metrics
 from .decoder_kernels import DecoderKernels
 from .llama_block import RankBlock, layer_work, tp_layout
 from .llama_placement import Endpoints, recommended_plan, uniform_plan, validate_plan
@@ -85,6 +85,8 @@ class ModelProfiles:
             profiles = self.execute(self.k)
             if mode == "timing":
                 profiles = self.execute(self.k.for_timing())
+                cycles = compute_path_cycles(schedule, events, chips, stages, profiles)
+                return profiles, {"critical_path_cycles": cycles}
             return profiles, {}
         if mode != "timing":
             raise ValueError("--auto-tile requires timing mode to compare candidates")
@@ -111,10 +113,12 @@ class ModelProfiles:
                           selected_policy="per_node" if use_tuned else "default", saved_cycles=saved,
                           latency_reduction_fraction=saved / original["critical_path_cycles"] if baseline else None,
                           profile_trials=trials)
-        return tuned if use_tuned else baseline, {"tile_search": comparison}
+        return tuned if use_tuned else baseline, {
+            "tile_search": comparison, "critical_path_cycles": selected["critical_path_cycles"],
+        }
 
 
-def place_chips(config, lengths, stages, profiles):
+def place_chips(config, lengths, stages, profiles, *, backbone=False):
     chips = []
     final = lengths[-1]
     for stage_id, stage in enumerate(stages):
@@ -137,12 +141,12 @@ def place_chips(config, lengths, stages, profiles):
             }
             chip = {k: v for k, v in layout.items() if k != "profile"}
             chip.update(stage=stage_id, rank=rank, layers=[start,end], steps=[])
-            if stage_id == 0:
+            if not backbone and stage_id == 0:
                 lo, hi = hidden_slices[rank]
                 chip["embedding_hidden_columns"] = [lo, hi]
                 embed = ("embedding", hi-lo)
                 breakdown["embedding_weight"] = resident(profiles.shapes(*embed), "weight")
-            if stage_id == len(stages)-1:
+            if not backbone and stage_id == len(stages)-1:
                 lo, hi = vocab_slices[rank]
                 chip["logit_vocab_range"] = [lo, hi]
                 head = ("head", hi-lo, rank == 0)
@@ -155,26 +159,26 @@ def place_chips(config, lengths, stages, profiles):
                     return profiles.bind(shape, breakdown, chip["chip_id"], f"stage.{stage_id}/{label}/length.{length}")
 
                 step = {}
-                if stage_id == 0:
+                if "embedding_weight" in breakdown:
                     step["embedding"] = bind(embed, "embedding")
                 step["block"] = bind((*block, length), f"layer.{start}")
-                if stage_id == len(stages)-1:
+                if "final_norm_and_lm_head" in breakdown:
                     step["head"] = bind((*head, length != final and rank == 0), "head")
                 chip["steps"].append(step)
             chips.append(chip)
     return chips
 
 
-def _run_model(config, request, arch, spec, stages, mode, auto_tile=False, *, config_dir=None):
+def _run_model(config, request, arch, spec, stages, mode, auto_tile=False, *, config_dir=None, backbone=False):
     lengths = request.effective_lengths(config)
     validate_plan(stages, config)
     if mode not in ("timing", "count") or config.get("tie_word_embeddings", False):
         raise ValueError("Expected count or timing mode and untied LLaMA embedding weights")
     planner = ModelProfiles(DecoderKernels(arch, spec, "count", config_dir=config_dir), config, request)
-    chips = place_chips(config, lengths, stages, planner)
+    chips = place_chips(config, lengths, stages, planner, backbone=backbone)
     structure = {name: {"nodes": graph.nodes, "tensors": graph.tensors}
                  for name, (graph, _, _) in planner.graphs.items()}
-    schedule, events = model_schedule(config, request, stages, chips, structure)
+    schedule, events = model_schedule(config, request, stages, chips, structure, backbone=backbone)
     profiles, comparison = planner.evaluate(mode, auto_tile, schedule, events, chips, stages)
     for chip in chips:
         peak = None
@@ -198,7 +202,7 @@ def _run_model(config, request, arch, spec, stages, mode, auto_tile=False, *, co
         kv_heads[chip["stage"]] += hi-lo
     totals = []
     for index, length in enumerate(lengths):
-        head_macs = request.batch * config["hidden_size"] * config["vocab_size"]
+        head_macs = 0 if backbone else request.batch * config["hidden_size"] * config["vocab_size"]
         work = Counter(logical_useful_macs=head_macs, executed_useful_macs=head_macs)
         for i, stage in enumerate(stages):
             count = stage["layers"][1] - stage["layers"][0]
@@ -208,20 +212,29 @@ def _run_model(config, request, arch, spec, stages, mode, auto_tile=False, *, co
             raise ValueError("Placed chip MACs disagree with decoder layers, KV replicas and the output projection")
         totals.append(dict(effective_length=length, **work))
     return dict(schema_version=1, kind="llama_decode_model", mode=mode, architecture=arch, request=asdict(request),
+                model_scope="backbone" if backbone else "full",
                 configuration=model_configuration(planner.k),
                 resources=planner.k.resources, stages=stages, chips=chips, profiles=profiles, schedule=schedule,
                 effective_lengths=list(lengths), cache_capacity_tokens=lengths[-1], intra_chip_handoff_cycles=0,
                 step_totals=totals, communication_events=events,
-                latency_scope="per-chip local compute; network and token selection pending", **comparison)
+                latency_scope=("serial hidden-state steps; inter-chip transfers untimed" if backbone else
+                               "per-chip local compute; network and token selection pending"), **comparison)
 
 
 def run_llama_model(request, architecture, spec, *, stages=None, pp=None, tp=None, mode="timing",
-                    auto_tile=False, config_dir=None):
+                    auto_tile=False, config_dir=None, backbone=False):
     config = load_model("llama3_70b")
-    if stages is None and pp is None and tp is None:
+    if backbone:
+        # Keep original layer numbering and all per-layer dimensions for blocks 0-63.
+        config = dict(config, num_hidden_layers=64)
+    if stages is None and pp is None and tp is None and not backbone:
         stages = recommended_plan(config["num_hidden_layers"], architecture)
     elif stages is None:
-        default_pp, default_tp = (40,16) if architecture in ("tsp", "tsp_cim") else (2,2)
+        small = architecture in ("tsp", "tsp_cim")
+        if backbone:
+            default_pp, default_tp = (config["num_hidden_layers"], 4) if small else (2, 1)
+        else:
+            default_pp, default_tp = (40, 16) if small else (2, 2)
         pp = default_pp if pp is None else pp
         tp = default_tp if tp is None else tp
         if type(tp) is not int or not 1 <= tp <= config["num_attention_heads"]:
@@ -229,5 +242,6 @@ def run_llama_model(request, architecture, spec, *, stages=None, pp=None, tp=Non
         stages = uniform_plan(config["num_hidden_layers"], pp, tp)
     elif pp is not None or tp is not None:
         raise ValueError("Use an explicit stage plan or the uniform PP and TP options")
-    result = _run_model(config, request, architecture, spec, stages, mode, auto_tile, config_dir=config_dir)
+    result = _run_model(config, request, architecture, spec, stages, mode, auto_tile,
+                        config_dir=config_dir, backbone=backbone)
     return dict(result, model="llama3_70b", source=dict(SOURCES["llama3_70b"]))

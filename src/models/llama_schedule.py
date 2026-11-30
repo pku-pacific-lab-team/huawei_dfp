@@ -2,7 +2,7 @@
 from math import prod
 
 
-def model_schedule(config, request, stages, chips, profiles):
+def model_schedule(config, request, stages, chips, profiles, *, backbone=False):
     b, h, vocab = request.batch, config["hidden_size"], config["vocab_size"]
     schedule, events = [], []
     groups = [[] for _ in stages]
@@ -61,13 +61,17 @@ def model_schedule(config, request, stages, chips, profiles):
                       input_shards=shards, destinations=ids if embedding else ids[:1])
         return name
 
-    prev = node("request.token_ids", 0, [], operation="input", owner_chip=first[0])
+    prev = None if backbone else node("request.token_ids", 0, [], operation="input", owner_chip=first[0])
     for step in range(request.decode_steps):
         prefix = f"step.{step}/"
-        source = first[0] if step == 0 else last[0]
-        prev = transfer(prefix+"token_ids", 0, prev, [(source,dst) for dst in first], [b], "INT32",
-                        "token_distribution" if step == 0 else "decode_feedback")
-        prev = instance(step, 0, "embedding", prefix+"embedding", prev)
+        if backbone:
+            prev = node(prefix+"hidden_input", 0, [prev] if step else [], operation="input",
+                        chips=first, shape=[b,h], dtype="INT8")
+        else:
+            source = first[0] if step == 0 else last[0]
+            prev = transfer(prefix+"token_ids", 0, prev, [(source,dst) for dst in first], [b], "INT32",
+                            "token_distribution" if step == 0 else "decode_feedback")
+            prev = instance(step, 0, "embedding", prefix+"embedding", prev)
         for s, stage in enumerate(stages):
             if s:
                 prev_ids = stages[s-1]["chips"]
@@ -75,13 +79,15 @@ def model_schedule(config, request, stages, chips, profiles):
                 prev = transfer(prefix+f"pp.{s-1}.{s}", s, prev, routes, [b,h], "INT8", "pp_activation")
             for layer in range(*stage["layers"]):
                 prev = instance(step, s, "block", prefix+f"layer.{layer}", prev)
-        prev = instance(step, len(stages)-1, "head", prefix+"head", prev)
+        if not backbone:
+            prev = instance(step, len(stages)-1, "head", prefix+"head", prev)
+    if backbone:
+        node("model.hidden", len(stages)-1, [prev], operation="output", chips=last, shape=[b,h], dtype="INT8")
+    else:
+        node("model.logits", len(stages)-1, [prev], operation="output", owner_chip=last[0])
     by_name = {e["id"]: e for e in events}
     for n in schedule:
         for dep in n["depends_on"]:
             if dep in by_name:
                 by_name[dep]["consumers"].append(n["id"])
-    if prev in by_name:
-        by_name[prev]["consumers"].append("model.logits")
-    node("model.logits", len(stages)-1, [prev], operation="output", owner_chip=last[0])
     return schedule, events

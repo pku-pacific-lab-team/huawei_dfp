@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.verification import discover, fingerprints, output_directory, run_tests, save
 from src.models.compute_path import compute_path_cycles
+from src.runtime.model_chart import refresh_cycle_chart
 
 
 def require(condition, message):
@@ -145,7 +146,7 @@ def audit_token_shards(profile, final_length):
 def audit(model, r, comm, *, routing="spread"):
     is_r1 = model == "deepseek_r1"
     small = r["architecture"] in ("tsp", "tsp_cim")
-    initial = 131072 if is_r1 else 8190
+    initial = 131072 if is_r1 else 4096
     lengths = [initial + 1, initial + 2]
     if is_r1 and small:
         for profile in r["profiles"].values():
@@ -380,6 +381,11 @@ def main(argv=None):
     report["snapshot_unchanged_during_run"] = source_snapshot(ROOT) == before
     if not report["snapshot_unchanged_during_run"]:
         report["status"] = "failed"
+    if report["status"] == "passed":
+        for auto_tile in (False, True):
+            chart = refresh_cycle_chart(out, auto_tile=auto_tile)
+            if chart:
+                print(chart)
     save(out / "acceptance.json", report)
     return int(report["status"] != "passed")
 

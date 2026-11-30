@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "configs" / "models"
-DEFAULT_INITIAL_KV = {"llama3_70b": 8190, "deepseek_r1": 131072}
+DEFAULT_INITIAL_KV = {"llama3_70b": 4096, "deepseek_r1": 131072}
 SOURCES = {
     "llama3_70b": {
         "repository": "meta-llama/Meta-Llama-3-70B",

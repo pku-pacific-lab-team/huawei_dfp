@@ -24,7 +24,18 @@ python tsp_cim.py --load-overlap serialized
 
 整模计时可加 `--auto-tile`。例如 `python tpu.py --model deepseek_r1 --auto-tile` 会在同一请求、放置和路由下比较软件分块，输出默认与选中方案的计算关键路径时延、容量峰值和逐算子候选。[软件分块搜索与报告字段](validation/issue4/README.md#整模软件分块搜索)
 
-Issue #4 的四个架构入口均支持 `--model llama3_70b` 和 `--model deepseek_r1`。默认运行单请求的两步 Decode，LLaMA3-70B 从 8,190 个已有 KV 位置开始，DeepSeek-R1 从 131,072 个开始。Ascend 和 TPU 的 DeepSeek-R1 使用相同的 PP31、TP1、EP1 放置。TSP 和 TSP-CIM 均按片均分注意力头，LLaMA 使用 PP78、336 片，DeepSeek-R1 使用 PP61、EP52、4,942 片，共享专家与路由器同片。运行 `python scripts/verify_issue4.py` 可复现四架构、两模型的独立验收。[默认分片表、路由文件和报告字段](validation/issue4/README.md)
+Issue #4 的四个架构入口均支持 `--model llama3_70b` 和 `--model deepseek_r1`。默认运行单请求的两步 Decode，LLaMA3-70B 从 4,096 个已有 KV 位置开始，DeepSeek-R1 从 131,072 个开始。Ascend 和 TPU 的 DeepSeek-R1 使用相同的 PP31、TP1、EP1 放置。TSP 和 TSP-CIM 均按片均分注意力头，LLaMA 使用 PP78、336 片，DeepSeek-R1 使用 PP61、EP52、4,942 片，共享专家与路由器同片。运行 `python scripts/verify_issue4.py` 可复现四架构、两模型的独立验收。[默认分片表、路由文件和报告字段](validation/issue4/README.md)
+
+在上述命令中加 `--backbone` 可直接输入隐藏状态，仿真 LLaMA 第 0–63 层或 DeepSeek 第 30–33 层（四个连续 MoE 层）。TSP 和 TSP-CIM 默认各用 256 片：LLaMA 每层 4 片，DeepSeek 每层 64 片。Ascend 和 TPU 对相同的层各用 2 片。[放置与计算周期](validation/issue4/README.md#主体层仿真)
+
+在工程根目录运行以下命令，每条命令都会仿真四个架构上的两个模型，并在 `results/issue4/` 生成一张分组柱状图。横轴依次为 Ascend、TPU、TSP、TSP-CIM，蓝色为 LLaMA3-70B，橙色为 DeepSeek-R1。纵轴按对数刻度显示两步 Decode 的关键路径总周期，每根柱标有准确周期数。
+
+```powershell
+python scripts/run_models.py             # 整模，生成 model_cycles_full.svg
+python scripts/run_models.py --backbone  # 主体层，生成 model_cycles_backbone.svg
+```
+
+逐个运行架构入口时，同一目录下本模式的八份标准命名 timing 报告齐全、请求配置一致后，也会自动更新对应图。`--mode count` 只生成计数报告，`--auto-tile` 的图另存为带 `_auto_tile` 后缀的文件。
 
 | 入口 | 原生 GEMM 执行范围 | 原生模型能力 |
 | --- | --- | --- |
