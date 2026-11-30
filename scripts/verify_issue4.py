@@ -117,15 +117,44 @@ def audit_placement(r, is_r1, small):
                     "Routed expert placement")
 
 
-def audit(model, r, comm):
+def audit_token_shards(profile, final_length):
+    nodes = {n["id"]: n for n in profile["nodes"]}
+    if "kv.append" not in nodes:
+        return
+    tensors = profile["tensors"]
+    append = nodes["kv.append"]
+    length = append["token_interval"][1]
+    slot, owner = divmod(length - 1, 2)
+    local = [(length + 1) // 2, length // 2]
+    require((append["owner_unit"], append["local_slot"]) == (owner, slot)
+            and append["appended_bytes_per_unit"] == [576 if i == owner else 0 for i in (0, 1)]
+            and append["valid_tokens_per_unit"] == local, "Interleaved MLA append")
+    for name in ("latent.cache", "position.cache"):
+        cache = tensors[name]
+        require(cache["first_token_per_unit"] == [0, 1] and cache["token_stride"] == 2
+                and cache["token_capacity_per_unit"] == [(final_length + 1) // 2, final_length // 2],
+                "Fixed hemisphere KV ownership")
+    require(nodes["content.score"]["unit_output_columns"] == nodes["position.score"]["unit_output_columns"]
+            == nodes["softmax"]["unit_widths"] == tensors["prob"]["unit_row_widths"]
+            == nodes["pv.partial"]["unit_k"] == local, "QK / Softmax / PV token shards")
+    require(nodes["pv"]["depends_on"] == ["pv.partial"] and nodes["weighted"]["depends_on"] == ["pv"]
+            and nodes["pv"]["action_counts"]["int32_add"]["count"] == tensors["pv"]["numel"],
+            "Per-head INT32 PV reduction before conversion")
+
+
+def audit(model, r, comm, *, routing="spread"):
     is_r1 = model == "deepseek_r1"
     small = r["architecture"] in ("tsp", "tsp_cim")
     initial = 131072 if is_r1 else 8190
     lengths = [initial + 1, initial + 2]
+    if is_r1 and small:
+        for profile in r["profiles"].values():
+            audit_token_shards(profile, lengths[-1])
     require(
-        all(r[key] == comm[key] for key in ("source", "model", "architecture", "mode", "request", "stages")),
+        all(r[key] == comm[key] for key in ("source", "model", "architecture", "mode", "request", "stages", "configuration")),
         "Mismatched compute and communication reports",
     )
+    require(r["configuration"]["routing"] == (routing if is_r1 else None), "Unexpected routing configuration")
     require(r["request"] == dict(batch=1, sequence_length=initial, decode_steps=2)
             and r["effective_lengths"] == lengths and r["cache_capacity_tokens"] == lengths[-1], "Decode lengths")
     audit_placement(r, is_r1, small)
@@ -235,7 +264,7 @@ def case(arch, model, out):
         (count, cm), (timed, tm) = runs
         require(
             count["stages"] == timed["stages"] and count["step_totals"] == timed["step_totals"]
-            and cm["events"] == tm["events"], "Mode consistency"
+            and count["configuration"] == timed["configuration"] and cm["events"] == tm["events"], "Mode consistency"
         )
         for key, p in timed["profiles"].items():
             q = count["profiles"][key]
@@ -288,7 +317,7 @@ def case(arch, model, out):
             clustered, network = invoke(
                 arch, model, folder / f"{arch}_{model}_concentrated.json", "count", "--routing", "concentrated"
             )
-            audit(model, clustered, network)
+            audit(model, clustered, network, routing="concentrated")
 
             def distribution(r, net):
                 layer = "step.0/layer.3"

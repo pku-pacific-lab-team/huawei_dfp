@@ -1,6 +1,9 @@
 """Absorbed MLA with head-parallel projections and replicated compressed caches."""
 
+from dataclasses import replace
 from math import log, sqrt
+
+from ..runtime.blocks import gemm_storage_shape
 
 from .block_graph import BlockGraph, widths
 from .llama_block import RankBlock
@@ -32,9 +35,13 @@ class MLARank(RankBlock):
             rhs = self.tensor(name + ".weight", (self.q, k, n), "INT8", [self.q * v for v in weights], "weight")
         else:
             rhs = cache
-            self.reserve(rhs, [self.b * v for v in weights])
+            if "token_stride" not in self.tensors[rhs]:
+                self.reserve(rhs, [self.b * v for v in weights])
         shape = (self.b, self.q * n) if flatten else (self.b, self.q, n)
         result = self.tensor(name, shape, "INT32", [rows * v for v in out])
+        if cache is not None and "token_stride" in self.tensors[cache]:
+            # Output columns are local token slots of *each head*, including odd tails.
+            self.tensors[result]["unit_row_widths"] = ns
         runs = [self.k.kernel("gemm", 1, k, w) if w else None for w in ns]
         self.emit(name, [x, rhs], [result], [("head_gemm", runs, rows)], unit_output_columns=ns)
         return result
@@ -64,6 +71,9 @@ class MLARank(RankBlock):
         )
         return caches
 
+    def pv(self, prob, latent_cache):
+        return self.head_matrix("pv", prob, self.length, self.latent, latent_cache)
+
     def attention(self, x):
         q = self.rms("q_norm", self.matrix("q.down", x, self.qrank))
         qc = self.cast("q.content", self.matrix("q.content.up", q, self.q * self.nope), "INT8")
@@ -86,7 +96,7 @@ class MLARank(RankBlock):
         scaled = self.element("scale", [score], "FP32", "scale_fp32", self.scale)
         self.nodes[-1]["scale"] = self.scale
         prob = self.cast("prob", self.normalize("softmax", scaled, "softmax"), "INT8")
-        weighted = self.cast("weighted", self.head_matrix("pv", prob, self.length, self.latent, lc), "INT8")
+        weighted = self.cast("weighted", self.pv(prob, lc), "INT8")
         return self.cast(
             "context", self.head_matrix("value.up", weighted, self.latent, self.value, flatten=True), "INT8"
         )
@@ -101,3 +111,72 @@ class MLARank(RankBlock):
         normalized = self.rms("ffn_norm", skip)
         self.emit("moe.inputs", [skip, normalized], [])
         return self
+
+
+class TokenShardedMLARank(MLARank):
+    """One local [batch, token slot, channel] cache per component and hemisphere."""
+
+    def cache(self, latent, pos):
+        position = self.length - 1
+        slot, owner = divmod(position, self.u)
+        capacities = widths(self.capacity_length, self.u)
+        lengths = widths(self.length, self.u)
+        caches, phases = [], []
+        for name, width, src in (("latent", self.latent, latent), ("position", self.d, pos)):
+            shapes = []
+            for capacity in capacities:
+                # QK reads the transposed rectangle; PV reads it in token-major order.
+                # Both axes of latent may be a native GEMM N (CIM pads N to macro width).
+                _, channels, slots = gemm_storage_shape(1, width, capacity, self.k.arch, self.k.spec)
+                if name == "latent":
+                    _, _, channels = gemm_storage_shape(1, capacity, width, self.k.arch, self.k.spec)
+                shapes.append([slots, channels])
+            sizes = [self.b * self.k.size(n * w) for n, w in shapes]
+            cache = self.tensor(name + ".cache", (self.b, 1, self.capacity_length, width), "INT8", sizes, "kv_cache")
+            self.tensors[cache].update(token_stride=self.u, first_token_per_unit=list(range(self.u)),
+                                       token_capacity_per_unit=capacities, padded_slot_channel_shapes=shapes)
+            caches.append(cache)
+            # Assemble the whole new row at its owner across the zero-time handoff.
+            self.reserve(src, [self.b * width if i == owner else 0 for i in range(self.u)])
+            runs = [None] * self.u
+            runs[owner] = self.k.kernel("cache_component", self.b, width, slot + 1, capacities[owner])
+            phases.append((name + "_append", runs, 1))
+        payload = self.b * (self.latent + self.d)
+        self.emit("kv.append", [latent, pos, *caches], [], phases, updates=caches,
+                  token_interval=[position, self.length], owner_unit=owner, local_slot=slot,
+                  valid_tokens_per_unit=lengths, appended_bytes=payload,
+                  appended_bytes_per_unit=[payload if i == owner else 0 for i in range(self.u)])
+        return caches
+
+    def pv(self, prob, latent_cache):
+        lengths = self.tensors[prob]["unit_row_widths"]
+        rows = self.b * self.q
+        storage = [self.k.gemm_bytes(1, length, self.latent) if length else (0, 0, 0) for length in lengths]
+        self.reserve(prob, [rows * a for a, _, _ in storage])
+        shape = (self.b, self.q, self.latent)
+        active = [i for i, length in enumerate(lengths) if length]
+        name = "pv.partial" if len(active) > 1 else "pv"
+        partial = self.tensor(name, shape, "INT32", [rows * c for _, _, c in storage])
+        runs = [self.k.kernel("gemm", 1, length, self.latent) if length else None for length in lengths]
+        self.emit(name, [prob, latent_cache], [partial], [("local_token_gemm", runs, rows)], unit_k=lengths)
+        leader_widths = [self.latent] + [0] * (self.u - 1)
+        if len(active) == 1:
+            self.tensors[partial]["unit_row_widths"] = leader_widths
+            return partial
+
+        out = self.tensor("pv", shape, "INT32", [rows * 4 * w for w in leader_widths])
+        self.tensors[out]["unit_row_widths"] = leader_widths
+        merge = self.k.kernel("add_partial", self.latent)
+        vector_bytes = self.k.size(4 * self.latent)
+        phases = []
+        while len(active) > 1:
+            runs = [None] * self.u
+            for receiver in active[:-1:2]:
+                # Stage one peer vector per head. Intermediate merges also need a
+                # disjoint destination; the last merge writes the materialized output.
+                scratch = vector_bytes if len(active) == 2 else 2 * vector_bytes
+                runs[receiver] = replace(merge, extra_workspace=scratch)
+            phases.append(("sum_partial_latent", runs, rows))
+            active = active[::2]
+        self.emit("pv", [partial], [out], phases, reduction_dtype="INT32", result_unit=0)
+        return out

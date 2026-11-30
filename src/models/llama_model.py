@@ -6,6 +6,7 @@ from functools import lru_cache
 
 from .block_graph import BlockCapacityError
 from .config import SOURCES, load_model
+from .configuration import model_configuration
 from .compute_path import tile_metrics
 from .decoder_kernels import DecoderKernels
 from .llama_block import RankBlock, layer_work, tp_layout
@@ -207,6 +208,7 @@ def _run_model(config, request, arch, spec, stages, mode, auto_tile=False, *, co
             raise ValueError("Placed chip MACs disagree with decoder layers, KV replicas and the output projection")
         totals.append(dict(effective_length=length, **work))
     return dict(schema_version=1, kind="llama_decode_model", mode=mode, architecture=arch, request=asdict(request),
+                configuration=model_configuration(planner.k),
                 resources=planner.k.resources, stages=stages, chips=chips, profiles=profiles, schedule=schedule,
                 effective_lengths=list(lengths), cache_capacity_tokens=lengths[-1], intra_chip_handoff_cycles=0,
                 step_totals=totals, communication_events=events,

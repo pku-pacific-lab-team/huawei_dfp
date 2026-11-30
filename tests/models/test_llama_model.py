@@ -121,8 +121,10 @@ class LlamaModelTest(unittest.TestCase):
             return _run_model(TINY, REQUEST, "tpu", spec, plan, "count")
         peak = max(c["peak"]["required_bytes"] for c in run()["chips"])
         spec.values["hbm_usable_bytes"] = peak
-        self.assertEqual(run()["chips"][-1]["peak"]["required_bytes"], peak)
+        report = run()
+        self.assertEqual(report["chips"][-1]["peak"]["required_bytes"], peak)
         spec.values["hbm_usable_bytes"] -= 1
+        self.assertEqual(report["configuration"]["hardware"]["hbm_usable_bytes"], peak)
         with patch("src.models.decoder_kernels.DecoderKernels.resolve", side_effect=AssertionError("early execution")):
             with self.assertRaises(BlockCapacityError) as fail:
                 run()
@@ -134,7 +136,19 @@ class LlamaModelTest(unittest.TestCase):
     def test_real_model_all_architectures(self):
         for arch in ("ascend","tpu","tsp","tsp_cim"):
             with self.subTest(arch=arch):
-                r = run_llama_model(DecodeRequest(1,8190,2), arch, load_hardware(arch), mode="timing")
+                spec = load_hardware(arch)
+                r = run_llama_model(DecodeRequest(1,8190,2), arch, spec, mode="timing")
+                config = r["configuration"]
+                self.assertEqual(config["execution"]["gemm"], spec.execution)
+                hw = config["hardware"]
+                if arch == "tsp_cim":
+                    self.assertEqual(hw["topology"], dict(spec.values))
+                    self.assertEqual(hw["macro"], dict(spec.macro_spec.values))
+                    self.assertEqual(hw["shared_system"]["mem_read_bpc"], spec.native_reference_spec.values["mem_read_bpc"])
+                elif arch == "ascend":
+                    self.assertEqual(hw["memory"]["UB"]["usable_bytes"], spec.capacities["UB"])
+                else:
+                    self.assertEqual(hw, spec.values)
                 layers = [layer for stage in r["stages"] for layer in range(*stage["layers"])]
                 self.assertEqual(layers, list(range(80)))
                 small = arch in ("tsp", "tsp_cim")

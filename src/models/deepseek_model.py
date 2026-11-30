@@ -6,7 +6,8 @@ from collections import Counter
 
 from .block_graph import BlockCapacityError, widths
 from .config import SOURCES, load_model
-from .deepseek_block import MLARank
+from .configuration import model_configuration
+from .deepseek_block import MLARank, TokenShardedMLARank
 from .deepseek_experts import ExpertOperators, R1Kernels
 from .deepseek_placement import (
     attention_shape, expert_shape, placements, recommended_stages, route_table, span, uniform_stages,
@@ -25,7 +26,8 @@ class R1Profiles(ModelProfiles):
         if kind in ("embedding", "head"):
             return super()._shape(kind, *dims)
         if kind in ("dense", "mla"):
-            return MLARank(self.k, self.config, self.request, *dims).build()
+            block = TokenShardedMLARank if self.k.resident else MLARank
+            return block(self.k, self.config, self.request, *dims).build()
         b, *args = dims
         graph = ExpertOperators(self.k, self.config, b)
         return getattr(graph, kind)(*args)
@@ -222,6 +224,7 @@ def _run_deepseek(c, request, architecture, spec, stages, routing, mode, auto_ti
         architecture=architecture,
         mode=mode,
         request=asdict(request),
+        configuration=model_configuration(planner.k, routing),
         effective_lengths=list(lengths),
         cache_capacity_tokens=lengths[-1],
         resources=planner.k.resources,

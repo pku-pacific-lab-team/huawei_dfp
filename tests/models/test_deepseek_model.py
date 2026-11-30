@@ -4,7 +4,7 @@ from unittest.mock import patch
 from src.models.block_graph import BlockCapacityError
 from src.models.chip import load_hardware
 from src.models.config import DecodeRequest, load_model
-from src.models.deepseek_model import _run_deepseek
+from src.models.deepseek_model import R1Profiles, _run_deepseek
 from src.models.deepseek_experts import ExpertOperators, R1Kernels
 from src.models.deepseek_placement import uniform_stages
 
@@ -52,6 +52,52 @@ class R1Test(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.report = run()
+
+    def test_interleaved_mla_hemisphere_ownership_and_pv(self):
+        # B=2, two local heads, odd/even lengths, including a single live slot.
+        for arch in ("tsp", "tsp_cim"):
+            kernels = R1Kernels(arch, load_hardware(arch), "timing", C)
+            planner = R1Profiles(kernels, C, REQUEST)
+            for length in (1, 4, 5):
+                with self.subTest(arch=arch, length=length):
+                    graph = planner.shapes("mla", length, 2, 2, 0)
+                    report = graph.execute()
+                    nodes = {node["id"]: node for node in report["nodes"]}
+                    tensors = report["tensors"]
+                    local = [len(range(i, length, 2)) for i in (0, 1)]
+                    append = nodes["kv.append"]
+                    owner = (length - 1) % 2
+                    self.assertEqual((append["owner_unit"], append["local_slot"]), (owner, (length - 1) // 2))
+                    self.assertEqual(append["valid_tokens_per_unit"], local)
+                    self.assertEqual(append["appended_bytes_per_unit"], [24 if i == owner else 0 for i in (0, 1)])
+                    self.assertTrue(all(p["active_units"] == 1 for p in append["phases"]))
+                    for name, width in (("latent", 8), ("position", 4)):
+                        cache = tensors[name + ".cache"]
+                        self.assertEqual(cache["token_capacity_per_unit"], [3, 2])
+                        self.assertEqual(cache["token_stride"], 2)
+                        self.assertEqual(cache["first_token_per_unit"], [0, 1])
+                        for i, (slots, channels) in enumerate(cache["padded_slot_channel_shapes"]):
+                            self.assertGreaterEqual(slots, cache["token_capacity_per_unit"][i])
+                            self.assertGreaterEqual(channels, width)
+                            self.assertEqual(cache["bytes_per_unit"][i], 2 * kernels.size(slots * channels))
+                    for name in ("content.score", "position.score"):
+                        self.assertEqual(nodes[name]["unit_output_columns"], local)
+                    for name in ("content.fp32", "position.fp32", "scores", "scale", "softmax", "prob"):
+                        self.assertEqual(tensors[name]["unit_row_widths"], local)
+                    self.assertEqual(nodes["softmax"]["unit_widths"], local)
+                    pv = nodes.get("pv.partial", nodes["pv"])
+                    self.assertEqual(pv["unit_k"], local)
+                    self.assertEqual(pv["inputs"], ["prob", "latent.cache"])
+                    self.assertEqual(pv["useful_macs"], 4 * length * 8)
+                    self.assertEqual(nodes["weighted"]["depends_on"], ["pv"])
+                    if length == 1:
+                        self.assertNotIn("pv.partial", nodes)
+                        self.assertNotIn("int32_add", pv["action_counts"])
+                    else:
+                        self.assertEqual(nodes["pv"]["depends_on"], ["pv.partial"])
+                        self.assertEqual(nodes["pv"]["action_counts"]["int32_add"]["count"], 4 * 8)
+                        self.assertEqual(nodes["pv"]["scratch_per_unit"], [kernels.size(4 * 8), 0])
+                        self.assertGreater(nodes["pv"]["local_compute_cycles"], 0)
 
     def test_three_dense_layers_absorbed_mla(self):
         r = self.report

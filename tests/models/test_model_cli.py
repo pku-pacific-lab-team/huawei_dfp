@@ -12,6 +12,10 @@ import unittest
 from unittest.mock import patch
 
 from scripts import verify_issue4
+from src.models.chip import load_hardware
+from src.models.config import DecodeRequest
+from src.models.deepseek_model import run_deepseek_model
+from src.models.llama_model import run_llama_model
 from src.runtime.model_cli import _lock_report_paths, write_model_reports
 
 
@@ -21,18 +25,48 @@ REPORT = dict(schema_version=1, model="m", source={}, architecture="tpu", mode="
 
 
 class ModelCliTest(unittest.TestCase):
+    def test_python_tsp_reports_match_runtime_capacity_and_clock(self):
+        request = DecodeRequest(1, 3, 1)
+        for arch in ("tsp", "tsp_cim"):
+            spec = load_hardware(arch)
+            native = spec.native_reference_spec if arch == "tsp_cim" else spec
+            native.mem_total_bytes -= 1000 * native.mem_n_slices
+            native.clock_freq_ghz = 1.25
+            for run in (run_llama_model, run_deepseek_model):
+                with self.subTest(arch=arch, model=run.__name__), tempfile.TemporaryDirectory() as temp:
+                    report = run(request, arch, spec, mode="timing")
+                    compute, comm = Path(temp) / "compute.json", Path(temp) / "communication.json"
+                    write_model_reports(report, compute, comm)
+                    config = json.loads(compute.read_bytes())["configuration"]
+                    self.assertEqual(json.loads(comm.read_bytes())["configuration"], config)
+                    hw = config["hardware"]["shared_system"] if arch == "tsp_cim" else config["hardware"]
+                    self.assertEqual(hw["usable_mem_bytes"], native.mem_total_bytes)
+                    self.assertEqual(hw["clock_ghz"], native.clock_freq_ghz)
+                    for profile in report["profiles"].values():
+                        self.assertEqual(profile["capacity"]["capacity_bytes"], hw["usable_mem_bytes"])
+                        self.assertEqual(profile["local_compute_seconds"],
+                                         profile["local_compute_cycles"] / (hw["clock_ghz"] * 1e9))
+
     def test_custom_execution_profiles_in_timing_and_tile_search(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             shutil.copytree(ROOT / "configs/execution", folder / "execution")
+            hardware = folder / "custom-tpu.json"
+            profile = json.loads((ROOT / "configs/hardware/tpu_v4_reference.json").read_bytes())
+            bandwidth = profile["parameters"]["hbm_bandwidth_bytes_per_second"]["value"] // 2
+            profile["parameters"]["hbm_bandwidth_bytes_per_second"]["value"] = bandwidth
+            hardware.write_text(json.dumps(profile), encoding="utf-8")
             output = folder / "report.json"
             cmd = [sys.executable, str(ROOT / "tpu.py"), "--model", "llama3_70b",
-                   "--config-dir", str(folder), "--hardware", str(ROOT / "configs/hardware/tpu_v4_reference.json"),
+                   "--config-dir", str(folder), "--hardware", str(hardware),
                    "--sequence-length", "3", "--decode-steps", "1", "--output", str(output)]
 
             def run(*options):
                 subprocess.run([*cmd, *options], check=True, capture_output=True)
-                return json.loads(output.read_bytes())
+                report = json.loads(output.read_bytes())
+                network = json.loads(output.with_suffix(".communication.json").read_bytes())
+                self.assertEqual(report["configuration"], network["configuration"])
+                return report
 
             def cast_cycles(report):
                 profile = report["chips"][0]["steps"][0]["block"]
@@ -40,8 +74,14 @@ class ModelCliTest(unittest.TestCase):
                             if n["id"] == "attention_norm.to_fp32")
 
             default = run()
+            config = default["configuration"]
+            self.assertEqual(config["hardware"]["hbm_bandwidth_bytes_per_second"], bandwidth)
+            self.assertEqual(default["resources"]["chip_bandwidth"]["hbm_bytes_per_second"], bandwidth)
+            self.assertIsNone(config["routing"])
             block = folder / "execution/blocks.json"
             profile = json.loads(block.read_bytes())
+            self.assertEqual(config["execution"]["blocks"]["parameters"]["to_fp32_cost"],
+                             profile["parameters"]["to_fp32_cost"]["value"])
             profile["parameters"]["to_fp32_cost"]["value"] = 1_000_000
             block.write_text(json.dumps(profile), encoding="utf-8")
             custom = run()
@@ -51,10 +91,31 @@ class ModelCliTest(unittest.TestCase):
             profile["policies"]["tpu"]["transfer_startup_cycles"] = 100
             vector.write_text(json.dumps(profile), encoding="utf-8")
             timed, tuned = run(), run("--auto-tile")
+            execution = timed["configuration"]["execution"]
+            self.assertEqual(execution["blocks"]["parameters"]["to_fp32_cost"], 1_000_000)
+            self.assertEqual(execution["vector"]["policy"]["transfer_startup_cycles"], 100)
+            self.assertEqual(tuned["configuration"], timed["configuration"])
             self.assertGreater(cast_cycles(timed), cast_cycles(custom))
             cycles = sum(c["steps"][0]["local_compute_cycles"] for c in timed["chips"])
             self.assertEqual(tuned["tile_search"]["baseline"]["critical_path_cycles"], cycles)
             self.assertEqual(tuned["step_totals"], default["step_totals"])
+
+    def test_custom_routing_in_communication_report(self):
+        base = [list(range(8))]
+        override = [[0, 1, 2, 3, 32, 33, 34, 35]]
+        scenario = {"assignments": base, "overrides": [{"step": 1, "layer": 3, "assignments": override}]}
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            route = folder / "route.json"
+            route.write_text(json.dumps(scenario), encoding="utf-8")
+            report, network = verify_issue4.invoke("tpu", "deepseek_r1", folder / "compute.json", "count",
+                                                   "--sequence-length", "3", "--routing", str(route))
+        self.assertEqual(network["configuration"], report["configuration"])
+        self.assertEqual(network["configuration"]["routing"], scenario)
+        ledger = report["routing"]
+        self.assertEqual(ledger["step.0/layer.3"]["assignments"], base)
+        self.assertEqual(ledger["step.1/layer.3"]["assignments"], override)
+        self.assertEqual(ledger["step.1/layer.4"]["assignments"], base)
 
     def test_failed_pair_restores_both_reports(self):
         replace = Path.replace

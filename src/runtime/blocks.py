@@ -26,9 +26,8 @@ def align(size, unit):
     return (size + unit - 1) // unit * unit
 
 
-def gemm_storage(op, arch, spec):
-    """Native resident allocation dimensions; no cache/traffic formula is duplicated."""
-    m, k, n = op.M, op.K, op.N
+def gemm_storage_shape(m, k, n, arch, spec):
+    """Padded native axes before per-allocation MEM striping."""
     if arch == "ascend":
         m, k, n = align(m, 16), align(k, 32), align(n, 16)
     elif arch in {"tsp", "tsp_cim"}:
@@ -36,6 +35,11 @@ def gemm_storage(op, arch, spec):
         if arch == "tsp_cim":
             n = align(n, spec.macro_spec.block_n_dim)
         k, n = align(k, native.supercell_dim), align(n, native.supercell_dim)
+    return m, k, n
+
+
+def gemm_storage(op, arch, spec):
+    m, k, n = gemm_storage_shape(op.M, op.K, op.N, arch, spec)
     return dict(zip((op.inputs[0].name, op.inputs[1].name, op.output_name), (m * k, k * n, 4 * m * n)))
 
 

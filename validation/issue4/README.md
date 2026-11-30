@@ -4,6 +4,8 @@
 
 [Issue #4](https://github.com/pku-pacific-lab-team/huawei_dfp/issues/4) 的验收对象是 Decode 的计算图、逐片容量与内部计数。计算关键路径按单请求回放，片内交接、跨片传输和外部选词的服务时间取零。通信清单给出后续系统仿真所需的依赖、参与芯片和张量字节数。能耗系数和链路时延仍需单独建模。
 
+**片内数据交接假设。** 相邻算子可以按各自的计算分工重新分配中间张量。同一物理片内，模型允许计算单元直接取用其他单元产生的元素（包括 TSP / TSP-CIM 对侧半片 MEM 中的元素），按逻辑索引交接，额外互联周期和专用重排缓冲均取零。各阶段仍按实际参与单元计时，原生 MEM 读写及显式输入副本、临时工作区照常计入。TSP / TSP-CIM 的常驻权重与 KV 仍按各自所属半片检查容量。
+
 | 原始要求 | 实现与核对方式 |
 | --- | --- |
 | 两份可追溯的模型配置，支持 batch、初始 KV 长度和 Decode 步数 | [配置加载与请求校验](../../src/models/config.py) 校验上游 Git blob、正整数参数和上下文上限。 |
@@ -26,6 +28,20 @@ python tsp.py --model deepseek_r1 --mode count
 python tsp_cim.py --model llama3_70b --mode timing
 python scripts/verify_issue4.py
 ```
+
+### 在报告中核对本次配置
+
+同一次运行的计算报告和 `*.communication.json` 都包含相同的顶层 `configuration`。默认配置和通过 `--hardware`、`--config-dir`、`--routing` 指定的配置均按实际加载的值记录。
+
+通过 Python 整模入口传入已调整的 TSP 规格时，`usable_mem_bytes` 记录容量预检可用的整片 MEM 字节数，`clock_ghz` 记录整模用来把周期换算为秒的时钟。TSP-CIM 从 `spec.native_reference_spec` 取共享系统规格，这两项写入 `configuration.hardware.shared_system`。
+
+| 字段 | 可核对的内容 |
+| --- | --- |
+| `configuration.hardware` | 当前架构的容量、时钟、带宽和计算单元参数。TSP-CIM 分为 `topology`、`macro` 和 `shared_system`，例如 `shared_system.mem_read_bpc` 表示每个原生 MEM slice 的读带宽，单位为 byte/cycle。 |
+| `configuration.execution.gemm` | 原生 GEMM 的调度、默认 `default_tile_mkn`、缓冲及启动代价。启用 `--auto-tile` 后，各局部算子的候选和选中分块见计算报告的 `tile_search`。 |
+| `configuration.execution.vector` | 当前架构的 Vector 策略和复合算子参数。`policy.transfer_startup_cycles` 以周期计；TSP-CIM 使用共享的 TSP Vector 策略。 |
+| `configuration.execution.blocks.parameters.to_fp32_cost` | 存储边界上每个元素转换至 FP32 的等价操作数。同组还列出转 INT8 和 FP32 倒数的代价。 |
+| `configuration.routing` | LLaMA 为 `null`。DeepSeek-R1 为内置场景名 `spread`（默认）或 `concentrated`，或自定义 JSON 对象。自定义对象可直接另存为 `--routing` 输入，`assignments` 给出基础分配，可选 `overrides` 指定步号和层号的分配。实际命中见计算报告顶层的 `routing["step.1/layer.3"]` 等条目。 |
 
 ### 整模软件分块搜索
 
@@ -77,9 +93,15 @@ Ascend 和 TPU 使用相同的 DeepSeek-R1 层边界。前 30 段各负责连续
 
 省略所有放置参数时使用表中策略。`--plan` 可指定各段独立的物理芯片组。显式指定任一并行度参数会使用均匀分片生成器，复现自定义实验时可写全 `--pp`、`--tp`，以及 R1 的 `--ep`、`--etp`。例如 `python ascend.py --model deepseek_r1 --sequence-length 127 --pp 4 --tp 4 --ep 8 --etp 1` 可复现早期短上下文放置。修改 batch、长度或放置后会重新预检容量。
 
-**MLA 与 Dense。** 61 层都执行吸收式 MLA。每个注意力 rank 保留完整的 Q 下投影、latent/位置下投影、压缩归一化权重和两份压缩缓存。Q 上投影、吸收矩阵、值上投影按头切，输出投影按输入通道切并做 INT32 all-reduce。为分别分配内容和 RoPE 通道，模型将 Q 上投影和 KV 下投影分别执行为两个本地 GEMM。片内按输出列分 GEMM，原生补齐和输入读流量随该选择计入。一个 latent backing 同时服务内容打分和加权求和，物理容量取两种原生视图及追加布局的最大值，片内重排交接计零。RoPE 表预先生成；打分比例使用固定配置的 YaRN 系数平方除以 `sqrt(128+64)`。前 3 层执行 Dense SwiGLU，后 58 层进入 MoE。[固定模型配置](../../configs/models/deepseek_r1.json) · [上游注意力实现](https://huggingface.co/deepseek-ai/DeepSeek-R1/blob/56d4cbbb4d29f4355bab4b9a39ccb717a14ad5ad/modeling_deepseek.py)
+**MLA 与 Dense。** 61 层都执行吸收式 MLA。每个注意力 rank 保留完整的 Q 下投影、latent/位置下投影、压缩归一化权重和两份压缩缓存。Q 上投影、吸收矩阵、值上投影按头切，输出投影按输入通道切并做 INT32 all-reduce。为分别分配内容和 RoPE 通道，模型将 Q 上投影和 KV 下投影分别执行为两个本地 GEMM。投影按片内输出列分工，原生后端计入补齐和输入读取。Ascend、TPU 的 MLA 延续既有的片内分工。TSP、TSP-CIM 的整模 MLA 按下述 token 归属执行。RoPE 表预先生成；打分比例使用固定配置的 YaRN 系数平方除以 `sqrt(128+64)`。前 3 层执行 Dense SwiGLU，后 58 层进入 MoE。[固定模型配置](../../configs/models/deepseek_r1.json) · [上游注意力实现](https://huggingface.co/deepseek-ai/DeepSeek-R1/blob/56d4cbbb4d29f4355bab4b9a39ccb717a14ad5ad/modeling_deepseek.py)
 
 每层、每 token 逻辑追加 512 B latent 和 64 B 位置分量。默认请求全模型每步逻辑追加 35,136 B，物理追加量再计各层 TP 副本。计算报告中可通过 `chips[].steps[].runs` 找到具体层对应的 `profiles`，查看 `kv.append` 的位置、缓冲区、动作与时间。
+
+**TSP 与 TSP-CIM 的半片 KV 归属。** 每个注意力 TP 片的偶数位置归半片 0，奇数位置归半片 1。本地槽位为全局位置整除 2。每个 batch 元素的一个槽位包含 512 个 latent 和 64 个位置通道，两个分量分别存储。RoPE 使用全局位置。默认请求开始时每侧已有 65,536 个 token，位置 131,072、131,073 依次写入半片 0、1 的本地槽位 65,536。两个分量只在当步所属半片追加。报告在 `kv.append` 中给出 `owner_unit`、`local_slot`、`valid_tokens_per_unit` 和 `appended_bytes_per_unit`。
+
+每侧的 KV 按终态本地槽数分配。缓存张量的 `first_token_per_unit`、`token_stride` 和 `token_capacity_per_unit` 定义全局位置映射，`padded_slot_channel_shapes` 给出每个 batch 元素在每侧的物理槽数与通道数，`bytes_per_unit` 计入原生对齐及 MEM 条带。QK、PV 在同一侧访问同一组 token。当前原生后端按补齐载荷建模，允许按两种方向读取同一片本地矩形，转置为符号视图，额外打包缓冲和转置周期取零。权重装载、私有缓冲和常规 MEM 读写仍按原生 GEMM 计量。
+
+两个半片各自计算本地 token 的内容分数和位置分数。Softmax 按 batch、按头合并全行 MAX 和 SUM，概率保留在原 token 所在侧。`pv.partial` 在每个非空半片沿本地 token 求和，生成该头的完整 INT32 latent 向量。`pv` 使用原生向量加法在首半片归约，再由 `weighted` 转为 INT8。两个半片均参与时，为接收的对侧向量按每头复用一份临时空间，单侧有数据时直接使用其 GEMM 结果。片内交接耗时取零，计算报告仍计入加法周期、MEM 服务及活跃缓冲。
 
 **专家放置与路由。** Ascend 和 TPU 的每个 MoE 层将 256 个路由专家及 1 个共享专家全部放在该段的同一片上。TSP 和 TSP-CIM 将共享专家和路由专家 0 放在注意力首片，其余 255 个路由专家按编号连续分到另外 51 组，每片 5 个。共享专家每 token 执行一次，分派和返回均在路由器本片完成。自定义 `--plan` 使用完整的 PP stage 数组，每段含 `layers`、`chips`，可指定有序的 `attention_chips` 和 `expert_groups`（芯片 ID 的数组，每组首片负责返回）。可选 `expert_owners` 是长度 256 的组号数组，`shared_group` 是共享专家组号。分配给一片的专家权重跨步常驻，未命中的专家仍占容量。开启专家 TP 后，gate/up 沿中间列分片，down 的部分和归约完毕再由组首片输出 FP32。
 
@@ -147,7 +169,7 @@ foreach ($arch in 'ascend', 'tpu', 'tsp', 'tsp_cim') {
 
 报告位于 `results/issue4/<架构>_llama_block_<模式>.json`。`chips` 给出全局 Q 头、KV 头和 FFN 中间列的左闭右开区间，`query_to_kv` 逐头记录绑定。形状相同的芯片共用一份 `profiles`，其中按 Decode step 存放执行结果。启动时预留终态 KV，每步按有效长度执行冷启动局部算子。测试覆盖小尺寸逐节点手算、真实形状、跨片 KV 复制、容量边界以及错误输出保护。
 
-- **GQA。** 每片按所需 KV 头生成 K、V 投影，按通道对旋转 Q、K，再向原缓存追加一个 token。QK 按通道在片内切 K，以 INT32 树归约后按全局 head dimension 缩放。Softmax 的 MAX、SUM 分别收齐全行局部结果，再计算倒数。PV 在片内按输出通道切分；读缓存的 Q 头共享 KV backing。每个阶段都物化本片所有 query head 的输出，头内工作区复用。
+- **GQA。** 每片按所需 KV 头生成 K、V 投影，按通道对旋转 Q、K，再向原缓存追加一个 token。QK 按通道在片内切 K。INT32 树归约完成后，缩放与概率类型转换各自按展平后的总元素数均分。两者之间的 Softmax 按每个 batch 元素、每个 Q 头的 token 行分片，归约全行 MAX 和 SUM。交接保留每个元素的 batch、头和 token 索引，采用上述片内零额外开销假设。PV 按输出通道切分，每个参与单元预留完整概率行，读缓存的 Q 头共享 KV backing。每个阶段都物化本片所有 query head 的输出，头内工作区复用。
 - **行切归约。** Attention 输出投影和 FFN Down 都生成 INT32 部分和。两个 `*.reduce` 事件原地更新部分和，均带参与片数、每片逻辑载荷和整组加法数。消费者等待归约，再做 INT8 转换和残差。网络拓扑与集合通信耗时留给系统层，`local_compute_cycles` 只累计单片本地计算和原生存储服务。
 - **片内分配。** 大块 GEMM 沿可分轴均分，余数分给编号较小的单元。两次 RMSNorm 在各 TP 片计算完整隐藏向量，片内分通道求平方和，再由一个单元计算全行比例并广播。RoPE 按完整通道对分配，残差与 SwiGLU 按元素分配。每个并行阶段取最晚单元完成时间，片内的交接和视图重排额外耗时为零。树的末级与标量倒数各自保留真实的参与单元数。
 - **容量。** 各片持有本层的权重、最终长度的 KV 和预计算 RoPE 表；分片间重复的 KV 头会增加相应权重、缓存及计算量。每个具名张量的物理分配取各原生视图需求的最大值，计入补齐、条带化和必要的输入复制。各节点记录活跃张量、复用工作区及核内存储。先检查所有常驻张量及活跃张量，再执行原生内核并核对含 scratch 的峰值；MEM 空间紧张时尝试缩小元素块。HBM 按片检查，MEM 逐半片检查。容量失败以退出码 2 和标准错误中的 JSON 给出位置、层级、所需与可用字节及占用明细。

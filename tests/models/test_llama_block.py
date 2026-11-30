@@ -49,6 +49,9 @@ class LlamaBlockTest(unittest.TestCase):
                 self.assertIn("kv.append", n[key]["depends_on"])
                 self.assertEqual(n[key]["cache_read_payload_bytes"], 2*2*length*8)
             self.assertEqual(n["qk.sum"]["action_counts"]["int32_add"]["count"], 2*2*length)
+            # Softmax partitions each row by token. PV reads all four rows on each unit.
+            self.assertEqual(n["softmax"]["unit_widths"], [(length + 1) // 2, length // 2])
+            self.assertEqual(t["probabilities"]["bytes_per_unit"], [4 * length] * 2)
             for name in ("attention_norm","ffn_norm"):
                 a = n[name]["action_counts"]
                 self.assertEqual(a["fp32_add"]["count"], 2*32)

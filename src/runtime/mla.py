@@ -13,26 +13,35 @@ from ..operators.projections import AttentionOutputProjection
 from ..operators.primitives import Gemm
 from ..operators.types import OpResult
 from .attention import prepare, boundary
-from .blocks import gemm_storage
+from .blocks import gemm_storage, gemm_storage_shape
 from .composition import collect_children
 from .simulation import simulate_gemm, simulate_composite
 
 
 def cache_allocations(cache, arch, spec, stripe):
-    """One backing per batch/component, sized for future native GEMM views.
-
-    Latent storage serves score and weighted-sum roles. Their maximum allocation
-    is reserved once; physical layout compatibility still needs validation.
-    """
+    """Reserve each INT8 backing once per batch at the full cache capacity."""
     result = {}
     for label, width in zip(("latent", "rope"), cache.widths):
-        views = {"score_weight": gemm_storage(Gemm(1, width, cache.capacity), arch, spec)["B"]}
+        _, score_channels, score_tokens = gemm_storage_shape(1, width, cache.capacity, arch, spec)
+        views = {"score_weight": score_channels * score_tokens}
+        component = {"native_view_bytes": views, "batch_count": cache.batch,
+                     "logical_capacity_bytes": cache.batch * cache.capacity * width}
+        size = views["score_weight"]
         if label == "latent":
-            views["weighted_value"] = gemm_storage(Gemm(1, cache.capacity, width), arch, spec)["B"]
-        size = stripe(max(views.values()))
-        result[label] = {"bytes_per_batch": size, "batch_count": cache.batch,
-                         "allocated_bytes": cache.batch * size, "native_view_bytes": views,
-                         "logical_capacity_bytes": cache.batch * cache.capacity * width}
+            _, value_tokens, value_channels = gemm_storage_shape(1, cache.capacity, width, arch, spec)
+            views["weighted_value"] = value_tokens * value_channels
+            if arch == "tsp_cim":
+                tokens = max(score_tokens, value_tokens)
+                channels = max(score_channels, value_channels)
+                size = tokens * channels
+                component["padded_token_channel_shape"] = [tokens, channels]
+                component["read_layout"] = ("QK reads the transposed view and PV reads the token-major view of the "
+                                            "same backing. Changing orientation adds zero cycles and requires no copy.")
+            else:
+                size = max(views.values())
+        size = stripe(size)
+        component.update(bytes_per_batch=size, allocated_bytes=cache.batch * size)
+        result[label] = component
     return result
 
 
@@ -94,7 +103,9 @@ def cache_result(operator, architecture, spec, execution, profile, mode, live, c
         "policy": "Both preallocated backings and new tokens persist; outputs alias cache inputs; one reused transfer tile."}
     report["limitations"].extend([
         "INT8 performance what-if, not official BF16/FP8 numerical simulation.",
-        "Capacity reserves the maximum native score/value view once; packing/transposition remains symbolic.",
+        ("Capacity reserves one fixed token-by-channel latent rectangle; physical packing remains symbolic."
+         if architecture == "tsp_cim" else
+         "Capacity reserves the maximum native score/value view once; packing/transposition remains symbolic."),
         "Standalone read streams once per component; future attention must account for its own per-head reads."])
     return adapt_native_result(operator.spec, architecture, native, include_details=include_details)
 

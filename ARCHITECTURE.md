@@ -34,7 +34,7 @@
 
 四个架构入口接受 `--model llama3_70b` 和 `--model deepseek_r1`。[模型 CLI](src/runtime/model_cli.py) 将请求和硬件规格传给 [LLaMA](src/models/llama_model.py) 或 [DeepSeek-R1](src/models/deepseek_model.py)。PP 按连续层分段，TP 按张量或注意力头分片，EP 指定路由专家的归属。每段的物理片数取实际放置的芯片并集。模型的初始 KV 长度、四架构的默认放置及逐类权重归属见 [Issue #4 验收说明](validation/issue4/README.md)。
 
-[逐片计算图](src/models/block_graph.py) 把本地算子分给片内 AI Core、TensorCore 或半片，按各自的容量、分片大小和并行波次调用原生后端。[计算关键路径](src/models/compute_path.py) 按数据依赖回放单请求，同片计算串行，独立芯片可并行。片内交接、跨片传输及外部选词的服务时间取零，通信清单单列跨片参与者、依赖和逻辑字节数。运行 `python scripts/verify_issue4.py` 可核对八组整模用例及四组跨架构放置对齐。
+[逐片计算图](src/models/block_graph.py) 把本地算子分给片内 AI Core、TensorCore 或半片，按各自的容量、分片大小和并行波次调用原生后端。[计算关键路径](src/models/compute_path.py) 按数据依赖回放单请求，同片计算串行，独立芯片可并行。片内单元可在相邻算子之间直接取用对方产生的中间结果，按逻辑索引重新分片，交接的额外周期和专用重排缓冲取零。各算子仍核算原生存储服务、显式副本和工作区，常驻数据按其归属核算容量。跨片传输及外部选词的服务时间取零，通信清单单列跨片参与者、依赖和逻辑字节数。运行 `python scripts/verify_issue4.py` 可核对八组整模用例及四组跨架构放置对齐。
 
 <a id="simulator-structure"></a>
 
@@ -428,7 +428,9 @@ B=2、V=19、H=7 时，HBM完整容量155 B、读22 B、写14 B；tile=4的局�
 
 `MLACacheSpec` 只描述共享 latent KV 和位置 K：`[B,1,C,rk]`、`[B,1,C,dr]`，这里的 1 表示共享存储，不等于 Hq。令旧长度 S、追加 a∈{0,1}，新长度 L=S+a≤C。逻辑容量为 `BC(rk+dr)` B；填充量为 `BS(rk+dr)` B；追加读/写各 `Ba(rk+dr)` B；独立 read 再读 `BL(rk+dr)` B。禁止空读取、越界追加、无操作与自动扩容，状态输出别名指向已有 backing。
 
-物理容量对每个 batch/component 分别考虑原生 GEMM 补齐和 MEM slice 条带化。latent backing 预留 `max(score 的 rk×C 权重视图, weighted-value 的 C×rk 权重视图)`，位置 backing 预留 dr×C score 视图；同一 backing 不按两个使用角色或 Hq 重复分配。物理布局兼容性仍待验证。全局同时保留新 token 和 reserved；Ascend/TPU 另有一个复用传输 tile，TSP/CIM 复用已有 stream 服务，不分配第二份完整读取结果。
+每个 batch 各分配一份 latent backing 和一份位置 K backing，供所有 query head 共用。TSP-CIM 将 latent 的 QK 和 PV 原生补齐形状统一写成 `[token, channel]`，逐轴取较大值，按所得 INT8 矩形面积预留半片 MEM，再按选中的 MEM slice 数做条带对齐。例如 `C=33, rk=48` 时，QK 需要 `[64,48]`，PV 需要 `[48,64]`，共用矩形为 `[64,64]`。使用 44 个 slice 时，每个 batch 的 latent 占 4,136 B。详细报告在 `cache_state.allocations.latent.padded_token_channel_shape` 给出条带对齐前的矩形形状。
+
+TSP-CIM 假设 QK 可按转置方向、PV 可按 token-major 方向读取同一矩形。两次 GEMM 各自计入原生读取和计算，切换方向的附加周期取零，两个视图共用这一份 MEM。追加、逻辑读取与 Softmax 使用有效 token 长度。其余三个后端的 latent 按两种原生视图中较大的字节数预留，四个后端的位置 K 均按单一 score 视图预留。新 token 和调用方的 reserved 空间同时驻留。Ascend/TPU 另有一个复用传输 tile，TSP/CIM 复用已有 stream 服务。
 
 前处理与缓存是独立可执行块，连接形状兼容，但不自动拼成零成本流水；调用方仍须验证 position 与 cache length、布局和分配。独立缓存 read 每组件只读一次，后续调用 Attention 时，其 per-head GEMM 读取由 Attention 自己计入，不能从这里推断免费广播或跨 head 复用。
 

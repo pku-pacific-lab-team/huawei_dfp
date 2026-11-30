@@ -31,11 +31,20 @@ class RankOperators(BlockGraph):
         expected = {"residual": "INT8", "swiglu": "INT32", "scale": "INT32"}.get(kind)
         if expected and any(self.tensors[t]["dtype"] != expected for t in inputs):
             raise ValueError(f"{name} expects {expected} operands")
-        sizes = widths(prod(first["shape"]), self.u)
+        row_partition = first.get("unit_row_widths")
+        if row_partition is None:
+            sizes = widths(prod(first["shape"]), self.u)
+        else:
+            rows = prod(first["shape"][:-1])
+            sizes = [rows * w for w in row_partition]
+            if any(self.tensors[t].get("unit_row_widths") != row_partition for t in inputs):
+                raise ValueError(f"Incompatible row shards in {name}")
         for t in inputs:
             item = self.tensors[t]
             self.reserve(t, [n * (item["logical_bytes"] // item["numel"]) for n in sizes])
         out = self.tensor(name, first["shape"], out_dtype, [n*(1 if out_dtype == "INT8" else 4) for n in sizes])
+        if row_partition is not None:
+            self.tensors[out]["unit_row_widths"] = row_partition
         runs = [self.k.kernel(kind, n, *args) if n else None for n in sizes]
         self.emit(name, inputs, [out], [(kind, runs, 1)])
         return out
@@ -59,6 +68,10 @@ class RankOperators(BlockGraph):
         else:
             order = ("row_max", "merge_fp32_max", "exponentials_and_sum", "merge_fp32_add", "reciprocal", "normalize")
         out = self.tensor(name, tensor["shape"], "FP32", sizes)
+        if "unit_row_widths" in tensor:
+            if tensor["unit_row_widths"] != splits:
+                raise ValueError(f"Incompatible normalization shards in {name}")
+            self.tensors[out]["unit_row_widths"] = splits
         participating = min(width, self.u)
         def local(i, phase):
             return KernelCall(kind, (splits[i], self.epsilon), phase)

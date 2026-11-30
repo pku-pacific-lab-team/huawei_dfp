@@ -74,6 +74,8 @@ def write_model_reports(report, output, network, *, communication_kind=None):
     communication = {
         k: report[k] for k in ("schema_version", "model", "source", "architecture", "mode", "request", "stages")
     }
+    if "configuration" in report:
+        communication["configuration"] = report["configuration"]
     communication.update(kind=communication_kind or report["model"] + "_communication",
                          events=report["communication_events"])
     compute = {k: v for k, v in report.items() if k != "communication_events"}
