@@ -104,6 +104,37 @@ class MLAAttentionTest(unittest.TestCase):
         self.assertEqual(allocations[1]["kv_up_weight"], allocations[2]["kv_up_weight"])
         self.assertEqual(heads.work_counts["logical"]["cache_read_payload_bytes"], 3 * one.work_counts["logical"]["cache_read_payload_bytes"])
 
+    def test_cim_latent_backing_covers_both_padded_axes(self):
+        for rank, channels, view_bytes, backing_bytes in (
+            (48, 64, (3072, 3072), 4136),
+            (512, 512, (32768, 24576), 32780),
+        ):
+            with self.subTest(rank=rank):
+                op = task(batch=1, heads=1, length=32, capacity=33, rk=rank, projected=False)
+                cache = simulate_mla_cache(op.cache_access, "tsp_cim", self.hardware["tsp_cim"], include_details=True)
+                attention = self.run_attention(op, "tsp_cim")
+                for result in (cache, attention):
+                    allocations = result.native_report["cache_state"]["allocations"]
+                    latent = allocations["latent"]
+                    self.assertEqual(latent["native_view_bytes"], dict(zip(("score_weight", "weighted_value"), view_bytes)))
+                    self.assertEqual(latent["bytes_per_batch"], backing_bytes)
+                    self.assertEqual(latent["padded_token_channel_shape"], [64, channels])
+                    self.assertEqual(allocations["rope"]["bytes_per_batch"], 1056)
+                globals_ = attention.native_report["memory"]["lifetime_validation"]["global_allocations"]
+                self.assertEqual(globals_["latent_cache"], backing_bytes)
+                self.assertEqual(attention.work_counts["logical"]["cache_read_payload_bytes"], 33 * (2 * rank + 4))
+
+    def test_cim_cache_capacity_charges_whole_latent_rectangle(self):
+        op = MLACacheAccess(MLACacheSpec(1, 48, 4, 33, 33), append_tokens=0)
+        hw = self.hardware["tsp_cim"]
+        native = hw.native_reference_spec
+        capacity = native.mem_slice_capacity_bytes * native.n_mem_slices_per_hemisphere
+        # Full read-only cache: one striped latent rectangle and one positional score view.
+        reserved = capacity - 4136 - 1056
+        simulate_mla_cache(op, "tsp_cim", hw, reserved_bytes=reserved)
+        with self.assertRaisesRegex(ValueError, "unsupported_capacity"):
+            simulate_mla_cache(op, "tsp_cim", hw, reserved_bytes=reserved + 1)
+
     def test_capacity_does_not_change_work_but_filled_length_does(self):
         a = self.run_attention(task(capacity=9))
         b = self.run_attention(task(capacity=29))

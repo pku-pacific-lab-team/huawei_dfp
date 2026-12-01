@@ -115,7 +115,7 @@ Issue #2 输出是否需要调整，另见[报告评估](../report_output_review
 
 第六批 B 已保存为本地提交 `cbcf281`。本批新增 `mla_preprocess`、`mla_cache`；CLI 为168项正例和8项负例，共176项；`run_all --scope all --details` 生成88份日常报告并运行两套验证。既有152份正例摘要与原生报告的对账记录保存在 `run/batch6b_comparison.json`，64组历史 API 基线保持不变。
 
-新增测试核对三次原生 GEMM、两次 FP32 归一化、两个位置旋转分支及选中通道的物化读写/转换。共享缓存区分 capacity、length、append_tokens；latent 与位置 K 均不按 query head 数复制，缓存状态输出复用原 backing。两个不同 latent GEMM 角色按最大补齐视图预留一次；读取只覆盖有效范围，不含未来 Attention 自己的 per-head 读取。
+新增测试核对三次原生 GEMM、两次 FP32 归一化、两个位置旋转分支及选中通道的物化读写/转换。共享缓存区分 capacity、length、append_tokens；latent 与位置 K 均不按 query head 数复制，缓存状态输出复用原 backing。该批最初按较大的补齐视图预留 latent。当前 TSP-CIM 的独立缓存与 absorbed MLA 逐轴取两种视图所需的最大长度，共用固定矩形。回归覆盖 44 个 MEM slice 下 `33 × 48` 的 4,136 B 分配、512 通道时与原视图预留一致，以及整份缓存的容量拒绝边界。独立读取只覆盖有效范围，Attention 另行计入每个 head 的读取。
 
 来源和执行假设见 `calibration/operator_execution_audit.json` 的 `mla_preprocessing_and_cache`。矩阵、Vector、转换及 cache profile 参数不变。INT8、串行物化、符号布局和复用策略是项目假设；没有官方 FP8/BF16 数值复现或新硬件测量。第七批 A 完成时，DeepSeek 清单中的 MLA RoPE/压缩缓存为 implemented，MLA projections 为 partial，Attention 核心为 pending；这些剩余投影与核心工作随后由第七批 B 显式计入。
 
