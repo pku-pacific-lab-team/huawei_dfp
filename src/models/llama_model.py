@@ -224,15 +224,12 @@ def _run_model(config, request, arch, spec, stages, mode, auto_tile=False, *, co
 def run_llama_model(request, architecture, spec, *, stages=None, pp=None, tp=None, mode="timing",
                     auto_tile=False, config_dir=None, backbone=False):
     config = load_model("llama3_70b")
-    if backbone:
-        # Keep original layer numbering and all per-layer dimensions for blocks 0-63.
-        config = dict(config, num_hidden_layers=64)
     if stages is None and pp is None and tp is None and not backbone:
         stages = recommended_plan(config["num_hidden_layers"], architecture)
     elif stages is None:
         small = architecture in ("tsp", "tsp_cim")
         if backbone:
-            default_pp, default_tp = (config["num_hidden_layers"], 4) if small else (2, 1)
+            default_pp, default_tp = (config["num_hidden_layers"], 4) if small else (3, 1)
         else:
             default_pp, default_tp = (40, 16) if small else (2, 2)
         pp = default_pp if pp is None else pp

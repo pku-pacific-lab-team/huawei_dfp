@@ -1,12 +1,33 @@
 """Replay one Decode stream with exclusive chip compute and zero-time messages."""
 
 
+class LocalDurations:
+    def __init__(self, chips, stages, profiles):
+        self.durations = {name: {op["id"]: op["local_compute_cycles"] for op in profile["nodes"]}
+                          for name, profile in profiles.items()}
+        self.inventory = {chip["chip_id"]: chip for chip in chips}
+        self.stages = stages
+
+    def ranks(self, node):
+        name = node["id"]
+        step = int(name.partition("/")[0].split(".")[1])
+        ids = node["chips"] if "invocation" in node else self.stages[node["stage"]]["chips"]
+        for chip in ids:
+            bindings = self.inventory[chip]["steps"][step]
+            key = (bindings["runs"][node["invocation"]] if "invocation" in node
+                   else bindings[node["profile_slot"]])
+            duration = self.durations[key].get(node["profile_node"])
+            if duration is None:
+                if node.get("service") == "external_token_selection" and chip != node["owner_chip"]:
+                    continue
+                raise ValueError(f"Missing timing at {name} on chip {chip}")
+            yield chip, duration
+
+
 def compute_path_cycles(schedule, events, chips, stages, profiles):
-    durations = {name: {op["id"]: op["local_compute_cycles"] for op in profile["nodes"]}
-                 for name, profile in profiles.items()}
-    inventory = {chip["chip_id"]: chip for chip in chips}
+    local = LocalDurations(chips, stages, profiles)
     messages = {e["id"]: e for e in events}
-    free = dict.fromkeys(inventory, 0)
+    free = dict.fromkeys(local.inventory, 0)
     finished, latest = {}, {}
 
     def ready(deps, chip):
@@ -17,24 +38,13 @@ def compute_path_cycles(schedule, events, chips, stages, profiles):
         event = messages.get(name, {})
         times = {}
         if "profile_node" in node:
-            step = int(name.partition("/")[0].split(".")[1])
-            ids = node["chips"] if "invocation" in node else stages[node["stage"]]["chips"]
-            for chip in ids:
-                bindings = inventory[chip]["steps"][step]
-                key = (bindings["runs"][node["invocation"]] if "invocation" in node
-                       else bindings[node["profile_slot"]])
-                duration = durations[key].get(node["profile_node"])
-                if duration is None:
-                    # The LLaMA head schedule includes the leader-only token selection.
-                    if node.get("service") == "external_token_selection" and chip != node["owner_chip"]:
-                        continue
-                    raise ValueError(f"Missing timing at {name} on chip {chip}")
+            for chip, duration in local.ranks(node):
                 times[chip] = max(free[chip], ready(deps, chip)) + duration
                 if duration:
                     free[chip] = times[chip]
             if event.get("kind") in ("tp_all_reduce_sum", "tp_all_gather", "tp_gather"):
                 end = max(times.values())
-                times = dict.fromkeys(event.get("destinations", ids), end)
+                times = dict.fromkeys(event.get("destinations", times), end)
         elif node.get("operation") == "input" and deps:
             # An externally supplied hidden state starts the next serial Decode step.
             times = dict.fromkeys(node["chips"], max(latest[d] for d in deps))

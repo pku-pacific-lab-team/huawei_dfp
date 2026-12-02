@@ -1,0 +1,89 @@
+{
+  "version": 3,
+  "family": "ascend",
+  "sources": {
+    "fabric": {
+      "type": "public_system_description",
+      "url": "https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=117",
+      "location": "§5.2, Fig. 23",
+      "version": "2022"
+    },
+    "scenario": {
+      "type": "engineering_assumption",
+      "version": "issue6-v3",
+      "location": "Shared PCIe across groups; dedicated full-duplex NPU RoCE. Fault-free single-job scenario. Endpoint, startup, reduction and efficiency uncalibrated.",
+      "url": null
+    },
+    "direct": {
+      "type": "published_deployment",
+      "url": "https://www.usenix.org/system/files/atc25-zhou.pdf#page=21",
+      "location": "Appendix A, Fig. 16 and Table 7. Each NPU has a direct 100 Gb/s RoCE port. Intra-server rates retain Huawei initial-910 reference, Fig. 23.",
+      "version": "issue6-v3"
+    }
+  },
+  "layout": {
+    "group_size": 4,
+    "server_size": 8,
+    "servers_per_leaf": 8,
+    "spines": 4
+  },
+  "layout_basis": "One 100 Gb/s port per NPU to its leaf; eight servers per access group. Four aggregate uplinks per leaf are a deployment assumption.",
+  "bandwidth": {
+    "hccs": {
+      "value": 30,
+      "unit": "GB/s",
+      "source_id": "fabric",
+      "scope": "Single direction of reference link; effective directionality is a deployment assumption"
+    },
+    "pcie": {
+      "value": 32,
+      "unit": "GB/s",
+      "source_id": "fabric",
+      "scope": "Shared cross-group bus, aggregate bidirectional arbitration assumed"
+    },
+    "roce": {
+      "value": 12.5,
+      "unit": "GB/s",
+      "source_id": "direct",
+      "scope": "per NPU per direction; same nominal speed per modeled switch uplink"
+    }
+  },
+  "parameters": {
+    "efficiency": {
+      "value": 0.8,
+      "unit": "fraction",
+      "source_id": "scenario",
+      "scope": "all links"
+    },
+    "startup_ns": {
+      "value": 200,
+      "unit": "ns",
+      "source_id": "scenario",
+      "scope": "once per packet at sender"
+    },
+    "flight_ns": {
+      "value": 80,
+      "unit": "ns",
+      "source_id": "scenario",
+      "scope": "per physical hop after serialization"
+    },
+    "endpoint_gbps": {
+      "value": 30,
+      "unit": "GB/s",
+      "source_id": "scenario",
+      "scope": "each endpoint direction"
+    },
+    "reduce_adds_ns": {
+      "value": 16,
+      "unit": "INT32 adds/ns",
+      "source_id": "scenario",
+      "scope": "dedicated per receiver"
+    },
+    "packet_bytes": {
+      "value": 32768,
+      "unit": "B",
+      "source_id": "scenario",
+      "scope": "maximum store-and-forward packet"
+    }
+  }
+}

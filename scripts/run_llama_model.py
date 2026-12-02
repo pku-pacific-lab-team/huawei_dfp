@@ -18,7 +18,7 @@ from src.runtime.model_cli import write_model_reports
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--architecture", choices=tuple(BACKENDS), required=True)
-    parser.add_argument("--backbone", action="store_true", help="Simulate decoder blocks 0-63 on hidden states")
+    parser.add_argument("--backbone", action="store_true", help="Simulate all 80 decoder blocks on hidden states")
     parser.add_argument("--plan", type=Path, help="JSON list of stages with half-open layers and ordered chip IDs")
     parser.add_argument("--pp", type=int, help="Number of stages for uniform placement")
     parser.add_argument("--tp", type=int, help="Chips per stage for uniform placement")

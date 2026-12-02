@@ -1,0 +1,112 @@
+{
+  "version": 3,
+  "family": "tpu",
+  "sources": {
+    "fabric": {
+      "type": "public_specification",
+      "url": "https://www.usenix.org/system/files/nsdi24-zu.pdf#page=5",
+      "location": "§2.3 and Fig. 4 (ICI bandwidth and credit flow control); §3.5 (RTT-scaled buffering); §4.1 (fault-free dimension-order routes)",
+      "version": "NSDI 2024"
+    },
+    "slice": {
+      "type": "public_specification",
+      "url": "https://docs.cloud.google.com/tpu/docs/v4",
+      "location": "Topology and slice configurations",
+      "version": "TPU v4"
+    },
+    "scenario": {
+      "type": "engineering_assumption",
+      "version": "issue6-v3",
+      "location": "Credit-controlled ICI, fixed-order RDMA packet routes. Reserve whole packet credit until forwarded, return with one reverse flight. Fragment width and window are assumptions.",
+      "url": null
+    }
+  },
+  "layout": {
+    "mesh_shapes": [
+      [
+        2,
+        2,
+        1
+      ],
+      [
+        2,
+        2,
+        2
+      ],
+      [
+        2,
+        2,
+        4
+      ],
+      [
+        2,
+        4,
+        4
+      ]
+    ],
+    "cube": [
+      4,
+      4,
+      4
+    ]
+  },
+  "layout_basis": "Published mesh and regular torus sizes. Descending axis length, X/Y/Z tie-break; extend torus dimension order to small meshes by assumption. Fault-free deployment.",
+  "bandwidth": {
+    "ici": {
+      "value": 50,
+      "unit": "GB/s",
+      "source_id": "fabric",
+      "scope": "Single direction of reference link; effective directionality is a deployment assumption"
+    }
+  },
+  "parameters": {
+    "efficiency": {
+      "value": 0.8,
+      "unit": "fraction",
+      "source_id": "scenario",
+      "scope": "all links"
+    },
+    "startup_ns": {
+      "value": 200,
+      "unit": "ns",
+      "source_id": "scenario",
+      "scope": "once per packet at sender"
+    },
+    "flight_ns": {
+      "value": 80,
+      "unit": "ns",
+      "source_id": "scenario",
+      "scope": "per physical hop after serialization"
+    },
+    "endpoint_gbps": {
+      "value": 50,
+      "unit": "GB/s",
+      "source_id": "scenario",
+      "scope": "each endpoint direction"
+    },
+    "reduce_adds_ns": {
+      "value": 16,
+      "unit": "INT32 adds/ns",
+      "source_id": "scenario",
+      "scope": "dedicated per receiver"
+    },
+    "packet_bytes": {
+      "value": 32768,
+      "unit": "B",
+      "source_id": "scenario",
+      "scope": "maximum store-and-forward packet"
+    },
+    "ici_fragment_bytes": {
+      "value": 256,
+      "unit": "B",
+      "source_id": "scenario",
+      "scope": "assumed ICI forwarding quantum; final fragment uses valid bytes"
+    },
+    "credit_window_bytes": {
+      "value": 65536,
+      "unit": "B",
+      "source_id": "scenario",
+      "scope": "receiver credits per directed virtual channel, two maximum 32 KiB launches in the center scenario"
+    }
+  }
+}

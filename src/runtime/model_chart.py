@@ -1,12 +1,125 @@
 """Grouped Decode cycle charts from the four architectures' timing reports."""
 import json
-from math import ceil, floor, log10
+from math import ceil, floor, isfinite, log10
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from xml.sax.saxutils import escape
 
 
 ARCHITECTURES = {"ascend": "Ascend", "tpu": "TPU", "tsp": "TSP", "tsp_cim": "TSP-CIM"}
 MODELS = {"llama3_70b": ("LLaMA3-70B", "#2465a8"), "deepseek_r1": ("DeepSeek-R1", "#c45c21")}
+
+
+def latency_axis(values_us):
+    """Use powers of ten in milliseconds and leave room for the value labels."""
+    values = [v / 1000 for v in values_us if v is not None]
+    if any(not isfinite(v) or v < 0 for v in values):
+        raise ValueError("System latency must be nonnegative and finite")
+    positive = [v for v in values if v > 0]
+    if not positive:
+        return 0, 1
+    return floor(log10(min(positive) / 1.15)), ceil(log10(max(positive) * 1.15))
+
+
+def system_latency_svg(rows, *, estimates=None, layers=None, axis=None, run_ids=(), ranges=None):
+    """Plot system replay times. In the comparison, the outlined bars are layer-scaled estimates."""
+    scope = rows[0]["scope"]
+    comparison = estimates is not None
+    times = {(r["architecture"], r["model"]): r["system_us_per_step"] for r in rows}
+    models = [m for m in MODELS if any(r["model"] == m for r in rows)]
+    arches = [a for a in ARCHITECTURES if any(r["architecture"] == a for r in rows)]
+    values = list(times.values()) + (list(estimates.values()) if comparison else [])
+    ranges = ranges or {}
+    values.extend(v for limits in ranges.values() for v in limits)
+    low, high = axis or latency_axis(values)
+    top, bottom = 174, 465
+    def y(exponent):
+        return bottom - (exponent - low) * (bottom - top) / (high - low)
+
+    scope_name = "Backbone" if scope == "backbone" else "整模"
+    title = "Backbone 按层外推与整模回放" if comparison else f"{scope_name} Decode 系统时延"
+    subtitle = ("外推值 = Backbone 每步系统时延 × 整模层数 / Backbone 层数" if comparison
+                else "Decode 关键路径 · 含片内计算与片间通信")
+    svg = [
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="550" viewBox="0 0 1160 550" role="img">',
+        f'<title>{title}</title><desc>{subtitle}。单位为毫秒每步。</desc>',
+        f'<metadata>{escape(", ".join(run_ids))}</metadata>',
+        '<rect width="1160" height="550" fill="white"/>',
+        '<g font-family="Segoe UI, Microsoft YaHei, sans-serif" fill="#182e40">',
+        f'<text x="42" y="49" font-size="29" font-weight="600">{title}</text>',
+        f'<text x="43" y="82" font-size="16">{subtitle}</text>',
+        '<text x="43" y="129" font-size="15">平均时延（ms/步，对数刻度）</text>',
+    ]
+    def legend(x, label, fill, stroke):
+        svg.extend([f'<rect x="{x}" y="66" width="16" height="16" rx="2" fill="{fill}" stroke="{stroke}"/>',
+                    f'<text x="{x+24}" y="80" font-size="16">{label}</text>'])
+
+    if comparison:
+        legend(800, "按层外推", "white", "#485d70")
+        legend(966, "整模回放", "#485d70", "#485d70")
+    else:
+        for i, model in enumerate(models):
+            name, color = MODELS[model]
+            legend(745 + i * 185, name, color, color)
+    for exponent in range(low, high + 1):
+        row_y = y(exponent)
+        svg.extend([f'<line x1="86" x2="1128" y1="{row_y:.2f}" y2="{row_y:.2f}" stroke="#dbe3ea"/>',
+                    f'<text x="74" y="{row_y+5:.2f}" text-anchor="end" font-size="14">10'
+                    f'<tspan dy="-6" font-size="10">{exponent}</tspan></text>'])
+
+    def bar(x, width, arch, model, value, series):
+        color = MODELS[model][1]
+        row_y = y(log10(value / 1000)) if value else bottom
+        label = "缺参" if value is None else f"{value/1000:,.2f}"
+        if value is not None:
+            fill = "white" if series == "extrapolated" else color
+            svg.append(f'<rect class="bar" data-arch="{arch}" data-model="{model}" data-series="{series}" '
+                       f'data-us-per-step="{value}" x="{x-width/2:.2f}" y="{row_y:.2f}" width="{width}" '
+                       f'height="{bottom-row_y:.2f}" fill="{fill}" stroke="{color}" stroke-width="1.5">'
+                       f'<title>{ARCHITECTURES[arch]} · {MODELS[model][0]} · {label} ms/步</title></rect>')
+            limits = ranges.get((arch, model, series))
+            if limits and all(v is not None for v in limits):
+                lo, hi = limits
+                upper, lower = y(log10(hi/1000)), y(log10(lo/1000))
+                svg.append(f'<path class="spread-range" data-arch="{arch}" data-model="{model}" data-series="{series}" '
+                           f'data-min-us="{lo}" data-max-us="{hi}" d="M{x-5:.2f},{upper:.2f}h10 '
+                           f'M{x:.2f},{upper:.2f}V{lower:.2f} M{x-5:.2f},{lower:.2f}h10" '
+                           f'fill="none" stroke="#262e35" stroke-width="1.8">'
+                           f'<title>{lo/1000:,.3f}–{hi/1000:,.3f} ms/步</title></path>')
+                row_y = upper
+        svg.append(f'<text x="{x:.2f}" y="{row_y-8:.2f}" text-anchor="middle" font-size="13">{label}</text>')
+
+    left, right = 92, 1128
+    panels = models if comparison else [None]
+    for panel, panel_model in enumerate(panels):
+        panel_width = (right-left) / len(panels)
+        x0 = left + panel * panel_width
+        if comparison:
+            bb, full = layers[panel_model]
+            name, color = MODELS[panel_model]
+            svg.append(f'<text x="{x0+panel_width/2:.2f}" y="151" text-anchor="middle" fill="{color}" '
+                       f'font-size="17" font-weight="600">{name} · {full}/{bb} = {full/bb:g}×</text>')
+        for group, arch in enumerate(arches):
+            center = x0 + (group + 0.5) * panel_width / len(arches)
+            svg.append(f'<text x="{center:.2f}" y="495" text-anchor="middle" font-size="17" '
+                       f'font-weight="600">{ARCHITECTURES[arch]}</text>')
+            if comparison:
+                key = arch, panel_model
+                bar(center-30, 40, *key, estimates[key], "extrapolated")
+                bar(center+30, 40, *key, times[key], "full")
+            else:
+                for i, model in enumerate(models):
+                    if (arch, model) in times:
+                        x = center + (i - (len(models)-1)/2) * 100
+                        bar(x, 72, arch, model, times[arch, model], scope)
+    foot = ("外推沿用主体层的分片与通信开销；整模回放采用各自的完整分片与输入输出端点。"
+            if comparison else "通信时延采用配置中的链路带宽、启动和传播参数。")
+    if any(row.get("route_sample_count") for row in rows):
+        foot = "DeepSeek 柱高为 16 条合成路由轨迹的等权均值，线段为最小至最大值。LLaMA 为单次回放。"
+    elif ranges:
+        foot = "DeepSeek 柱高为 16 种固定 spread 偏移的等权平均，误差线为最小至最大值。LLaMA 为单次回放。"
+    svg.append(f'<text x="43" y="533" font-size="14" fill="#485d70">{foot}</text></g></svg>')
+    return "\n".join(svg) + "\n"
 
 
 def report_filename(arch, model, mode, backbone, auto_tile):

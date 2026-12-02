@@ -252,11 +252,14 @@ def main(argv=None):
     if args.scope == "all":
         model_ids, model_reports = set(), {}
         try:
-            for test_file in sorted((root / "tests" / "models").glob("test_*.py")):
-                name = "issue4_" + test_file.stem.removeprefix("test_")
+            test_files = sorted(p for group in ("models","system")
+                                for p in (root / "tests" / group).glob("test_*.py"))
+            for test_file in test_files:
+                group = test_file.parent.name
+                name = ("issue4_" if group == "models" else "issue6_") + test_file.stem.removeprefix("test_")
                 model_logs = logs / name
                 model_logs.mkdir(exist_ok=True)
-                tests = discover(("tests/models",), root, pattern=test_file.name)
+                tests = discover((f"tests/{group}",), root, pattern=test_file.name)
                 result, counts, passed = run_tests(tests, model_logs)
                 model_ids.update(result.records)
                 model_reports[name] = {"passed": passed, "status_counts": counts, "report": str(model_logs / "tests.json")}
@@ -265,7 +268,7 @@ def main(argv=None):
             if not all(r["passed"] for r in model_reports.values()):
                 coverage["status"] = "failed"
         except (ImportError, OSError) as exc:
-            coverage = {"status": "failed", "error": f"Issue #4 model verification failed: {exc}"}
+            coverage = {"status": "failed", "error": f"Model/system verification failed: {exc}"}
     unchanged = source_snapshot(root) == before
     failed = not unchanged or any(r["status"] == "failed" for r in records) or coverage["status"] == "failed"
     pending = any(r["status"] == "needs_review" for r in records)

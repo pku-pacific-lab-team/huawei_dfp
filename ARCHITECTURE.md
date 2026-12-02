@@ -1,10 +1,11 @@
 # 架构、参数与验收说明
 
-初次整理：2026-11-18；最近同步实现与文档：2026-11-28（America/Los_Angeles）。本文汇总当前本地实现；来源材料的原始版本日期和 Git blob 保持不变。
+初次整理于 2026-11-18，系统级 Decode 章节于 2026-12-02 对照本地实现与正式矩阵更新。
 
 本文是四架构及共享 CIM Macro 的现行技术说明。安装与运行见 [README](README.md)，参数来源核验结果见[核验结论](#source-audit)及[逐项证据台账](calibration/parameter_source_audit.json)。参数的完整元数据以链接的 JSON 为准；本文中的未知项、假设和执行范围与代码对应。
 
 - [整模 Decode 与逐片建模（Issue #4）](#decode-models)
+- [系统级互联与容量（Issue #6）](#system-interconnect)
 - [四个仿真器的代码结构](#simulator-structure)
 - [四套执行路径字符框图](#execution-diagrams)：[Ascend](#diagram-ascend)、[TPU](#diagram-tpu)、[原生 TSP](#diagram-tsp)、[CIM-TSP](#diagram-cim-tsp)、[粒度对照](#diagram-comparison)
 - [共同约定与报告口径](#conventions)
@@ -27,6 +28,58 @@
 - [文件组织与迁移](#migration)
 - [验证与 issue #2 状态](#validation)
 - [待确认参数与后续工作](#remaining)
+
+<a id="system-interconnect"></a>
+
+## 系统级互联与容量（Issue #6）
+
+系统层读取同一请求的计算 DAG 与通信事件，每个 rank 沿用绑定的本地 profile 和架构时钟。下表给出默认请求的活跃片数和网络放置。TSP-CIM 借用原生 TSP 的物理网络、分片和路由，仅片内周期取自 CIM 报告。
+
+| 模型 | Ascend 910 | TPU v4 | TSP | TSP-CIM |
+| --- | --- | --- | --- | --- |
+| LLaMA backbone | 3 片同 HCCS 组，2 次 PP/步 | 3 片占 4 槽，2 次单跳 ICI | PP80 × TP4，320 片，40 个八片节点，160 次归约与 79 次 PP/步 | 同一 320 片网络 |
+| DeepSeek backbone | 2 片同组，1 次 PP/步，专家本地 | 2 片占 4 槽，1 次单跳 ICI | 整模第 30–33 层，216 片活跃，跨 28 个八片节点；每步 32 次归约、36 次分派、36 次返回、4 次广播、3 次 PP | 相同层、槽位与整模网络 |
+| LLaMA 整模 | PP3 在同一 HCCS 组，阶段间走槽 0→1→2，token 回传走 2→0 | PP3 在 2×2×1 mesh，阶段间走 0→1→3，token 回传走 3→2→0 | 330 片、6 架。PP80，首尾各 TP9，中间各 TP4，首尾两组相邻，中间组从槽 24 起排 | 同一 330 片放置和逐包路径 |
+| DeepSeek 整模 | 22 片、3 台服务器共用一个 RoCE 接入交换机。PP1，独立注意力片，专家分为 10 个双片组和 1 个单片组 | 20 片放入 2×4×4 ICI mesh。PP1，注意力片兼持 5 个路由专家，其余 19 片组成一个专家组 | 3,173 片、50 架。PP61，前三层 TP16/8/8，第 3–59 层 TP4，末层 TP13，每个 MoE 层另有 50 片 | 同一 3,173 片放置和逐包路径 |
+
+**从分片追到物理链路。** 在每案的 `system.json` 中，`stages` 给出分片的逻辑 rank，`placement.rank_to_slot` 将其映射到物理槽。按 `actions.jsonl` 中的 `event_id`、`round`、`send`、`offset` 定位一个数据包，筛选 `action="hop"` 并按 `hop` 排序即可读出沿途的 `from_slot`、`to_slot` 和有向 `link`。该链路的介质和累计有效载荷见 `system.json` 的 `directed_links["link:<编号>"]`。PCIe 的跨组端点对共享同一服务器的总线。TSP 模拟端口配对可以由配置和拓扑生成代码重建，Ascend 与 TPU 则记录设备端点或 ICI 邻边。[拓扑生成](src/system/topology.py) · [报告字段](src/system/report.py)
+
+默认 TSP 布线按活跃节点的端口预算为机架对分线。LLaMA 整模的 6 架配置每对机架有 25 条线，DeepSeek 整模的 50 架配置每对有 2 条。在 DeepSeek 整模的固定 `spread` 基线路由下，两种 TSP 各有 27 个未分配模型的槽位，其中 21 个实际承担中转，可查 `capacity.forwarding_only_slots`。逐跳账本 `actions.jsonl` 记录这条基线路由。四种合成情景的 16 条轨迹另按层和 Decode 步选择专家。[互联配置](configs/system/tsp_dragonfly.json) · [合成路由回放](src/system/spread.py)
+
+DeepSeek 在两种 TSP 上的每个 MoE 层将 50 片依次分成 16/8/8/8/8/1/1 七组，分别持有 83/41/41/41/41/5/4 个路由专家，末组兼持共享专家。按目标配额的累计缺额轮流分配专家编号，缺额相同取组号较小者。在固定 `spread` 基线路由下，每个 MoE 层每步各组依次执行 1/1/2/1/2/0/2 个专家实例（含共享）。四层 backbone 沿用整模逻辑序号 1490–1705 对应的物理槽，跳过每架的热备节点。两个范围都在 50 架、3,600 个安装槽上回放，其中 400 槽用于热备。
+
+**合成专家路由。** 每层每步用可复现的随机种子独立生成 512 个候选。每个候选从 8 个逻辑组抽 4 组，再从这些组中无放回抽 8 个专家。按 TSP 参考放置将命中至多 3 个物理专家组的候选划为集中，至少 5 个的划为分散。各档按跨架端点有效载荷排序，在最低和最高四分位中分别抽样，种子为 0–3。计量包括路由专家向每个远架分片交付的一份 INT8 激活，以及从远架首片返回的一份 FP32 结果。共享专家固定执行，单列在仿真中。此处跨架字节只计源宿机架不同的交付，不按网络路径重复计跳。若全层都在一架，两档在该层的跨架字节同为零。Ascend 与 TPU 回放在 TSP 参考放置上标记的轨迹，情景名称只描述 TSP 的位置关系。四情景的运行频率不作业务假设。[实现及报告字段](src/system/spread.py)
+
+**Ascend 910。** 每台服务器八片，四片组内全连 HCCS，同服务器跨组走共享 PCIe。跨服务器从每颗 NPU 的独立 100 Gbit/s 全双工 RoCE 口进入接入交换机。中心情景每八台服务器共用一个 leaf，各 leaf 用四个 100 Gbit/s 上行连接四个 spine。跨 leaf 按源、目的片号固定选一条等价路径。每 NPU 直出取自实测集群，交换机数及上行配比是部署假设。本次最大 Ascend 放置用三台服务器，实际只经过一个 leaf。[华为图 23](https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=117) · [实测集群图 16 和表 7](https://www.usenix.org/system/files/atc25-zhou.pdf#page=21)
+
+**TPU v4。** 小切片为 mesh，完整 cube 及其扩展为规则 torus，沿长维优先路由，等长轴按 X、Y、Z 排序。torus 半圈等距时按源坐标奇偶选方向，绕回前后使用不同虚通道。将维度顺序推广到小 mesh 是本工程的假设。ICI 标称每向 50 GB/s，数据可按假定的 256 B 片段流水通过各跳。为每条有向虚通道分配 64 KiB 信用窗口，入跳开始时为整包扣信用，下游出跳发完后再经一跳传播时间归还；目的片把数据放入端点缓冲后归还。信用耗尽会推迟发送。该场景覆盖健康切片。[Google NSDI 2024，§2.3、§3.5、§4.1](https://www.usenix.org/system/files/nsdi24-zu.pdf)
+
+**TSP 与 TSP-CIM。** Decode 默认选图 6(b) 的八片环，每个相邻方向三条物理线。图 6(a) 的全互联用作八片归约参考，配置项 `layout.local_topology` 支持 `ring3` 和 `clique`。九节点一架，节点对双线相连，最末节点热备，不承担计算或中转。各架在活跃端口预算内，为每个其他机架分配相同条数的链路，剩余端口闲置。源、目的同节点或同架时，路由留在相应范围内。具体端口配对为可复算的工程构造。报告在 `acceptance.json` 记录工作负载实际走过的最大跳数。论文中最大配置的五跳直径适用于其指定拓扑。[Groq ISCA 2022 图 6、§2.3、§4](https://doi.org/10.1145/3470496.3527405)
+
+TSP 每条物理链路、每个端口方向独立预约。发送不超过 8 KiB 的张量走一条最短路。更大的张量最多分三条互不共享物理线的路径，候选至多比最短路多一跳。每条路径上的数据按向量边界分割，同一块向量按序发完。节点内全互联的两轮归约已按对端分散，不再对每一对额外分流。静态调度通过确定性的离线事件排序生成；端口选择和分块是工程调度策略。320 B 向量按 328 B C2C 帧计费，短尾补齐，SRAM 按有效载荷预留。取 12.5 GB/s 线速，用 RealScale 的单跳 600 ns 示例确定首个满向量的情景时延，其中 26.24 ns 为序列化，余下 573.76 ns 合并固定管线与传播时间。这里假设示例可映射为一个向量，且各媒介采用同一固定开销。报表单列编码后的帧字节跳数；完整 PHY/FEC 线上字节尚待标定。[Groq 图 10–11](https://doi.org/10.1145/3470496.3527405) · [RealScale 图 2](https://groq.humain.ai/GroqDocs/TechDoc_Scalability.pdf#page=6)
+
+TSP 的 C2C 服务假设每个半片可提供一个 MEM slice 的方向带宽，按实际时钟和每周期读写量约束。在默认参数下合计 576 GB/s。其中一半在物理端口间静态均分，另一半服务归约读写。相同槽位的本地计算和 C2C 存储服务采用互斥时段；不同槽位可并发。收发端按方向共享有限缓冲，普通向量流预留一个向量，归约输入持有完整数据块直到加法完成。每个方向的窗口按端口数和本片半片余量限制，容量验算取观测到的同时存活字节，并至少保留一收一发两包。中转从入跳开始到出跳发完保留整块有效载荷，将每个物理槽位的峰值全额分别核对各半片余量。仅做中转的活跃节点也参与验算。
+
+**集合通信和对照口径。** Ascend、TSP 环的单组归约采用 ring，跨组先做本组树形归约，再在代表片间做 ring，最后沿树广播。TSP 全互联单组先将各字分片直接归约到所属片，再向其余片分发。TPU 按实际参与片的坐标沿各维构造归约树，反序广播，覆盖不完整的矩形分片。三者保持 INT32 加法数及有效载荷守恒。这些是可运行的参考算法。每案 `system.json` 的 `timing_sensitivity` 在相同放置与默认专家路由上另算两组服务假设，记录参数、时延和容量，作为情景比较。TSP 使用 SRAM 与归约服务 ±25%，较慢情景还将单向量每跳增加 122 ns，与论文另一工作负载的 722 ns/hop 例子对照。Ascend 和 TPU 改变未标定的效率、启动、传播和归约，TPU 还改变信用窗口。正式验收另给八片全互联、六种消息大小的算法带宽与总线带宽，可与 Groq 图 16 比较。[物理配置](configs/system) · [Groq 图 16](https://doi.org/10.1145/3470496.3527405)
+
+容量以片上 MEM 或 HBM 的权重、KV、局部峰值和网络收发暂存合计，TSP/CIM 还逐半片验算。权重提前驻留；HBM 片内服务沿用本地 profile，TSP/CIM 的中心场景采用全驻留。LLaMA GQA 的 KV 随连续 KV 头分片，必要副本计入当前放置。DeepSeek MLA 将 latent 与位置缓存分配给注意力片，专家片按所属专家和列分片持权。逻辑下界计不可省的 INT8 矩阵和逻辑 KV，省略的非负项保留下界性质。默认整模的下界证明见下节。对于上下界仍有差距且配置匹配的用例，搜索再按片数递增尝试平衡 PP 和 2 的幂次 TP/EP/ETP 候选。上下界仍未闭合时，`global_minimum` 为空。能耗接口提供逐链路字节、端点读写、归约读写和 INT32 加法数，可与原输入 profile 的片内 action 配合使用。整模的外部选词待标定，backbone 的终点是隐藏状态。
+
+<a id="full-resident-minimum"></a>
+
+### 默认整模的最少活跃片数
+
+片数统计承担模型分片的芯片，热备、仅转发和空闲槽另计。默认 batch 为 1，运行两步 Decode，LLaMA 和 DeepSeek 的初始 KV 长度分别为 4,096 和 131,072。每案记录的上界来自通过逐片容量与通信回放的实际放置。
+
+- **Ascend 910 与 TPU v4。** 必须驻留的 INT8 矩阵权重与逻辑 KV 合计，LLaMA 为 71,223,803,904 B，DeepSeek 为 675,524,383,360 B。DeepSeek 的 MLA 逐头计入两条 Q 上投影、吸收的 K 投影、V 上投影和输出投影。单片 HBM 分别为 32,000,000,000 B 和 34,359,738,368 B，向上取整后，LLaMA 在两者上都是 3 片，DeepSeek 分别是 22 片和 20 片。
+- **LLaMA 的 TSP 与 TSP-CIM。** 两种架构分别枚举 TP 1–64，按原生半片库存核算权重、GQA 分片及复制的 KV、共享 RoPE 表和所在段的输入输出权重。对每种 TP 求一个段最多能驻留的层数，再对 80 层的所有连续 PP 边界求最低片数。两者的下界都是 330。回放的首尾段各用 9 片，中间 78 层各用 4 片。`resident_partition_proof.max_layers_by_tp` 记录每种 TP 的容量限制，`prefix_lower_bounds` 记录逐段可复核的前缀下界。[容量计算](src/system/placement.py)
+
+<a id="deepseek-resident-minimum"></a>
+
+### DeepSeek-R1 整模的 TSP 最少活跃片数
+
+默认 batch 1、初始 KV 长度 131,072、两步 Decode。权重和 KV 全驻留，PP 段按连续层划分，各段使用互不重叠的计算片，注意力头与组内专家列沿用模型的均衡切分。TSP、TSP-CIM 分别用各自的片内资源模型验算。3,173 片的可行部署为首个稠密层 16 片、后两个稠密层各 8 片、第 3–59 层各 54 片、带输出头的第 60 层 63 片，合计 `16 + 2 × 8 + 57 × 54 + 63 = 3173`。网络收发和转发缓冲纳入可行性回放。50 架的 400 个热备槽单独计数。
+
+下界覆盖可选的连续 PP 边界。每个注意力片至少保留每层 75,498,624 B 的 KV 和一份 33,554,944 B 的 RoPE 表，三层已超过 220 MiB 整片容量。对一层及两层段逐个检查注意力 TP，用原生逐半片权重、缓存和必须同时存活的张量约束剩余空间。对可能少用一片的 MoE 方案，允许注意力片与专家片共享专家组，按各片剩余容量乐观地计算任意组宽最多能装多少个专家。普通 MoE 层的 53 片和末层的 62 片都最多装 256 个，需求为 256 个路由专家加 1 个共享专家。对所有一层、两层划分做动态规划，所得下界同为 3,173，排除了 3,172 片及以下的部署。[下界计算](src/system/deepseek_minimum.py) · [系统验收](scripts/verify_issue6.py)
 
 <a id="decode-models"></a>
 
@@ -279,7 +332,7 @@ Vector 执行 profile schema 2 的 composite 必须为完整字典，null 不再
 
 上述局部字节不含 DMA 端点，Ascend/TPU 还分别计输入 DMA 本地写与导出 DMA 本地读；TSP/CIM 没有这部分 HBM/DMA 动作。测试逐项对照固定手算账本并校验阶段汇总；另将 transfer startup=2、compute startup=3，RMSNorm 得到 Ascend/TPU 112、TSP 163 cycle，Softmax 为 162/226 cycle。测试通过故意交换归一化/指数阶段、删除初始化或 DMA、错写奇数存活数、延后指数导出及缩小声明临时区，验证生命周期错误会被拒绝。
 
-`tests/operators/test_composite*.py` 覆盖四架构的两个块、手算单元素周期/访问、D-1 归约守恒、尾块及跨块依赖、batch/head 缩放、临时空间回退和全驻留容量边界、缺参/缺时钟、原生/CIM 一致性、严格 CLI 与 schema 迁移。第四批的 Residual、SwiGLU/FFN 见下节。Attention/GQA、KV Cache、MLA、MoE 和覆盖矩阵由后续章节描述；Issue #4 已接入整模计算关键路径，系统端到端评估仍需补上链路服务与选词时间。
+`tests/operators/test_composite*.py` 覆盖四架构的两个块、手算单元素周期/访问、D-1 归约守恒、尾块及跨块依赖、batch/head 缩放、临时空间回退和全驻留容量边界、缺参/缺时钟、原生/CIM 一致性、严格 CLI 与 schema 迁移。第四批的 Residual、SwiGLU/FFN 见下节。Attention/GQA、KV Cache、MLA、MoE 和覆盖矩阵由后续章节描述；Issue #4 已接入整模计算关键路径，Issue #6 系统层叠加物理链路服务，外部选词时间仍待标定。
 
 <a id="decode-blocks"></a>
 
@@ -1603,7 +1656,7 @@ CIM 配置通过 `native_reference=tsp.json` 引用 lane、MEM、stream、VXM �
 
 当前硬件 schema 9、原生报告 schema 10，共 30 项参数：18 documented、12 assumed、0 unknown。2026-11-17 移除 `spare_superlanes`、`physical_sram_bytes`、`local_sram_bytes`、`offchip_capacity_bytes`、`offchip_bandwidth_bpc`、`interchip_bandwidth_bpc`；2026-11-18 进一步以共享 VXM 服务替换旧 add/nonlinear 速率。来源台账的 `retired_parameters` 保留各项完整旧配置、审阅依据和移除原因。
 
-原 `nonlinear_ops_per_cycle` 已退役；[共享 VXM 服务](#tsp-vxm-service) 提供 FP32 基础操作与 exp/rsqrt 的明确代价假设。[Issue #3](https://github.com/pku-pacific-lab-team/huawei_dfp/issues/3) 仍需完整算子、归约和依赖时间建模。[Issue #6](https://github.com/pku-pacific-lab-team/huawei_dfp/issues/6) 的片外供给及片间链路由独立系统配置定义。
+原 `nonlinear_ops_per_cycle` 已退役。[共享 VXM 服务](#tsp-vxm-service) 提供 FP32 基础操作与 exp/rsqrt 的代价假设。Issue #3 的片内算子与归约覆盖见[算子验收说明](validation/issue3/README.md)，Issue #6 的跨片归约与链路调度见[系统级互联](#system-interconnect)。
 
 自定义 schema 3 配置迁移：删除上述 6 项，保留其余参数原值，设置 `schema_version=4`；旧 schema 及退役字段均拒绝。schema 2 还需先按固定服务重构迁移首行延迟字段。原生报告移除 `hardware_inventory` 中的 `spare_superlanes`、`physical_sram_mib`、`local_sram_mib`，对应 Spec 属性同步移除；MEM 可用容量及所有计数/时间公式不变。CIM `shared_system` 不再包含三项外部系统参数；引用内容变化会更新原生及 CIM 的 reference_id。CIM 自身配置和报告的后续精简见下文，当前 CIM 硬件 schema 7、报告 schema 10；原生还需完成 schema 5 的 execution 迁移、schema 6 的共享 VXM 迁移、schema 7 的独立 MEM 读写迁移及 schema 8 的有限权重缓冲预取迁移，最后将 `nominal_int8_tops` 移入[规格归档](configs/archive/tsp.json)，升级到当前 schema 9。
 
@@ -1746,7 +1799,7 @@ Core 内四个 Macro 保存不同 N 分片，结果并列，不互相相加。�
 | lw_cores_per_cycle | 2 core/cycle | superlane_plane / §3.3.4 | 设计的 LW 捕获宽度，不生成编程完成时间 |
 | core_stagger_cycles | 1 cycle | cluster_slice / §3.2.5–3.2.6 | 计入 wave 内 Core 启动偏移 |
 
-MEM 容量/切片/tile/bank、lane、stream 方向宽度、SR 坐标、VXM ALU、Vector/Nonlinear 有效速率与 clock 从同一个原生 profile 引用，完整保留来源。禁止在 CIM 配置中用旧 mem/streams/sram 字段覆盖它们。原生 schema 6 的 VXM 预算和操作代价由 CIM 共用；原生/CIM 的跨 K 累加都调用共享服务 API。FP32 代价在来源和 `hardware_derived.vxm_service` 中披露，不参与当前 GEMM，也不列入 CIM 的 `missing_parameters`；其他共享字段的 unknown 继续披露，时钟未知时仍保留周期但不计算 ns/GOPS。片外供给与互联留给 Issue #6 的独立系统层。
+MEM 容量/切片/tile/bank、lane、stream 方向宽度、SR 坐标、VXM ALU、Vector/Nonlinear 有效速率与 clock 从同一个原生 profile 引用，完整保留来源。禁止在 CIM 配置中用旧 mem/streams/sram 字段覆盖它们。原生 schema 6 的 VXM 预算和操作代价由 CIM 共用；原生/CIM 的跨 K 累加都调用共享服务 API。FP32 代价在来源和 `hardware_derived.vxm_service` 中披露，不参与当前 GEMM，也不列入 CIM 的 `missing_parameters`；其他共享字段的 unknown 继续披露，时钟未知时仍保留周期但不计算 ns/GOPS。Issue #6 用全驻留假设处理权重供给，并在系统层回放 C2C 链路。
 
 #### 派生规格与带宽边界
 
@@ -2003,5 +2056,5 @@ $env:PYTHONUTF8 = "1"
 
 ### 后续模型增强
 
-Issue #4 已提供整模 PP、TP、EP 放置、片内单元分片和跨片通信清单。真实 MEM 事务、逐 bank/stream/NoC 争用、逐拍调度、精确滚动 IW、真实缓存、数值仿真及跨片通信时间仍待建模。CIM 已有半片静态 wave、MEM 容量检查、解析共享带宽和后台 LW，仍需电路/调度标定。TPU 的 HBM-to-HBM 与 CIM 的 MEM-to-MEM 时间均采用上述显式假设。能耗系数、面积密度与实测拟合也需要另行补充。这些工作属于后续模型扩展，不自动作为 issue #2 规格与入口阶段的验收前提。
+Issue #4 已提供整模 PP、TP、EP 放置、片内单元分片和跨片通信清单。真实 MEM 事务、逐 bank/stream/NoC 争用、逐拍调度、精确滚动 IW、真实缓存及数值仿真仍待建模。Issue #6 已提供片间链路调度与含通信时延，实测效率和小消息延迟仍待标定。CIM 已有半片静态 wave、MEM 容量检查、解析共享带宽和后台 LW，仍需电路/调度标定。TPU 的 HBM-to-HBM 与 CIM 的 MEM-to-MEM 时间均采用上述显式假设。能耗系数、面积密度与实测拟合也需要另行补充。这些工作属于后续模型扩展，不自动作为 issue #2 规格与入口阶段的验收前提。
 
