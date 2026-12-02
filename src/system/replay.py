@@ -1,5 +1,6 @@
 """Discrete-event replay with per-rank dependencies and directed resource arbitration."""
 from collections import Counter, defaultdict
+from fractions import Fraction
 from heapq import heappop, heappush
 
 from ..models.compute_path import LocalDurations
@@ -8,7 +9,7 @@ from .topology import TSP_FRAME_BYTES, TSP_VECTOR_BYTES
 
 
 class Windows:
-    """Byte credits. A blocked action wakes when its identified buffer gets space."""
+    """Shared reservations. Wake blocked actions when a resource regains capacity."""
     def __init__(self, queue):
         self.queue = queue
         self.used = Counter()
@@ -99,6 +100,11 @@ class Replay:
                 self.param["reduce_adds_ns"] = min(self.param["reduce_adds_ns"],bandwidth/16)
         self.missing = [k for k,v in (self.param | self.bw | {"clock_hz": self.clock or None}).items()
                         if v is None]
+        if not self.missing and fabric.family != "tsp":
+            # Reserve nominal GB/s. The same efficiency factor applies to every
+            # link. Exact credits also release cleanly for fractional link rates.
+            self.endpoint_limit = Fraction(str(self.param["endpoint_gbps"]))
+            self.endpoint_rates = {k: min(Fraction(str(v)), self.endpoint_limit) for k,v in self.bw.items()}
         self._build()
 
     def _messages(self, event, inputs):
@@ -238,6 +244,7 @@ class Replay:
                 start, end = self.mapping[src], self.mapping[dst]
                 resources = []
                 requests = []
+                endpoint_rates = []
                 duration, flight = 0., 0.
                 if kind == "launch":
                     resources = [f"launch:{op[2]}" if tsp else f"launch:{start}"]
@@ -265,6 +272,13 @@ class Replay:
                     if hi == hops-1:
                         resources.append(rx)
                         requests.append((f"rx_buffer:{end}",self.endpoint_windows.get(end,self.param["packet_bytes"]),rx_bytes))
+                    if timed and not tsp:
+                        rate = self.endpoint_rates[medium]
+                        if hi == 0:
+                            endpoint_rates.append((f"tx_rate:{start}", self.endpoint_limit, rate))
+                        if hi == hops-1:
+                            endpoint_rates.append((f"rx_rate:{end}", self.endpoint_limit, rate))
+                        requests.extend(endpoint_rates)
                     if credit:
                         requests.append((credit,self.param["credit_window_bytes"],size))
                     if hi > 0:
@@ -316,6 +330,8 @@ class Replay:
                     if tsp:
                         network_until[end] = max(network_until[end],finish)
                 if kind == "hop" and timed:
+                    for key, _, rate in endpoint_rates:
+                        windows.release_at(key, rate, when+duration)
                     if tsp:
                         network_until[a] = max(network_until[a],when+duration)
                         network_until[b] = max(network_until[b],finish)

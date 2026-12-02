@@ -16,6 +16,8 @@ class NetworkTests(unittest.TestCase):
         self.assertAlmostEqual(8192/cfg["bandwidth"]["ici"]["value"],163.84)
         cube = Fabric(cfg,64)
         self.assertTrue(all(len(cube.adj[i]) == 6 for i in range(64)))
+        with self.assertRaisesRegex(ValueError, "one pod"):
+            Fabric(cfg, 4097)
 
     def test_ascend_server_crossings(self):
         fabric = Fabric(load_config("ascend"),31)

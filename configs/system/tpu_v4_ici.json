@@ -11,7 +11,7 @@
     "slice": {
       "type": "public_specification",
       "url": "https://docs.cloud.google.com/tpu/docs/v4",
-      "location": "Topology and slice configurations",
+      "location": "System architecture (4096 chips per pod) and small v4 topologies",
       "version": "TPU v4"
     },
     "scenario": {
@@ -48,7 +48,8 @@
       4,
       4,
       4
-    ]
+    ],
+    "pod_chips": 4096
   },
   "layout_basis": "Published mesh and regular torus sizes. Descending axis length, X/Y/Z tie-break; extend torus dimension order to small meshes by assumption. Fault-free deployment.",
   "bandwidth": {
@@ -56,7 +57,7 @@
       "value": 50,
       "unit": "GB/s",
       "source_id": "fabric",
-      "scope": "Single direction of reference link; effective directionality is a deployment assumption"
+      "scope": "Published nominal bandwidth per ICI in one direction (NSDI 2024 section 2.3). Payload efficiency and aggregate endpoint service are scenario parameters."
     }
   },
   "parameters": {

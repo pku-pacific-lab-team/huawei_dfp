@@ -12,20 +12,26 @@ python scripts/run_models.py --plot-system
 
 默认 batch 1、两步 Decode。LLaMA backbone 运行全部 80 个 decoder 层，DeepSeek backbone 运行第 30–33 层 MoE，两者均输入和输出隐藏状态。在 `results/issue6/<scope>/<run_id>/` 中，`summary.csv` 按步报告平均时延，按整次请求累计字节，`latency.svg` 绘制该范围的系统时延。每案的 `<架构>/<模型>/` 下有 `system.json` 和逐跳账本 `actions.jsonl`。只跑单案可用 `python scripts/run_models.py --system --backbone --arch tsp --model llama3_70b`。
 
-`--plot-system` 从两个 scope 各自最近的完整八案矩阵读取含互联的系统时延，在 `results/issue6/` 输出 `model_latency_backbone.svg`、`model_latency_full.svg` 和 `model_latency_extrapolated_vs_full.svg`。三张图共用毫秒/步对数纵轴。比较图的空心柱为按层外推，实心柱为整模回放。LLaMA 的倍率为 80/80，DeepSeek 为 61/4。可用 `--plot-system <backbone运行目录> <整模运行目录> --output-dir <图表目录>` 指定数据来源和输出位置。
+`--plot-system` 从两个 scope 各自最近的完整八案矩阵读取含互联的系统时延，在 `results/issue6/` 输出 `model_latency_backbone.svg`、`model_latency_full.svg` 和 `model_latency_extrapolated_vs_full.svg`。三张图共用毫秒/步对数纵轴。比较图的空心柱为按层外推，实心柱为整模回放。LLaMA 的倍率为 80/80，DeepSeek 为 61/4。绘制跨范围对照图时，两个矩阵须来自同一模拟器源码指纹。目录中已有验收报告时，绘图还核对通过状态及逐案文件哈希。可用 `--plot-system <backbone运行目录> <整模运行目录> --output-dir <图表目录>` 指定数据来源和输出位置。
 
 DeepSeek 默认在 TSP 紧凑放置上划分四种合成情景，分别组合物理专家组集中或分散、分派与返回的跨架字节较低或较高。每类四个固定种子，每个 Decode 步、每个 MoE 层分别抽取 8 个专家。四架构回放相同的专家轨迹，backbone 使用整模对应层的轨迹。三张图均合并展示四种情景。DeepSeek 柱高为 16 条合成轨迹的等权平均每步时延，线段为这 16 条轨迹的最小值至最大值。LLaMA 柱高取单次回放值。四种情景在业务流量中的占比未知。
 
 默认生成的 DeepSeek 案例在 `system.json` 的 `route_scenarios` 中保存每条轨迹的情景名、种子、逐层逐步的专家编号、参考放置上命中的物理专家组数累计值、跨架载荷字节和系统时延。`summary.csv` 按情景给出均值及范围。`route_scenario_comparison.json` 给出逐种子的外推误差、四情景各自的 TSP/TSP-CIM 平均时延之比及 16 对整模样本中的最低加速比。DeepSeek 的 `summary.system_us_per_step` 和 `actions.jsonl` 对应输入报告的基线路由，默认取固定 `spread` 路由。通过 `--input-dir` 复用外部输入时，直接回放输入报告指定的路由。旧版偏移矩阵可按原统计口径重新绘图。[情景生成与核对](src/system/spread.py)
 
-默认请求、权重与 KV 全驻留、当前分片规则下，整模最少需要的模型计算片数如下。每个数均同时满足容量下界和含通信缓冲的部署回放。
+默认请求、权重与 KV 全驻留、当前分片规则下，整模和 backbone 最少需要的活跃计算片数如下。每个数均有容量下界和含通信缓冲的可行放置。
 
-| 整模 | Ascend 910 | TPU v4 | TSP | TSP-CIM |
-| --- | ---: | ---: | ---: | ---: |
-| LLaMA3-70B | 3 | 3 | 330 | 330 |
-| DeepSeek-R1 | 22 | 20 | 3,173 | 3,173 |
+| 模型 | 范围 | Ascend 910 | TPU v4 | TSP | TSP-CIM |
+| --- | --- | ---: | ---: | ---: | ---: |
+| LLaMA3-70B | 整模 | 3 | 3 | 330 | 330 |
+| LLaMA3-70B | Backbone，80 个 Decoder 层 | 3 | 3 | 320 | 320 |
+| DeepSeek-R1 | 整模 | 22 | 20 | 3,173 | 3,173 |
+| DeepSeek-R1 | Backbone，第 30–33 层 | 2 | 2 | 216 | 216 |
 
-整模的 `summary.csv` 和 `acceptance.json` 逐案给出 `minimum_active_chips`。每份 `system.json` 在 `capacity.minimum` 中给出容量下界 `lower`、可行片数 `upper` 和已证明的最少片数 `global_minimum`。八案均要求三者相等。热备和仅做转发的芯片另计。DeepSeek 在两种 TSP 上均有 400 个热备槽、27 个可用但未分配模型的槽位。其四层 backbone 沿用整模第 30–33 层的专家组、专家归属、物理槽位和整模网络。[下界计算与分片规则](ARCHITECTURE.md#full-resident-minimum)
+各模型在不同架构上的 PP、TP、专家归属及选择理由见[分片策略表](ARCHITECTURE.md#partition-choice)。
+
+两种范围的 `summary.csv` 和 `acceptance.json` 逐案给出 `minimum_active_chips`。每份 `system.json` 在 `capacity.minimum` 中给出容量下界 `lower`、可行片数 `upper` 和已证明的最少片数 `global_minimum`。验收要求三者相等。热备和仅做转发的芯片另计。DeepSeek 整模在两种 TSP 上均有 400 个热备槽、27 个可用但未分配模型的槽位。其四层 backbone 沿用整模第 30–33 层的专家组、专家归属、物理槽位和整模网络。[整模下界](ARCHITECTURE.md#full-resident-minimum) · [Backbone 下界](ARCHITECTURE.md#backbone-resident-minimum)
+
+系统时延按配置中的服务参数估算。`timing_status`、实际可用容量余量与论文基准的含义见[结果核对说明](ARCHITECTURE.md#system-results-evidence)。
 
 要查看一次传输经过哪些芯片，可按 `actions.jsonl` 中的 `event_id` 找到发送和逐跳记录。各架构的槽位、链路编号和端口口径见[物理互联与账本读法](ARCHITECTURE.md#system-interconnect)。`system.json` 的 `timing_sensitivity` 给出两组服务参数下的默认路由时延和容量，`acceptance.json` 的 `groq_reference` 给出八片全互联 All-Reduce 的参考结果。
 
@@ -331,7 +337,7 @@ RoPE 只处理单 token、整条 head 的相邻通道对，D 必须为偶数，�
 
 Embedding 的 token 值保持符号描述，假设索引合法，不执行真实查表；同一行重复出现时按重复读取计算。完整词表、索引和输出都参加容量检查，访问量只计算本次索引与选中行。词表投影保留原生 INT32 累加，显式转换为 FP32 logits，不含最终 Softmax 或采样。这两种块使用可选 `output_name`。
 
-这些模型仍是单核/单半片的局部执行。TSP/CIM 无法驻留完整词表时明确拒绝，后续分片/片外供给不能靠缩小 tile 替代。当前 [覆盖矩阵](validation/issue3/model_coverage.json) 的 LLaMA 独立块已覆盖，MoE 已由第八批 B 补齐；整模入口按每个 PP 段的实际放置拆分权重并检查逐片容量。详细公式、容量与假设见 [第六批 B 说明](ARCHITECTURE.md#position-vocabulary)。
+这些模型仍是单核/单半片的局部执行。TSP/CIM 无法驻留完整词表时明确拒绝，整模部署按 PP 段和 TP 分片驻留词表，独立算子的 tile 只控制临时空间。当前 [覆盖矩阵](validation/issue3/model_coverage.json) 的 LLaMA 独立块已覆盖，MoE 已由第八批 B 补齐；整模入口按每个 PP 段的实际放置拆分权重并检查逐片容量。详细公式、容量与假设见 [第六批 B 说明](ARCHITECTURE.md#position-vocabulary)。
 
 ### MLA 前处理与压缩缓存（第七批 A）
 

@@ -195,7 +195,7 @@ def replay_capacity(report, mapping, fabric, events, run):
     return cap
 
 
-def llama_resident_lower_bound(config, request, kernels):
+def llama_resident_lower_bound(config, request, kernels, *, backbone=False):
     """Minimize active ranks over contiguous PP cuts using compulsory per-hemisphere bytes."""
     profiles = ModelProfiles(kernels, config, request)
     final_length = request.effective_lengths(config)[-1]
@@ -226,7 +226,7 @@ def llama_resident_lower_bound(config, request, kernels):
     for end in range(1, layers + 1):
         candidates = []
         for start, prefix_cost in enumerate(best):
-            role = roles[start == 0, end == layers]
+            role = "decoder_only" if backbone else roles[start == 0, end == layers]
             for row in table:  # Ascending TP, so the first fit costs the fewest chips.
                 if row[role] >= end - start:
                     candidates.append(prefix_cost + row["tp"])
@@ -235,6 +235,12 @@ def llama_resident_lower_bound(config, request, kernels):
     if best[-1] == float("inf"):
         raise ValueError("No LLaMA partition fits the compulsory resident inventory")
     return dict(lower=best[-1], max_layers_by_tp=table, prefix_lower_bounds=best)
+
+
+def resident_partition_proof(model, config, request, kernels, *, backbone):
+    if model == "llama3_70b":
+        return llama_resident_lower_bound(config, request, kernels, backbone=backbone)
+    return resident_lower_bound(config, request, kernels.arch, kernels.spec, backbone=backbone)
 
 
 def search_placements(report, config, result, simulate, hardware, budget, *, current_inputs=False):
@@ -254,10 +260,9 @@ def search_placements(report, config, result, simulate, hardware, budget, *, cur
         return
     c = load_model(model)
     request = DecodeRequest(**report["request"])
-    if (current_inputs and not bb and config["family"] == "tsp"
+    if (current_inputs and config["family"] == "tsp"
             and request == DecodeRequest.for_model(model, 1, None, 2)):
-        proof = (llama_resident_lower_bound(c, request, kernels) if model == "llama3_70b" else
-                 resident_lower_bound(c, request, report["architecture"], hardware))
+        proof = resident_partition_proof(model, c, request, kernels, backbone=bb)
         if proof is not None:
             bounds["resident_partition_proof"] = proof
             bounds["lower_bound_method"] = "aggregate_and_resident_partition"

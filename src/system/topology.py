@@ -180,6 +180,9 @@ class Fabric:
 
     def _tpu(self, count, cfg):
         self.node_size = 1
+        pod_chips = cfg.get("pod_chips", 4096)  # Older reports predate the explicit pod limit.
+        if count > pod_chips:
+            raise ValueError("TPU placement exceeds the ICI domain of one pod")
         shapes = [*cfg["mesh_shapes"], cfg["cube"]]
         if any(len(s) != 3 or any(type(n) is not int or n <= 0 for n in s) for s in shapes):
             raise ValueError("TPU slice dimensions must be three positive integers")
@@ -191,6 +194,8 @@ class Fabric:
                 shape[shape.index(min(shape))] *= 2
         x, y, z = self.shape = shape
         self.slots = prod(shape)
+        if self.slots > pod_chips:
+            raise ValueError("TPU slice exceeds the ICI domain of one pod")
         def idx(a, b, c):
             return (c*y+b)*x+a
         plane = [idx(a,b,0) for b in range(y) for a in

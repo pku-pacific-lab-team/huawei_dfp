@@ -13,11 +13,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts import run_models
 from scripts.verification import ISSUE2_TEST_DIRS, discover, run_tests, save
+from src.models.chip import load_hardware
+from src.models.config import DecodeRequest, load_model
+from src.models.decoder_kernels import DecoderKernels
 from src.runtime.model_chart import ARCHITECTURES, MODELS
-from src.system.report import sha, snapshot
-from src.system.spread import scenario_design, scenario_times, statistics
+from src.system.placement import place, resident_partition_proof
+from src.system.report import check_pair, sha, snapshot
+from src.system.spread import replay_scenarios, scenario_times, statistics
 from src.system.replay import Replay
-from src.system.topology import Fabric, load_config
+from src.system.topology import Fabric, digest, load_config
 
 
 def require(condition, reason):
@@ -55,6 +59,120 @@ def groq_reference():
                     cfg["parameters"]["efficiency"]["value"])), samples=rows)
 
 
+def audit_timing(compute, events, case, actions):
+    """Rebuild the timed DAG from inputs and reconcile it with the physical ledger."""
+    run, summary = case["compute_and_network"], case["summary"]
+    fabric, mapping, placement = place(compute, case["network"], case["placement"]["rank_to_slot"])
+    require(placement["topology_hash"] == case["placement"]["topology_hash"], "replay topology")
+    step_last_action = defaultdict(float)
+    with actions.open(encoding="utf-8") as stream:
+        def compare(row):
+            if row["record_type"] == "event":
+                row["destination_ready_ns"] = {str(k):v for k,v in row["destination_ready_ns"].items()}
+            line = next(stream, None)
+            require(line is not None and json.loads(line) == row,
+                    f"action differs from DAG replay at {row['event_id']}")
+            if row["finish_ns"] is not None:
+                step = int(row["event_id"].split("/", 1)[0][5:])
+                step_last_action[step] = max(step_last_action[step], row["finish_ns"])
+
+        replayed = Replay(compute, events, fabric, mapping).run(compare)
+        require(next(stream, None) is None, "extra rows after replayed actions")
+
+    for key in ("clock_hz", "zero_network_cycles", "steps", "system_ns", "timing_status", "missing_parameters"):
+        require(run[key] == replayed[key], f"{key} differs from DAG replay")
+    ns, clock = replayed["system_ns"], replayed["clock_hz"]
+    pure = compute["critical_path_cycles"] * 1e9 / clock if clock else None
+    if ns is not None:
+        cycles = 0
+        for step in replayed["steps"]:
+            cycles += step["compute_cycles"]
+            lower = max(cycles * 1e9 / clock, step_last_action[step["step"]])
+            end = step["end_ns"]
+            require(end >= lower or isclose(end, lower, rel_tol=1e-12, abs_tol=1e-6),
+                    f"step {step['step']} ends before required computation or communication")
+
+    steps = compute["request"]["decode_steps"]
+    expected = dict(compute_us_per_step=pure/steps/1000 if pure is not None else None,
+                    system_us_per_step=ns/steps/1000 if ns is not None else None,
+                    added_us_per_step=(ns-pure)/steps/1000 if ns is not None else None,
+                    steps_per_second=steps*1e9/ns if ns else None,
+                    timing_status=replayed["timing_status"])
+    for key, value in expected.items():
+        require(summary[key] == value, f"summary {key} differs from DAG replay")
+
+
+def audit_minimum(cap, summary, compute, chips):
+    scope, model = summary["scope"], summary["model"]
+    stages = compute["stages"]
+    backbone = scope == "backbone"
+    tsp = summary["architecture"] in ("tsp", "tsp_cim")
+    minimum = cap["minimum"]
+    if tsp and backbone:
+        arch = summary["architecture"]
+        kernels = DecoderKernels(arch, load_hardware(arch), "count")
+        rebuilt = resident_partition_proof(model, load_model(model), DecodeRequest(**compute["request"]),
+                                           kernels, backbone=True)
+        require(rebuilt is not None and minimum["resident_partition_proof"] == rebuilt,
+                "backbone proof differs from the native per-rank capacity calculation")
+    require(summary["active_chips"] == summary["minimum_active_chips"] == minimum["lower"]
+            == minimum["upper"] == minimum["global_minimum"] == chips,
+            f"{scope} placement must attain its proven active chip minimum")
+    compulsory = cap["logical_weight_lower_bound_bytes"] + cap["logical_kv_bytes"]
+    chip_bytes = cap["chip_capacity_bytes"]
+    aggregate = minimum["aggregate_lower"]
+    require((aggregate - 1) * chip_bytes < compulsory <= aggregate * chip_bytes, "aggregate capacity bound")
+    if not tsp:
+        require(aggregate == chips, "HBM capacity must exclude one fewer chip")
+    elif model == "llama3_70b":
+        proof = minimum["resident_partition_proof"]
+        table, prefix = proof["max_layers_by_tp"], proof["prefix_lower_bounds"]
+        layers = stages[-1]["layers"][1]
+        require([r["tp"] for r in table] == list(range(1,65)), "LLaMA proof must cover all legal TP widths")
+        require(len(prefix) == layers + 1 and prefix[0] == 0 and prefix[-1] == proof["lower"] == chips,
+                "LLaMA prefix lower bound endpoints")
+        roles = {(False, False): "decoder_only", (True, False): "with_embedding",
+                 (False, True): "with_head", (True, True): "with_both"}
+        # Along every legal sequence of cuts these inequalities sum to a lower bound on total chips.
+        for end in range(1, layers + 1):
+            for start in range(end):
+                key = "decoder_only" if backbone else roles[start == 0, end == layers]
+                require(all(prefix[end] <= prefix[start] + r["tp"] for r in table if end-start <= r[key]),
+                        "LLaMA resident bound overstates cost of a legal stage")
+        for stage in stages:
+            start, end = stage["layers"]
+            row = table[len(stage["chips"]) - 1]
+            role = "decoder_only" if backbone else roles[start == 0, end == layers]
+            require(end - start <= row[role], "LLaMA proof excludes feasible stage")
+    elif backbone:
+        proof = minimum["resident_partition_proof"]
+        begin, end = stages[0]["layers"][0], stages[-1]["layers"][1]
+        require(proof["layer_interval"] == [begin, end] == [30, 34], "backbone MoE proof interval")
+        kv, rope = proof["kv_bytes_per_layer_rank"], proof["rope_bytes_per_attention_rank"]
+        require((chip_bytes-rope)//kv == proof["max_layers_per_stage"] == 2, "backbone MLA capacity")
+        costs = {}
+        for item in proof["stage_lower_bounds"]:
+            require(item["dense"] == 0 and not item["embedding"] and not item["head"], "backbone stage roles")
+            lower, by_tp = item["chips"], item["attention_tp_chip_lower_bounds"]
+            require(len(by_tp) >= lower-1 and all(x is None or x >= lower for x in by_tp),
+                    "unexplained attention TP below stage bound")
+            costs[item["moe"]] = lower
+        require(costs == {1:54, 2:108}, "backbone MoE stage bounds")
+        require(proof["packing_exclusions"] == [dict(layers=[begin, begin+1], attention_tp=4, chips=53,
+                                                     max_experts=256, required_experts=257)],
+                "backbone MoE expert packing")
+        prefix = [0]
+        for n in range(1, end-begin+1):
+            prefix.append(min(prefix[n-count]+cost for count,cost in costs.items() if count <= n))
+        require(prefix == proof["prefix_lower_bounds"] and prefix[-1] == proof["lower"] == chips,
+                "backbone MoE prefix capacity bound")
+    else:
+        proof = minimum["resident_partition_proof"]
+        require(proof["lower"] == chips and proof["max_layers_per_stage"] == 2 and
+                {(e["chips"], e["max_experts"], e["required_experts"]) for e in proof["packing_exclusions"]}
+                == {(53, 256, 257), (62, 256, 257)}, "MoE stage packing exclusions")
+
+
 def audit(folder, arch, model, scope):
     case_dir = folder/arch/model
     case = json.loads((case_dir/"system.json").read_bytes())
@@ -64,13 +182,15 @@ def audit(folder, arch, model, scope):
     inputs = [folder/p["path"] for p in prov["inputs"]]
     require(all(sha(p)==ref["sha256"] for p,ref in zip(inputs,prov["inputs"])),"input hashes")
     compute, network = [json.loads(p.read_bytes()) for p in inputs]
+    contracts = check_pair(compute, network, arch, model, scope)
+    require(prov["network_sha256"] == digest(case["network"]) and
+            prov["logical_events_sha256"] == digest(contracts), "network configuration or logical event hash")
     if model == "deepseek_r1":
         samples = case["route_scenarios"]
-        expected = scenario_design(compute, case["network"],
-                                   {int(k):v for k,v in case["placement"]["rank_to_slot"].items()})
-        require(len(samples) == summary["route_sample_count"] == len(expected) and
-                all(all(s[k] == v for k,v in ref.items()) for s,ref in zip(samples,expected)),
-                "route scenario trace or physical classification differs")
+        fabric, mapping, _ = place(compute, case["network"], case["placement"]["rank_to_slot"])
+        expected = replay_scenarios(compute, fabric, mapping, run_models.SIMULATORS[model], load_hardware(arch))
+        require(len(samples) == summary["route_sample_count"] and samples == expected,
+                "route scenario trace, physical classification or replayed latency differs")
         for name, times in scenario_times(samples).items():
             require(all(summary[f"{name}_{k}_us_per_step"] == v for k,v in statistics(times).items()),
                     "route scenario summary differs from seeds")
@@ -90,13 +210,15 @@ def audit(folder, arch, model, scope):
                 "unattributed parameter")
     actions = case_dir/"actions.jsonl"
     require(sha(actions)==prov["actions_sha256"],"action hash")
-    expected = {e["id"]: e for e in network["events"]}
+    audit_timing(compute, contracts, case, actions)
+    expected = {e["id"]: e for e in contracts}
     event_rows = {}
     by_event = defaultdict(Counter)
     links, until = Counter(), {}
     frame_bytes, max_hops = 0, 0
     mapping = case["placement"]["rank_to_slot"]
     in_flight, transit_changes, buffer_changes = {}, defaultdict(list), defaultdict(list)
+    endpoint_rates = defaultdict(list)
     # Order-independent signature of each static packet/hop decision. TSP/CIM
     # can have different event times and interleave the same sends differently.
     modulus = 1 << 256
@@ -157,6 +279,13 @@ def audit(folder, arch, model, scope):
                         buffer_changes[f"rx:{a['to_slot']}"].append((start,size if a["reduction_receive"] else staging))
                         if not a["reduction_receive"]:
                             buffer_changes[f"rx:{a['to_slot']}"].append((a["rx_scratch_release_ns"],-staging))
+                    if not tsp:
+                        rate = size / a["serialization_ns"]
+                        changes = ((start, rate), (start+reserved, -rate))
+                        if a["hop"] == 0:
+                            endpoint_rates["tx", a["from_slot"]].extend(changes)
+                        if a["last_hop"]:
+                            endpoint_rates["rx", a["to_slot"]].extend(changes)
                     if tsp or arch=="tpu":
                         packet = name, a["round"], a["send"], a["offset"]
                         vector = (case["network"]["forwarding"]["vector_payload_bytes"] if tsp else
@@ -197,6 +326,13 @@ def audit(folder, arch, model, scope):
                 raise ValueError(f"Unknown action {kind}")
     if timed:
         require(not in_flight, "unterminated vector train")
+        limit = case["network"]["parameters"]["endpoint_gbps"]["value"] * case["network"]["parameters"]["efficiency"]["value"]
+        for endpoint, changes in endpoint_rates.items():
+            active_rate = 0.0
+            for _, delta in sorted(changes):
+                active_rate += delta
+                require(active_rate <= limit or isclose(active_rate, limit, rel_tol=1e-9),
+                        f"aggregate bandwidth exceeded at endpoint {endpoint}")
         for buffer,changes in buffer_changes.items():
             limit = case["network"]["parameters"]["credit_window_bytes" if buffer.startswith("ici_credit:") else "packet_bytes"]["value"]
             if tsp:
@@ -265,7 +401,7 @@ def audit(folder, arch, model, scope):
     nsteps = compute["request"]["decode_steps"]
     if scope == "backbone":
         llama = model == "llama3_70b"
-        require(summary["active_chips"]==((320 if llama else 216) if tsp else (3 if llama else 2)),"backbone chip count")
+        chips = (320 if llama else 216) if tsp else (3 if llama else 2)
         for i in range(nsteps):
             require(counts[i,"pp_activation"] == ((79 if llama else 3) if tsp else (2 if llama else 1)),"PP count")
             if tsp and llama:
@@ -288,44 +424,16 @@ def audit(folder, arch, model, scope):
         require(any(n.get("service")=="external_token_selection" for n in compute["schedule"]),"selection boundary")
         require(any("embedding" in n["id"] for n in compute["schedule"]),"embedding boundary")
         chips = (330 if tsp else 3) if model == "llama3_70b" else (3173 if tsp else {"ascend":22, "tpu":20}[arch])
-        minimum = cap["minimum"]
-        require(summary["active_chips"] == summary["minimum_active_chips"] == minimum["lower"]
-                == minimum["upper"] == minimum["global_minimum"] == chips,
-                f"{arch}/{model}: full placement must attain its proven active chip minimum")
-        compulsory = cap["logical_weight_lower_bound_bytes"] + cap["logical_kv_bytes"]
-        chip_bytes = cap["chip_capacity_bytes"]
-        aggregate = minimum["aggregate_lower"]
-        require((aggregate - 1) * chip_bytes < compulsory <= aggregate * chip_bytes, "aggregate capacity bound")
-        if not tsp:
-            require(aggregate == chips, "HBM capacity must exclude one fewer chip")
-        elif model == "llama3_70b":
-            proof = minimum["resident_partition_proof"]
-            table, prefix = proof["max_layers_by_tp"], proof["prefix_lower_bounds"]
-            layers = stages[-1]["layers"][1]
-            require([r["tp"] for r in table] == list(range(1,65)), "LLaMA proof must cover all legal TP widths")
-            require(len(prefix) == layers + 1 and prefix[0] == 0 and prefix[-1] == proof["lower"] == chips,
-                    "LLaMA prefix lower bound endpoints")
-            roles = {(False, False): "decoder_only", (True, False): "with_embedding",
-                     (False, True): "with_head", (True, True): "with_both"}
-            # Along every legal sequence of cuts these inequalities sum to a lower bound on total chips.
-            for end in range(1, layers + 1):
-                for start in range(end):
-                    key = roles[start == 0, end == layers]
-                    require(all(prefix[end] <= prefix[start] + r["tp"] for r in table if end-start <= r[key]),
-                            "LLaMA resident bound overstates cost of a legal stage")
-            for stage in stages:
-                start, end = stage["layers"]
-                row = table[len(stage["chips"]) - 1]
-                require(end - start <= row[roles[start == 0, end == layers]], "LLaMA proof excludes feasible stage")
-        else:
-            proof = minimum["resident_partition_proof"]
-            require(proof["lower"] == chips and proof["max_layers_per_stage"] == 2 and
-                    {(e["chips"], e["max_experts"], e["required_experts"]) for e in proof["packing_exclusions"]}
-                    == {(53, 256, 257), (62, 256, 257)}, "MoE stage packing exclusions")
-            require(case["placement"]["hot_spare_slots"] == 400 and summary["installed_slots"] == 3600,
-                    "active minimum and spare inventory")
         for i in range(nsteps):
             require(counts[i,"pp_activation"] == len(stages)-1, "full pipeline transfers")
+    if tsp and model == "deepseek_r1" and scope == "full":
+        require(case["placement"]["hot_spare_slots"] == 400 and summary["installed_slots"] == 3600,
+                "active minimum and spare inventory")
+    if scope == "backbone" and tsp and not timed:
+        require(summary["active_chips"] == chips and cap["minimum"]["global_minimum"] is None,
+                "untimed backbone placement has no verified feasible upper bound")
+    else:
+        audit_minimum(cap, summary, compute, chips)
     return dict(status="passed" if timed else "missing_parameters", system_sha256=sha(case_dir/"system.json"),
                 actions_sha256=prov["actions_sha256"], source_sha256=prov["source_sha256"],
                 input_origin=prov["input_origin"], zero_network_cycles=run["zero_network_cycles"],

@@ -82,7 +82,7 @@ class ModelChartTests(unittest.TestCase):
                         row = dict(architecture=arch, model=model, scope=scope, compute_us_per_step=17,
                                    system_us_per_step=2200 if scope=="full" else 1500)
                         case = dict(summary=row, stages=[dict(layers=interval)], request={"batch":1},
-                                    provenance=dict(network_sha256=arch, inputs=[dict(
+                                    provenance=dict(source_sha256="source", network_sha256=arch, inputs=[dict(
                                         path=str(compute.relative_to(out/scope)), sha256=sha(compute))]))
                         (folder / "system.json").write_text(json.dumps(case), encoding="utf-8")
             bb, full, comparison = plot_system_matrices(out, out/"backbone", out/"full")
@@ -103,6 +103,12 @@ class ModelChartTests(unittest.TestCase):
             self.assertEqual(comparison.read_bytes(), previous)
 
             case["request"] = {"batch":1}
+            case["provenance"]["source_sha256"] = "another-source"
+            (folder/"system.json").write_text(json.dumps(case), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "simulator source"):
+                plot_system_matrices(out, out/"backbone", out/"full")
+            self.assertEqual(comparison.read_bytes(), previous)
+            case["provenance"]["source_sha256"] = "source"
             (folder/"system.json").write_text(json.dumps(case), encoding="utf-8")
             routes = spread_rows()
             self.assertEqual(routes[0], [0,16,64,80,128,144,192,208])

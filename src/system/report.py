@@ -1,14 +1,19 @@
 """Validate paired model ledgers and publish a self-contained system case."""
-from collections import Counter, defaultdict
+from collections import Counter
 from copy import deepcopy
 import csv
 from hashlib import file_digest
 import json
-from math import prod
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+
+from ..models.config import DecodeRequest, load_model
+from ..models.deepseek_placement import route_table
+from ..models.deepseek_schedule import schedule_with_graphs
+from ..models.llama_schedule import model_schedule
 
 from ..runtime.model_chart import ARCHITECTURES, MODELS, latency_axis, system_latency_svg
 from .placement import place, replay_capacity, search_placements
@@ -37,49 +42,48 @@ def check_pair(r, network, arch, model, scope):
             raise ValueError(f"Compute and communication disagree on {k}")
     if (r["architecture"],r["model"],r["mode"],r["model_scope"]) != (arch,model,"timing",scope):
         raise ValueError("Model report does not match requested case")
-    nodes = {n["id"]: n for n in r["schedule"]}
-    events = network["events"]
-    ids = {e["id"] for e in events}
-    chips = {c["chip_id"] for c in r["chips"]}
-    if len(ids) != len(events) or len(nodes) != len(r["schedule"]):
-        raise ValueError("Duplicate DAG or event ID")
-    consumers = defaultdict(set)
-    profiles = {k: {n["id"]: n for n in p["nodes"]} for k,p in r["profiles"].items()}
-    inventory = {c["chip_id"]: c for c in r["chips"]}
+    # Rebuild the transfer contracts using the saved rank profiles and the same
+    # operator/placement rules that generated the computation. No kernels run here.
+    config = load_model(model)
+    request = DecodeRequest(**r["request"])
+    backbone = scope == "backbone"
+    if model == "llama3_70b":
+        schedule, contracts = model_schedule(config, request, r["stages"], r["chips"], r["profiles"],
+                                             backbone=backbone)
+    else:
+        inventory = {chip["chip_id"]: chip for chip in r["chips"]}
+        profiles = {key: SimpleNamespace(nodes=p["nodes"], tensors=p["tensors"])
+                    for key, p in r["profiles"].items()}
+
+        def saved_graph(chip, step, invocation, _shape):
+            return profiles[chip["steps"][step]["runs"][invocation]]
+
+        routes = route_table(config, request, r["configuration"]["routing"], backbone=backbone)
+        schedule, contracts, _ = schedule_with_graphs(config, request, r["stages"], inventory,
+                                                      saved_graph, routes, backbone=backbone)
+
+    def check_records(records, expected, label):
+        lookup = {record["id"]: record for record in records}
+        if len(lookup) != len(records) or lookup.keys() != {item["id"] for item in expected}:
+            raise ValueError(f"{label} IDs disagree with the computation")
+        for item in expected:
+            record = lookup[item["id"]]
+            for field, value in item.items():
+                if field in ("depends_on", "producers", "consumers"):
+                    matches = set(record[field]) == set(value)
+                else:
+                    matches = field in record and record[field] == value
+                if not matches:
+                    raise ValueError(f"{label} {item['id']}: {field} disagrees with the computation")
+
+    check_records(r["schedule"], schedule, "DAG node")
     seen = set()
-    for name, node in nodes.items():
-        deps = set(node["depends_on"])
-        if not deps <= seen:
-            raise ValueError(f"Unresolved DAG dependency at {name}")
-        seen.add(name)
-        for d in deps:
-            consumers[d].add(name)
-        # An eventless local collective may represent TP1. Any explicitly
-        # distributed operation with multiple ranks needs its logical event.
-        operation = node.get("operation") or node.get("profile_node", "").split(".")[-1]
-        if operation in ("pp_activation","ep_dispatch","ep_return","moe_output_broadcast",
-                         "decode_feedback","token_distribution") and name not in ids and (
-                             "chips" not in node or len(node["chips"]) > 1):
-            raise ValueError(f"Missing communication event at {name}")
-        if "profile_node" in node:
-            leader = (node["chips"] if "chips" in node else r["stages"][node["stage"]]["chips"])[0]
-            binding = inventory[leader]["steps"][int(name.split("/",1)[0][5:])]
-            profile = binding["runs"][node["invocation"]] if "invocation" in node else binding[node["profile_slot"]]
-            op = profiles[profile][node["profile_node"]]
-            if (op.get("collective") == "all_reduce_sum_int32" or op["id"] in
-                    ("hidden.all_gather","logits.gather")) and name not in ids:
-                raise ValueError(f"Missing collective at {name}")
-    for e in events:
-        name = e["id"]
-        ranks = set(e["participants"])
-        units = {"INT8":1, "INT32":4, "FP32":4}
-        if (name not in nodes or set(e["producers"]) != set(nodes[name]["depends_on"]) or
-                set(e["consumers"]) != consumers[name] or not ranks <= chips or
-                len(ranks) != len(e["participants"]) or
-                prod(e["shape"])*units[e["dtype"]] != e["logical_tensor_bytes"] or
-                any(p[k] not in ranks for p in e.get("deliveries",[]) for k in ("source","destination"))):
-            raise ValueError(f"Invalid event binding or tensor at {name}")
-    return events
+    for node in r["schedule"]:
+        if not seen.issuperset(node["depends_on"]):
+            raise ValueError(f"Unresolved DAG dependency at {node['id']}")
+        seen.add(node["id"])
+    check_records(network["events"], contracts, "Communication event")
+    return contracts
 
 
 def publish_case(folder, pair, config, provenance, arch, model, scope, *,
@@ -261,10 +265,22 @@ def scenario_comparison(bb, full, interval, layers, runs):
 
 def _chart_matrix(folder, scope):
     rows, settings, layers, samples, scenarios = [], {}, {}, {}, {}
+    source = None
+    acceptance = folder / "acceptance.json"
+    audit = json.loads(acceptance.read_bytes()) if acceptance.is_file() else None
+    if audit is not None and (audit["run_id"] != folder.name or audit["scope"] != scope or not audit["passed"]):
+        raise ValueError(f"Matrix did not pass acceptance for {scope}: {folder}")
     for arch in ARCHITECTURES:
         for model in MODELS:
-            case = json.loads((folder / arch / model / "system.json").read_bytes())
+            path = folder / arch / model / "system.json"
+            if audit is not None and sha(path) != audit["cases"][f"{arch}/{model}"]["system_sha256"]:
+                raise ValueError(f"Changed case since acceptance: {path}")
+            case = json.loads(path.read_bytes())
             summary, provenance = case["summary"], case["provenance"]
+            fingerprint = provenance["source_sha256"]
+            if not fingerprint or (source is not None and source != fingerprint):
+                raise ValueError(f"Inconsistent simulator source in {folder}")
+            source = fingerprint
             if (summary["scope"], summary["architecture"], summary["model"]) != (scope, arch, model):
                 raise ValueError(f"Unexpected case in {folder}: expected {scope}/{arch}/{model}")
             intervals = [stage["layers"] for stage in case["stages"]]
@@ -280,7 +296,7 @@ def _chart_matrix(folder, scope):
             if sha(path) != ref["sha256"]:
                 raise ValueError(f"Changed computation input: {path}")
             compute = json.loads(path.read_bytes())
-            settings[arch, model] = (case["request"], provenance["network_sha256"],
+            settings[arch, model] = (source, case["request"], provenance["network_sha256"],
                                      compute["source"], compute["configuration"], "tile_search" in compute)
             if "route_scenarios" in case:
                 records = case["route_scenarios"]
@@ -308,7 +324,7 @@ def plot_system_matrices(output, backbone_folder, full_folder):
         raise ValueError("Cannot pair a spread sweep with a single-route matrix")
     for key in bb_settings:
         if bb_settings[key] != full_settings[key]:
-            raise ValueError(f"Incompatible request, network or compute settings for {'/'.join(key)}")
+            raise ValueError(f"Incompatible request, network, compute settings or simulator source for {'/'.join(key)}")
     layers = {}
     for model in MODELS:
         bb_start, bb_end = bb_layers[model]

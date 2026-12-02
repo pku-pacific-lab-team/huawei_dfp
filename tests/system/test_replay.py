@@ -115,6 +115,21 @@ class ReplayTests(unittest.TestCase):
         self.assertIn("flight_ns",run["missing_parameters"])
         self.assertTrue(all(a["finish_ns"] is None for a in actions))
 
+    def test_endpoint_rates_are_shared_per_chip_and_direction(self):
+        for arch in ("ascend", "tpu"):
+            for pairs in ([(0,1), (0,2)], [(1,0), (2,0)]):
+                with self.subTest(arch=arch, pairs=pairs):
+                    run, _ = replay(pairs, arch=arch, low_rate=True)
+                    self.assertEqual(run["system_ns"], 384)
+            run, _ = replay([(0,1), (1,0)], arch=arch, low_rate=True)
+            self.assertEqual(run["system_ns"], 192)
+
+        # Independent links may overlap when their combined rate fits the endpoint.
+        for limit, elapsed in ((5, 480), (4, 800)):
+            run, _ = replay([(0,1), (0,4)], rates={"hccs":3, "pcie":2},
+                            parameters={"endpoint_gbps":limit}, size=960)
+            self.assertEqual(run["system_ns"], elapsed)
+
     def test_single_rank(self):
         run,actions = replay([])
         self.assertEqual(actions,[])

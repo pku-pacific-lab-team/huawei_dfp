@@ -17,7 +17,7 @@
     "direct": {
       "type": "published_deployment",
       "url": "https://www.usenix.org/system/files/atc25-zhou.pdf#page=21",
-      "location": "Appendix A, Fig. 16 and Table 7. Each NPU has a direct 100 Gb/s RoCE port. Intra-server rates retain Huawei initial-910 reference, Fig. 23.",
+      "location": "Appendix A, Fig. 16 and Table 7: direct 100 Gbit/s RoCE v2 per NPU. Appendix text agrees with Huawei Fig. 23 on HCCS 30 and PCIe 32 GB/s; Table 7 reverses these two internal rates.",
       "version": "issue6-v3"
     }
   },

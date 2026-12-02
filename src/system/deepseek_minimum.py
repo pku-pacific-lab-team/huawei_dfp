@@ -1,11 +1,11 @@
-"""Lower bound for resident DeepSeek full-model placements on the two TSPs."""
+"""Resident capacity lower bounds for DeepSeek placements on the two TSPs."""
 from functools import cache
 from math import ceil
 
 from ..models.block_graph import BlockCapacityError, widths
 from ..models.deepseek_model import R1Profiles, inventory
 from ..models.deepseek_experts import R1Kernels
-from ..models.deepseek_placement import attention_shape, compact_tsp_stages, span
+from ..models.deepseek_placement import attention_shape, compact_tsp_stages, simulated_layers, span
 
 
 def _packing_ceiling(p, free, head_counts, chip_count, moe_layers):
@@ -48,7 +48,7 @@ def _packing_ceiling(p, free, head_counts, chip_count, moe_layers):
     return best(nw, ns, nd)
 
 
-def resident_lower_bound(c, request, arch, hardware):
+def resident_lower_bound(c, request, arch, hardware, *, backbone=False):
     """Use actual native inventories and a relaxed expert packing problem."""
     p = R1Profiles(R1Kernels(arch, hardware, "count", c), c, request)
     unit = p.k.capacity
@@ -59,8 +59,8 @@ def resident_lower_bound(c, request, arch, hardware):
     max_layers = (chip_bytes-rope) // kv
     if max_layers != 2:
         return None
-    layer_count = c["num_hidden_layers"]
-    witness = [len(s["chips"]) for s in compact_tsp_stages(c)]
+    layers = simulated_layers(c, backbone)
+    witness = [len(s["chips"]) for s in compact_tsp_stages(c, backbone=backbone)]
     required = c["n_routed_experts"] + c["n_shared_experts"]
     expert_bytes = 3 * c["hidden_size"] * c["moe_intermediate_size"]
     packing = []
@@ -78,7 +78,7 @@ def resident_lower_bound(c, request, arch, hardware):
                      expert_owners=[], shared_group=None)
         # Empty groups omit all expert weights. Keep native endpoint weights, KV,
         # router buffers and mandatory temporary allocations of the attention ranks.
-        chips = inventory(c, request, [stage], p)
+        chips = inventory(c, request, [stage], p, backbone=backbone)
         free = []
         for rank, chip in chips.items():
             shapes = []
@@ -88,9 +88,9 @@ def resident_lower_bound(c, request, arch, hardware):
                 shapes.append(attention_shape(chip, stage, length, False))
                 if rank == 0:
                     shapes.append(("router", request.batch))
-            if start == 0:
+            if not backbone and start == layers.start:
                 shapes.append(("embedding", span(chip, "embedding_columns")))
-            if end == layer_count:
+            if not backbone and end == layers.stop:
                 shapes.append(("head", span(chip, "vocab_columns"), rank == 0, False))
             extra = map(max, zip(*(transient(s) for s in shapes)))
             free.append(tuple(unit-v-t for v,t in zip(chip["unit_peak_bytes"], extra)))
@@ -98,26 +98,31 @@ def resident_lower_bound(c, request, arch, hardware):
 
     stage_bounds = {}
     best = [0]
-    for end in range(1, layer_count + 1):
+    for end in range(layers.start + 1, layers.stop + 1):
         alternatives = []
-        for start in range(max(0, end-max_layers), end):
+        for start in range(max(layers.start, end-max_layers), end):
             dense = max(0, min(end, c["first_k_dense_replace"])-start)
             moe = end-start-dense
-            key = (dense, moe, start == 0, end == layer_count)
+            key = (dense, moe, not backbone and start == layers.start, not backbone and end == layers.stop)
             if key not in stage_bounds:
                 # Capping a lower bound at the single-layer witness cost is
                 # sufficient: a more expensive merged stage cannot improve it.
-                bound = sum(witness[start:end])
+                bound = sum(witness[start-layers.start:end-layers.start])
+                # Entry t-1 is the necessary chip count at attention TP t.
+                # None means that TP cannot fit the attention ranks alone.
+                tp_bounds = []
                 for tp in range(1, min(c["num_attention_heads"], bound-1) + 1):
                     if tp >= bound:
                         break
                     try:
                         free = attention_free(start, end, tp, dense, moe)
                     except BlockCapacityError:
+                        tp_bounds.append(None)
                         continue
                     finally:
                         p.shapes.cache_clear()
                     if min(map(min, free)) < 0:
+                        tp_bounds.append(None)
                         continue
                     resident = tp*chip_bytes - sum(map(sum, free))
                     lower = max(tp, ceil((resident + moe*required*expert_bytes) / chip_bytes))
@@ -129,11 +134,13 @@ def resident_lower_bound(c, request, arch, hardware):
                         packing.append(dict(layers=[start,end], attention_tp=tp, chips=lower,
                                             max_experts=ceiling, required_experts=required))
                         lower += 1
+                    tp_bounds.append(lower)
                     bound = min(bound, lower)
-                stage_bounds[key] = bound
-            alternatives.append(best[start] + stage_bounds[key])
+                stage_bounds[key] = dict(dense=dense, moe=moe, embedding=key[2], head=key[3],
+                                         chips=bound, attention_tp_chip_lower_bounds=tp_bounds)
+            alternatives.append(best[start-layers.start] + stage_bounds[key]["chips"])
         best.append(min(alternatives))
-    return dict(lower=best[-1], max_layers_per_stage=max_layers, kv_bytes_per_layer_rank=kv,
+    return dict(lower=best[-1], layer_interval=[layers.start, layers.stop], prefix_lower_bounds=best,
+                max_layers_per_stage=max_layers, kv_bytes_per_layer_rank=kv,
                 rope_bytes_per_attention_rank=rope, packing_exclusions=packing,
-                stage_lower_bounds=[dict(dense=d, moe=m, embedding=e, head=h, chips=b)
-                                    for (d,m,e,h),b in stage_bounds.items()])
+                stage_lower_bounds=list(stage_bounds.values()))
