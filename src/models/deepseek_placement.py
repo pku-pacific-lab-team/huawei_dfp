@@ -36,15 +36,42 @@ def uniform_stages(c, arch, pp=None, tp=None, ep=None, etp=None, *, backbone=Fal
     return stages
 
 
-def _tsp_backbone_stage(layer, offset):
-    chips = list(range(offset, offset + 64))
-    attention = chips[:16]
-    groups = [attention[i:i + 2] for i in range(0, len(attention), 2)]
-    groups.extend([chip] for chip in chips[16:])
-    # Each attention pair shards two routed experts. Each dedicated chip owns five.
-    owners = [group for group, ranks in enumerate(groups) for _ in range(2 if len(ranks) == 2 else 5)]
-    return dict(layers=[layer, layer + 1], chips=chips, attention_chips=attention,
-                expert_groups=groups, expert_owners=owners, shared_group=0)
+def compact_tsp_stages(c, *, backbone=False):
+    """Use the compact full-model layer layout, numbering the selected ranks locally."""
+    widths = (16, 8, 8, 8, 8, 1, 1)
+    quotas = (83, 41, 41, 41, 41, 5, 4)
+    total = c["n_routed_experts"]
+    if total != sum(quotas):
+        raise ValueError("The compact TSP layout requires 256 routed experts")
+    counts = [0] * len(quotas)
+    owners = []
+    for assigned in range(1, total + 1):
+        # Spread expert IDs across groups, breaking equal deficits by group order.
+        owner = max((g for g, quota in enumerate(quotas) if counts[g] < quota),
+                    key=lambda g: assigned * quotas[g] - total * counts[g])
+        owners.append(owner)
+        counts[owner] += 1
+
+    stages, offset = [], 0
+    for layer in simulated_layers(c, backbone):
+        dense = layer < c["first_k_dense_replace"]
+        if dense:
+            tp = 16 if layer == 0 else 8
+        else:
+            tp = 13 if layer == c["num_hidden_layers"] - 1 else 4
+        attention = list(range(offset, offset + tp))
+        offset += tp
+        stage = dict(layers=[layer, layer + 1], chips=attention.copy(), attention_chips=attention)
+        if not dense:
+            groups = []
+            for width in widths:
+                group = list(range(offset, offset + width))
+                groups.append(group)
+                stage["chips"].extend(group)
+                offset += width
+            stage.update(expert_groups=groups, expert_owners=owners.copy(), shared_group=len(groups) - 1)
+        stages.append(stage)
+    return stages
 
 
 def recommended_stages(c, arch, *, backbone=False):
@@ -52,7 +79,7 @@ def recommended_stages(c, arch, *, backbone=False):
     if arch not in ("tsp", "tsp_cim"):
         return uniform_stages(c, arch, pp=(len(layers) + 1) // 2, tp=1, ep=1, etp=1, backbone=backbone)
     if backbone:
-        return [_tsp_backbone_stage(layer, stage * 64) for stage, layer in enumerate(layers)]
+        return compact_tsp_stages(c, backbone=True)
 
     dense_layers = c["first_k_dense_replace"]
     # Group zero shares the router chip with one routed expert and the shared expert.

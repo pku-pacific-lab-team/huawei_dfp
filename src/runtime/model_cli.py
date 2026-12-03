@@ -37,7 +37,7 @@ def add_model_arguments(parser):
     group = parser.add_argument_group("whole-model Decode")
     group.add_argument("--model", choices=("llama3_70b", "deepseek_r1"))
     group.add_argument("--backbone", action="store_true",
-                       help="Simulate hidden states through LLaMA blocks 0-63 or DeepSeek MoE blocks 30-33")
+                       help="Simulate hidden states through LLaMA blocks 0-79 or DeepSeek MoE blocks 30-33")
     group.add_argument("--plan", type=Path, help="JSON array of PP stages and physical chip groups")
     for flag, description in (("pp", "pipeline stages"), ("tp", "attention/dense ranks"),
                               ("ep", "expert groups"), ("etp", "ranks per expert group")):

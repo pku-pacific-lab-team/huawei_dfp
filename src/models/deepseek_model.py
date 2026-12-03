@@ -94,9 +94,9 @@ def inventory(c, request, stages, profiles, *, backbone=False):
                         weight(shape, count)
                         add("kv_cache", profiles.alloc(shape, "kv_cache"), count)
                 add("rope_table", profiles.alloc(shape, "rope_table"))
-                if not backbone and s == 0:
+                if not backbone and first == 0:
                     weight(("embedding", span(chip, "embedding_columns")))
-                if not backbone and s == len(stages) - 1:
+                if not backbone and end == c["num_hidden_layers"]:
                     weight(("head", span(chip, "vocab_columns"), cid == root, False))
             if moe and cid == root:
                 weight(("router", b), moe)

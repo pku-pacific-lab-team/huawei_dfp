@@ -86,6 +86,11 @@ class RunAllTest(unittest.TestCase):
         tests.mkdir()
         (tests / "__init__.py").write_text("", encoding="utf-8")
         models = tests / "models"
+        system = tests / "system"
+        system.mkdir()
+        (system / "__init__.py").write_text("", encoding="utf-8")
+        (system / "test_network.py").write_text(
+            "import unittest\nclass NetworkCase(unittest.TestCase):\n def test_ok(self): pass\n", encoding="utf-8")
         models.mkdir()
         (models / "__init__.py").write_text("", encoding="utf-8")
         (models / "test_projection.py").write_text(
@@ -169,7 +174,8 @@ class RunAllTest(unittest.TestCase):
                     self.assertTrue((self.root / "results/ascend_gemm_operator.json").exists())
                 else:
                     self.assertEqual(report["combined_test_coverage"]["status"], "passed")
-                    self.assertEqual(report["combined_test_coverage"]["recorded_tests"], 7)
+                    self.assertEqual(report["combined_test_coverage"]["recorded_tests"], 8)
+                    self.assertTrue(report["combined_test_coverage"]["issue6_network"]["passed"])
                     self.assertTrue(report["combined_test_coverage"]["issue4_projection"]["passed"])
                     self.assertTrue(report["combined_test_coverage"]["issue4_llama_block"]["passed"])
                     self.assertTrue(report["combined_test_coverage"]["issue4_llama_model"]["passed"])

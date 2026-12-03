@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 
 from scripts.verify_issue4 import invoke
@@ -12,10 +13,10 @@ from src.models.deepseek_model import run_deepseek_model
 class BackboneTest(unittest.TestCase):
     def test_cli_boundaries_placement_and_accounting(self):
         cases = [
-            ("tsp", "llama3_70b", range(64), 256, 64, 131072),
-            ("tpu", "llama3_70b", range(64), 2, 2, 131072),
+            ("tsp", "llama3_70b", range(80), 320, 80, 163840),
+            ("tpu", "llama3_70b", range(80), 3, 3, 163840),
             ("ascend", "deepseek_r1", range(30, 34), 2, 2, 2304),
-            ("tsp_cim", "deepseek_r1", range(30, 34), 256, 4, 2304),
+            ("tsp_cim", "deepseek_r1", range(30, 34), 216, 4, 2304),
         ]
         for arch, model, layers, chips, pp, kv_bytes in cases:
             with self.subTest(arch=arch, model=model), tempfile.TemporaryDirectory() as folder:
@@ -24,20 +25,26 @@ class BackboneTest(unittest.TestCase):
                 self.assertEqual(len(report["chips"]), chips)
                 self.assertEqual(len(report["stages"]), pp)
                 self.assertEqual([i for stage in report["stages"] for i in range(*stage["layers"])], list(layers))
-                if model == "deepseek_r1" and chips == 256:
+                tsp_moe = model == "deepseek_r1" and arch in ("tsp", "tsp_cim")
+                if tsp_moe:
                     for i, stage in enumerate(report["stages"]):
-                        ids = list(range(i * 64, (i + 1) * 64))
+                        ids = list(range(i * 54, (i + 1) * 54))
                         self.assertEqual(stage["chips"], ids)
-                        self.assertEqual(stage["attention_chips"], ids[:16])
-                        pairs = [ids[j:j + 2] for j in range(0, 16, 2)]
-                        self.assertEqual(stage["expert_groups"], pairs + [[cid] for cid in ids[16:]])
-                        self.assertEqual(stage["expert_owners"][:16], [j // 2 for j in range(16)])
-                        self.assertEqual(stage["expert_owners"][16:], [8 + j // 5 for j in range(240)])
-                        self.assertEqual(stage["shared_group"], 0)
+                        self.assertEqual(stage["attention_chips"], ids[:4])
+                        groups = stage["expert_groups"]
+                        self.assertEqual([len(g) for g in groups], [16, 8, 8, 8, 8, 1, 1])
+                        self.assertEqual([rank for g in groups for rank in g], ids[4:])
+                        self.assertEqual(Counter(stage["expert_owners"]), dict(enumerate([83, 41, 41, 41, 41, 5, 4])))
+                        self.assertEqual(stage["shared_group"], 6)
+                        load = report["routing"][f"step.0/layer.{30+i}"]["assignments_per_group"].copy()
+                        load[stage["shared_group"]] += 1
+                        self.assertEqual(load, [1, 1, 2, 1, 2, 0, 2])
                 nodes = {n["id"]: n for n in report["schedule"]}
                 self.assertEqual(list(nodes)[0], "step.0/hidden_input")
                 self.assertEqual(list(nodes)[-1], "model.hidden")
                 self.assertEqual(nodes["model.hidden"]["shape"], nodes["step.0/hidden_input"]["shape"])
+                if model == "llama3_70b":
+                    self.assertEqual(nodes["model.hidden"]["depends_on"], ["step.1/layer.79/output"])
                 self.assertEqual(len(nodes["step.1/hidden_input"]["depends_on"]), 1)
                 self.assertTrue(all("/head/" not in n and "/embedding/" not in n for n in nodes))
                 for chip in report["chips"]:
@@ -53,9 +60,11 @@ class BackboneTest(unittest.TestCase):
                     if model == "deepseek_r1":
                         self.assertEqual(totals["routed_assignments"], 32)
                         self.assertEqual(totals["shared_expert_tokens"], 4)
-                        self.assertEqual(totals["physical_kv_append_bytes"], 36864 if chips == 256 else 2304)
-                        self.assertEqual(report["chips"][0]["resident_routed_experts_per_layer"],
-                                         2 if chips == 256 else 256)
+                        self.assertEqual(totals["physical_kv_append_bytes"], 9216 if tsp_moe else 2304)
+                        if tsp_moe:
+                            self.assertNotIn("expert_group", report["chips"][0])
+                        else:
+                            self.assertEqual(report["chips"][0]["resident_routed_experts_per_layer"], 256)
                 self.assertGreater(report["critical_path_cycles"], 0)
 
     def test_r1_plan_routing_and_capacity_use_the_selected_layers(self):

@@ -2,7 +2,7 @@
 
 ## 实现与验收入口
 
-[Issue #4](https://github.com/pku-pacific-lab-team/huawei_dfp/issues/4) 的验收对象是 Decode 的计算图、逐片容量与内部计数。计算关键路径按单请求回放，片内交接、跨片传输和外部选词的服务时间取零。通信清单给出后续系统仿真所需的依赖、参与芯片和张量字节数。能耗系数和链路时延仍需单独建模。
+[Issue #4](https://github.com/pku-pacific-lab-team/huawei_dfp/issues/4) 验收 Decode 计算图、逐片容量和片内动作。它按单请求回放计算关键路径，片内交接、跨片传输和外部选词的服务时间取零。Issue #6 读取相同格式的计算图与逻辑通信清单，按系统放置、物理布线和资源争用计算含通信的时延。外部选词仍在两者的计时范围之外。[Issue #6 放置与时延口径](../../ARCHITECTURE.md#system-interconnect)
 
 **片内数据交接假设。** 相邻算子可以按各自的计算分工重新分配中间张量。同一物理片内，模型允许计算单元直接取用其他单元产生的元素（包括 TSP / TSP-CIM 对侧半片 MEM 中的元素），按逻辑索引交接，额外互联周期和专用重排缓冲均取零。各阶段仍按实际参与单元计时，原生 MEM 读写及显式输入副本、临时工作区照常计入。TSP / TSP-CIM 的常驻权重与 KV 仍按各自所属半片检查容量。
 
@@ -26,20 +26,20 @@ python tsp.py --model llama3_70b --backbone
 python tsp.py --model deepseek_r1 --backbone
 ```
 
-下表为默认请求、默认软件分块下两步 Decode 的计算关键路径周期。LLaMA 取原模型第 0–63 层，在 Ascend 和 TPU 上每片放 32 层，在两种 TSP 上每层用 4 片。DeepSeek 取原模型第 30–33 层，在 Ascend 和 TPU 上每片放两层，在两种 TSP 上每层独占连续的 64 片。
+下表为默认请求、默认软件分块下两步 Decode 的计算关键路径周期。LLaMA 取全部 80 个 Decoder 层。Ascend 和 TPU 的三片依次负责第 0–26、27–53、54–79 层。两种 TSP 上每层独占 4 片，共 320 片。DeepSeek 取原模型第 30–33 层，在 Ascend 和 TPU 上每片放两层，在两种 TSP 上每层独占连续的 54 片。
 
-| 架构 | LLaMA 片数 | LLaMA 64 层计算周期 | DeepSeek 片数 | DeepSeek 4 层计算周期 |
+| 架构 | LLaMA 片数 | LLaMA 80 层计算周期 | DeepSeek 片数 | DeepSeek 4 层计算周期 |
 | --- | ---: | ---: | ---: | ---: |
-| Ascend | 2 | 407,000,192 | 2 | 355,179,072 |
-| TPU | 2 | 880,656,256 | 2 | 1,100,036,096 |
-| TSP | 256 | 7,541,248 | 256 | 2,465,552 |
-| TSP-CIM | 256 | 3,706,624 | 256 | 1,243,296 |
+| Ascend | 3 | 508,750,240 | 2 | 355,179,072 |
+| TPU | 3 | 1,100,820,320 | 2 | 1,100,036,096 |
+| TSP | 320 | 9,426,560 | 216 | 9,533,856 |
+| TSP-CIM | 320 | 4,633,280 | 216 | 4,803,816 |
 
-DeepSeek 在两种 TSP 上每段的前 16 片均分 128 个注意力头。相邻两片组成专家组，按组顺序各持有两个路由专家（编号 0–15），专家内部 TP2。首组同时持有共享专家，首片负责路由和合并。其余 48 个专家专用片各持有五个完整的路由专家（编号 16–255），专家内部 TP1。Ascend 和 TPU 上每层的全部专家都在该层所在片。
+DeepSeek 在两种 TSP 上每段的前 4 片各负责 32 个注意力头，首片负责路由和合并。其余 50 片依次分为 16/8/8/8/8/1/1 七个专家组，按配额交错分配 83/41/41/41/41/5/4 个路由专家。第七组另持有共享专家。每个专家的 FFN 中间维在所属组内分片。此布局与 Issue #6 的紧凑整模在相同层的布局一致。Ascend 和 TPU 的 backbone 上每层的全部专家都在该层所在片。
 
-默认请求下，DeepSeek 四层每步共激活 32 个路由专家实例和 4 个共享专家实例，逻辑 KV 追加量为 2,304 B。两种 TSP 上每层有 16 份压缩 KV，实际追加 36,864 B。通信清单记录注意力归约、专家组内归约、专家分派与返回以及段间传输。跨片传输耗时按零处理。
+默认请求下，DeepSeek 四层每步共激活 32 个路由专家实例和 4 个共享专家实例，逻辑 KV 追加量为 2,304 B。两种 TSP 上每层有 4 份压缩 KV，四层每步实际追加 9,216 B。通信清单记录注意力归约、专家组内归约、专家分派与返回以及段间传输。跨片传输耗时按零处理。
 
-计算和通信报告的默认文件名均含 `_backbone_`，`model_scope` 为 `backbone`。计算报告的 `critical_path_cycles` 给出 timing 模式下所选方案的总周期。`--mode count`、`--auto-tile`、`--plan` 和 DeepSeek 的 `--routing` 沿用整模入口。自定义放置按原始层号连续覆盖半开区间，LLaMA 为 `[0, 64)`，DeepSeek 为 `[30, 34)`。路由覆盖项也使用原始层号。省略放置参数时使用上表预设；显式并行度参数调用均匀分片生成器。需要自定义混合专家 TP 时使用 `--plan`。运行 `python -m unittest tests.models.test_backbone` 可核对输入输出边界、专家归属、KV 和路由计数。
+计算和通信报告的默认文件名均含 `_backbone_`，`model_scope` 为 `backbone`。计算报告的 `critical_path_cycles` 给出 timing 模式下所选方案的总周期。`--mode count`、`--auto-tile`、`--plan` 和 DeepSeek 的 `--routing` 沿用整模入口。自定义放置按原始层号连续覆盖半开区间，LLaMA 为 `[0, 80)`，DeepSeek 为 `[30, 34)`。路由覆盖项也使用原始层号。省略放置参数时使用上表预设；显式并行度参数调用均匀分片生成器。需要自定义混合专家 TP 时使用 `--plan`。运行 `python -m unittest tests.models.test_backbone` 可核对输入输出边界、专家归属、KV 和路由计数。
 
 ## 里程碑四 · DeepSeek-R1 的 MLA 与专家并行
 
@@ -95,7 +95,7 @@ python tsp.py --model deepseek_r1 --routing concentrated --auto-tile
 
 ### 默认放置
 
-**整模默认分片。** PP 按连续层分段，注意力 TP 和 EP 可以共用芯片。表内片数按每段实际使用的物理芯片并集累加。DeepSeek-R1 的专家内部 TP 均为 1。执行沿用工程的 INT8 GEMM、INT32 累加和 INT8 压缩缓存假设，归一化、路由权重、专家返回和带权合并使用 FP32。
+**Issue #4 整模默认分片。** 下表适用于四个架构的 `--model` 入口。PP 按连续层分段，注意力 TP 和 EP 可以共用芯片，表中按各段实际用片的并集求和。此处 DeepSeek-R1 的专家内部 TP 均为 1。执行采用 INT8 GEMM、INT32 累加和 INT8 压缩缓存，归一化、路由权重、专家返回和带权合并使用 FP32。`run_models.py --system` 使用 [Issue #6 紧凑整模放置](../../ARCHITECTURE.md#full-resident-minimum)。
 
 | 架构 | LLaMA3-70B（初始 KV 4,096） | DeepSeek-R1（初始 KV 131,072） |
 | --- | --- | --- |
@@ -140,9 +140,9 @@ Ascend 和 TPU 使用相同的 DeepSeek-R1 层边界。前 30 段各负责连续
 }
 ```
 
-发送方按专家聚合被选中的 token 行，向该专家组各片发送 INT8 激活。组首片按原选择槽位返回 FP32 结果。共享专家单列，注意力组首片执行带权 combine、共享输出相加、存储转换和残差，然后将结果广播到同段注意力片。相同专家组依次收取和返回各专家的批次。路由索引和槽位顺序由场景提供，通信清单按张量有效载荷计字节，协议头和控制消息尚无链路模型。预检为首片保留独立的跨算子交换区（skip、归一化输入、索引、权重、全部路由返回和共享返回），可在 `resident_bytes_per_unit.moe_exchange_buffers` 对账。逐片时长累计本地计算与存储服务。选词、跨片传输和全系统端到端时延留给系统层。
+发送方按专家聚合被选中的 token 行，向该专家组各片发送 INT8 激活。组首片按原选择槽位返回 FP32 结果。共享专家单列，注意力组首片执行带权 combine、共享输出相加、存储转换和残差，然后将结果广播到同段注意力片。相同专家组依次收取和返回各专家的批次。路由索引和槽位顺序由场景提供，Issue #4 通信清单按张量有效载荷计字节。预检为首片保留独立的跨算子交换区（skip、归一化输入、索引、权重、全部路由返回和共享返回），可在 `resident_bytes_per_unit.moe_exchange_buffers` 对账。逐片时长累计本地计算与存储服务。Issue #6 在系统回放中调度上述传输。
 
-**独立验收。** `scripts/verify_issue4.py` 从四个架构入口读取默认请求和放置，逐项核对两步 KV、层边界、每片头区间、专家归属、count/timing 动作、容量、MAC、通信依赖和超容量拒绝。它还逐段对比 Ascend 与 TPU、TSP 与 TSP-CIM 的放置。汇总保存在 `results/issue4/acceptance/acceptance.json`，其中 `placement_alignment` 记录架构间的对齐结果，`cases` 记录各架构独立的容量峰值。R1 的首个 MoE 层在 Ascend 和 TPU 上的 8 次分派全部落在本片。在两种 TSP 上，内置集中和分散场景都命中专家 0 一次，其余 7 次为远端分派。单层单步的远端路由激活和返回合计 7 × 7,168 × (1 + 4) = 250,880 B，最忙专家组的路由命中数分别为 5 和 1。通信清单只记录有效载荷与依赖，网络时延尚未建模。
+**独立验收。** `scripts/verify_issue4.py` 从四个架构入口读取默认请求和放置，逐项核对两步 KV、层边界、每片头区间、专家归属、count/timing 动作、容量、MAC、通信依赖和超容量拒绝。它还逐段对比 Ascend 与 TPU、TSP 与 TSP-CIM 的放置。汇总保存在 `results/issue4/acceptance/acceptance.json`，其中 `placement_alignment` 记录架构间的对齐结果，`cases` 记录各架构独立的容量峰值。R1 的首个 MoE 层在 Ascend 和 TPU 上的 8 次分派全部落在本片。在两种 TSP 上，内置集中和分散场景都命中专家 0 一次，其余 7 次为远端分派。单层单步的远端路由激活和返回合计 7 × 7,168 × (1 + 4) = 250,880 B，最忙专家组的路由命中数分别为 5 和 1。这些字节数属于 Issue #4 默认分片的一次逻辑交换。物理逐跳流量和耗时见 [Issue #6 系统报告](../../ARCHITECTURE.md#system-interconnect)。
 
 ## 里程碑三 · LLaMA3-70B 全模型 Decode
 
@@ -229,4 +229,4 @@ foreach ($arch in 'ascend', 'tpu', 'tsp', 'tsp_cim') {
 3. 在 `resources` 中核对单元数和原生带宽份额。单片耗时取参与单元完成时间的最大值。片内交接取零，局部 GEMM 内的存储服务、补齐和流水仍按原生模型计时。
 4. 在 `chip_profiles` 中按动作 ID 检查汇总，保留原生动作的单位、计数依据和角色。CIM 的 reference 和 summary 各自单列。为核对有效计算量，按芯片实际引用次数累加 `useful_macs`。LLaMA 示例每片 7168 列、58,720,256 MAC，四片合计 234,881,024 MAC。
 
-本阶段报告的时间范围是一个投影的单片计算。Decoder Block 生命周期、KV 驻留、PP/EP 和跨片通信计时属于后续里程碑。
+本阶段报告只计一次投影的单片计算。Decoder 层与整模报告另外核算 KV 驻留和 PP/EP 放置，跨片传输由 Issue #6 计时。
