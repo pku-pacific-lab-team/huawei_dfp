@@ -1,4 +1,5 @@
 from copy import deepcopy
+from dataclasses import asdict
 import json
 from pathlib import Path
 import tempfile
@@ -6,13 +7,16 @@ import unittest
 from unittest.mock import patch
 
 from scripts.run_models import main as run_models
-from scripts.verify_issue6 import audit_timing
+from scripts.verify_issue6 import audit, audit_minimum, audit_timing
 from src.models.chip import load_hardware
-from src.models.config import DecodeRequest
+from src.models.config import DecodeRequest, load_model
 from src.models.deepseek_model import run_deepseek_model
 from src.models.llama_model import run_llama_model
 from src.runtime.model_cli import write_model_reports
+from src.system.deepseek_minimum import resident_lower_bound
+from src.system.placement import compact_full_stages
 from src.system.report import check_pair, sha, snapshot
+from src.system.topology import load_config
 
 
 class SnapshotTests(unittest.TestCase):
@@ -151,3 +155,53 @@ class ReportTests(unittest.TestCase):
                 changed[section][field] += delta
                 with self.assertRaisesRegex(ValueError, field):
                     audit_timing(self.compute, self.network["events"], changed, self.actions)
+
+    def test_tsp_half_chip_peaks_must_match_replay(self):
+        for arch in ("tsp", "tsp_cim"):
+            with self.subTest(arch=arch):
+                folder = run_models(["--system", "--backbone", "--arch", arch, "--model", "llama3_70b",
+                                     "--output-dir", str(self.root / "results")])
+                path = folder / arch / "llama3_70b" / "system.json"
+                case = json.loads(path.read_bytes())
+                self.assertEqual(audit(folder, arch, "llama3_70b", "backbone")["status"], "passed")
+                cap = case["capacity"]
+                row = next(row for row in cap["rank_peaks"] if row["rank"] == cap["tightest_rank"])
+                peaks = row["unit_peak_bytes"]
+                self.assertGreater(max(peaks), 0)
+                original = peaks.copy()
+                peaks[peaks.index(max(peaks))] = 0
+                path.write_text(json.dumps(case), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, f"rank {row['rank']}"):
+                    audit(folder, arch, "llama3_70b", "backbone")
+                row["unit_peak_bytes"] = original
+                case["compute_and_network"]["endpoint_window_limits"][str(row["slot"])] *= 2
+                path.write_text(json.dumps(case), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "endpoint_window_limits"):
+                    audit(folder, arch, "llama3_70b", "backbone")
+
+    def test_full_deepseek_minimum_rejects_wrong_prefix(self):
+        request = DecodeRequest.for_model("deepseek_r1", 1, None, 2)
+        proof = resident_lower_bound(load_model("deepseek_r1"), request, "tsp", load_hardware("tsp"), backbone=False)
+        minimum = dict(lower=3173, upper=3173, global_minimum=3173, aggregate_lower=2929,
+                       resident_partition_proof=proof)
+        cap = dict(chip_capacity_bytes=230686720, logical_weight_lower_bound_bytes=670918967296,
+                   logical_kv_bytes=4605416064, minimum=minimum)
+        summary = dict(architecture="tsp", model="deepseek_r1", scope="full", active_chips=3173,
+                       minimum_active_chips=3173)
+        compute = dict(request=asdict(request), stages=compact_full_stages("deepseek_r1", "tsp"))
+        audit_minimum(cap, summary, compute, 3173)
+        proof["prefix_lower_bounds"][-1] = 0
+        with self.assertRaisesRegex(ValueError, "full proof"):
+            audit_minimum(cap, summary, compute, 3173)
+
+    def test_untimed_full_tsp_has_no_verified_minimum(self):
+        config = load_config("tsp")
+        config["parameters"]["flight_ns"]["value"] = None
+        config_dir = self.root / "missing_timing"
+        config_dir.mkdir()
+        (config_dir / "tsp_dragonfly.json").write_text(json.dumps(config), encoding="utf-8")
+        folder = run_models(["--system", "--arch", "tsp", "--model", "llama3_70b",
+                             "--config-dir", str(config_dir), "--output-dir", str(self.root / "results")])
+        verdict = audit(folder, "tsp", "llama3_70b", "full")
+        self.assertEqual(verdict["status"], "missing_parameters")
+        self.assertIsNone(verdict["minimum_active_chips"])

@@ -79,8 +79,12 @@ def audit_timing(compute, events, case, actions):
         replayed = Replay(compute, events, fabric, mapping).run(compare)
         require(next(stream, None) is None, "extra rows after replayed actions")
 
-    for key in ("clock_hz", "zero_network_cycles", "steps", "system_ns", "timing_status", "missing_parameters"):
+    for key in ("clock_hz", "zero_network_cycles", "steps", "system_ns", "timing_status", "missing_parameters",
+                "endpoint_buffer_peaks"):
         require(run[key] == replayed[key], f"{key} differs from DAG replay")
+    if fabric.family == "tsp":
+        windows = {str(slot): limit for slot, limit in replayed["endpoint_window_limits"].items()}
+        require(run["endpoint_window_limits"] == windows, "endpoint_window_limits differs from DAG replay")
     ns, clock = replayed["system_ns"], replayed["clock_hz"]
     pure = compute["critical_path_cycles"] * 1e9 / clock if clock else None
     if ns is not None:
@@ -98,18 +102,22 @@ def audit_timing(compute, events, case, actions):
                     added_us_per_step=(ns-pure)/steps/1000 if ns is not None else None,
                     steps_per_second=steps*1e9/ns if ns else None,
                     timing_status=replayed["timing_status"])
-    if compute["architecture"] in ("ascend", "tpu"):
-        rebuilt = replay_capacity(compute, mapping, fabric, events, replayed)
-        cap = case["capacity"]
-        rows = cap["rank_peaks"]
-        by_rank = {row["rank"]: row for row in rows}
-        require(len(rows) == len(by_rank) == len(rebuilt["rank_peaks"]), "HBM rank inventory differs from replay")
-        for row in rebuilt["rank_peaks"]:
-            rank = row["rank"]
-            require(by_rank.get(rank) == row, f"HBM capacity differs from replay at rank {rank} (slot {row['slot']})")
-        for key in ("chip_capacity_bytes", "tightest_rank", "peak_utilization"):
-            require(cap[key] == rebuilt[key], f"HBM {key} differs from replay")
-        expected["peak_memory_utilization"] = rebuilt["peak_utilization"]
+    rebuilt = replay_capacity(compute, mapping, fabric, events, replayed)
+    cap = case["capacity"]
+    level = rebuilt["level"]
+    rows = cap["rank_peaks"]
+    by_rank = {row["rank"]: row for row in rows}
+    require(len(rows) == len(by_rank) == len(rebuilt["rank_peaks"]), f"{level} rank inventory differs from replay")
+    for row in rebuilt["rank_peaks"]:
+        rank = row["rank"]
+        require(by_rank.get(rank) == row, f"{level} capacity differs from replay at rank {rank} (slot {row['slot']})")
+    fields = ("level", "chip_capacity_bytes", "unit_capacity_bytes", "tightest_rank", "peak_utilization",
+              "logical_weight_lower_bound_bytes", "logical_kv_bytes")
+    if fabric.family == "tsp" and ns is not None:
+        fields += ("tightest_slot", "forwarding_peak_bytes")
+    for key in fields:
+        require(cap[key] == rebuilt[key], f"{level} {key} differs from replay")
+    expected["peak_memory_utilization"] = rebuilt["peak_utilization"]
     for key, value in expected.items():
         require(summary[key] == value, f"summary {key} differs from DAG replay")
 
@@ -120,13 +128,13 @@ def audit_minimum(cap, summary, compute, chips):
     backbone = scope == "backbone"
     tsp = summary["architecture"] in ("tsp", "tsp_cim")
     minimum = cap["minimum"]
-    if tsp and backbone:
+    if tsp:
         arch = summary["architecture"]
         kernels = DecoderKernels(arch, load_hardware(arch), "count")
         rebuilt = resident_partition_proof(model, load_model(model), DecodeRequest(**compute["request"]),
-                                           kernels, backbone=True)
+                                           kernels, backbone=backbone)
         require(rebuilt is not None and minimum["resident_partition_proof"] == rebuilt,
-                "backbone proof differs from the native per-rank capacity calculation")
+                f"{scope} proof differs from the native per-rank capacity calculation")
     require(summary["active_chips"] == summary["minimum_active_chips"] == minimum["lower"]
             == minimum["upper"] == minimum["global_minimum"] == chips,
             f"{scope} placement must attain its proven active chip minimum")
@@ -441,9 +449,12 @@ def audit(folder, arch, model, scope):
     if tsp and model == "deepseek_r1" and scope == "full":
         require(case["placement"]["hot_spare_slots"] == 400 and summary["installed_slots"] == 3600,
                 "active minimum and spare inventory")
-    if scope == "backbone" and tsp and not timed:
-        require(summary["active_chips"] == chips and cap["minimum"]["global_minimum"] is None,
-                "untimed backbone placement has no verified feasible upper bound")
+    if tsp and not timed:
+        minimum = cap["minimum"]
+        require(summary["active_chips"] == chips and minimum["status"] == "missing_timing"
+                and minimum["upper"] is None and minimum["global_minimum"] is None
+                and summary["minimum_active_chips"] is None,
+                "untimed placement has no verified feasible upper bound")
     else:
         audit_minimum(cap, summary, compute, chips)
     return dict(status="passed" if timed else "missing_parameters", system_sha256=sha(case_dir/"system.json"),
