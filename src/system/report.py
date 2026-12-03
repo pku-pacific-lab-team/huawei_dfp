@@ -2,7 +2,7 @@
 from collections import Counter
 from copy import deepcopy
 import csv
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 import json
 from pathlib import Path
 import subprocess
@@ -28,12 +28,17 @@ def sha(path):
 
 
 def snapshot(root):
-    files = sorted(p for folder in ("configs", "scripts", "src", "tests") for p in (root/folder).rglob("*")
-                   if p.suffix in (".py",".json") and "__pycache__" not in p.parts)
+    sources = []
+    for folder in ("configs", "scripts", "src", "tests"):
+        for path in (root / folder).rglob("*"):
+            if path.suffix in (".py", ".json") and "__pycache__" not in path.parts and path.is_file():
+                content = path.read_bytes().replace(b"\r\n", b"\n")
+                sources.append((path.relative_to(root).as_posix(), sha256(content).hexdigest()))
+
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=root, encoding="utf-8").strip()
     return dict(commit=git("rev-parse","HEAD"), dirty=bool(git("status","--porcelain")),
-                source_sha256=digest([(p.relative_to(root).as_posix(),sha(p)) for p in files]))
+                source_sha256=digest(sorted(sources)))
 
 
 def check_pair(r, network, arch, model, scope):

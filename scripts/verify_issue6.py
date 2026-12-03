@@ -17,7 +17,7 @@ from src.models.chip import load_hardware
 from src.models.config import DecodeRequest, load_model
 from src.models.decoder_kernels import DecoderKernels
 from src.runtime.model_chart import ARCHITECTURES, MODELS
-from src.system.placement import place, resident_partition_proof
+from src.system.placement import place, replay_capacity, resident_partition_proof
 from src.system.report import check_pair, sha, snapshot
 from src.system.spread import replay_scenarios, scenario_times, statistics
 from src.system.replay import Replay
@@ -98,6 +98,18 @@ def audit_timing(compute, events, case, actions):
                     added_us_per_step=(ns-pure)/steps/1000 if ns is not None else None,
                     steps_per_second=steps*1e9/ns if ns else None,
                     timing_status=replayed["timing_status"])
+    if compute["architecture"] in ("ascend", "tpu"):
+        rebuilt = replay_capacity(compute, mapping, fabric, events, replayed)
+        cap = case["capacity"]
+        rows = cap["rank_peaks"]
+        by_rank = {row["rank"]: row for row in rows}
+        require(len(rows) == len(by_rank) == len(rebuilt["rank_peaks"]), "HBM rank inventory differs from replay")
+        for row in rebuilt["rank_peaks"]:
+            rank = row["rank"]
+            require(by_rank.get(rank) == row, f"HBM capacity differs from replay at rank {rank} (slot {row['slot']})")
+        for key in ("chip_capacity_bytes", "tightest_rank", "peak_utilization"):
+            require(cap[key] == rebuilt[key], f"HBM {key} differs from replay")
+        expected["peak_memory_utilization"] = rebuilt["peak_utilization"]
     for key, value in expected.items():
         require(summary[key] == value, f"summary {key} differs from DAG replay")
 

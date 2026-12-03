@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts.run_models import main as run_models
 from scripts.verify_issue6 import audit_timing
@@ -11,7 +12,29 @@ from src.models.config import DecodeRequest
 from src.models.deepseek_model import run_deepseek_model
 from src.models.llama_model import run_llama_model
 from src.runtime.model_cli import write_model_reports
-from src.system.report import check_pair
+from src.system.report import check_pair, sha, snapshot
+
+
+class SnapshotTests(unittest.TestCase):
+    def test_source_newlines_and_artifact_hashes(self):
+        with tempfile.TemporaryDirectory() as temp, patch("src.system.report.subprocess.check_output", return_value=""):
+            root = Path(temp)
+            source = root / "src" / "model.py"
+            config = root / "configs" / "hardware.json"
+            ledger = root / "actions.jsonl"
+            source.parent.mkdir()
+            config.parent.mkdir()
+            source.write_bytes(b"value = 1\n")
+            config.write_bytes(b'{"chips": 1}\n')
+            ledger.write_bytes(b'{"rank": 0}\n')
+            fingerprint = snapshot(root)["source_sha256"]
+            ledger_hash = sha(ledger)
+            for path in (source, config, ledger):
+                path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+            self.assertEqual(snapshot(root)["source_sha256"], fingerprint)
+            self.assertNotEqual(sha(ledger), ledger_hash)
+            config.write_bytes(b'{"chips": 2}\r\n')
+            self.assertNotEqual(snapshot(root)["source_sha256"], fingerprint)
 
 
 class ReportTests(unittest.TestCase):
@@ -92,3 +115,39 @@ class ReportTests(unittest.TestCase):
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "action differs from DAG replay"):
             audit_timing(self.compute, self.network["events"], self.case, path)
+
+    def test_hbm_rank_peaks_must_match_replay(self):
+        def check(case):
+            audit_timing(self.compute, self.network["events"], case, self.actions)
+
+        case = deepcopy(self.case)
+        case["capacity"]["rank_peaks"].reverse()
+        check(case)
+        for field, value in (
+            ("peak_bytes", case["capacity"]["chip_capacity_bytes"] + 1),
+            ("peak_bytes", case["capacity"]["rank_peaks"][0]["peak_bytes"] - 1),
+            ("communication_scratch_bytes", -1),
+        ):
+            with self.subTest(field=field, value=value):
+                changed = deepcopy(case)
+                changed["capacity"]["rank_peaks"][0][field] = value
+                with self.assertRaisesRegex(ValueError, "HBM.*rank"):
+                    check(changed)
+        for duplicate in (False, True):
+            with self.subTest(duplicate=duplicate):
+                changed = deepcopy(case)
+                rows = changed["capacity"]["rank_peaks"]
+                rows.pop()
+                if duplicate:
+                    rows.append(rows[0])
+                with self.assertRaisesRegex(ValueError, "HBM.*rank"):
+                    check(changed)
+
+    def test_hbm_limits_and_summary_must_match_replay(self):
+        for section, field, delta in (("capacity", "chip_capacity_bytes", 1), ("capacity", "tightest_rank", 1),
+                                      ("capacity", "peak_utilization", -0.01), ("summary", "peak_memory_utilization", -0.01)):
+            with self.subTest(field=field):
+                changed = deepcopy(self.case)
+                changed[section][field] += delta
+                with self.assertRaisesRegex(ValueError, field):
+                    audit_timing(self.compute, self.network["events"], changed, self.actions)
