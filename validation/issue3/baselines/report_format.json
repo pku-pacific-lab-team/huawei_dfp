@@ -313,18 +313,18 @@
       "operation": "gemm",
       "mode": "count",
       "policy": {},
-      "native_sha256": "8eb1cf9afa11bb11c8f2c59f1749114c31f232d7172f9eaa3f8078398f2ac037",
+      "native_sha256": "fb0e852eef63c03d9048fe57828ebbf192df50d7ce123f876cb9a60791a58ba8",
       "operator_sha256": "cef683be2e9b3f6986afb502eec10dff5f5d022b46b04abee9f133f5b30bc1ad",
-      "ledger_sha256": "c952f06fdd6a9fe69d84f14babd11ce92080c2ce9ccabd09b2cc0e8a1ab5d8e9"
+      "ledger_sha256": "53e4f78afc7ab47ffca5960b84233eb775283a17d3e50be17ac053351bf5c472"
     },
     {
       "architecture": "tpu",
       "operation": "gemm",
       "mode": "timing",
       "policy": {},
-      "native_sha256": "de5c3d64a4addc62aa6160e49376c2e88440fa0a9f908be01f98f18fe7ab9c46",
+      "native_sha256": "a8d6caa9faef67eea6ae6f8995f7a99bb010d8cdccf47ab8540d16eaa9ea1acd",
       "operator_sha256": "cef683be2e9b3f6986afb502eec10dff5f5d022b46b04abee9f133f5b30bc1ad",
-      "ledger_sha256": "c952f06fdd6a9fe69d84f14babd11ce92080c2ce9ccabd09b2cc0e8a1ab5d8e9"
+      "ledger_sha256": "53e4f78afc7ab47ffca5960b84233eb775283a17d3e50be17ac053351bf5c472"
     },
     {
       "architecture": "tpu",
@@ -1843,6 +1843,32 @@
         }
       ],
       "preserved_history": "Original source_snapshot, artifacts, earlier reviewed updates and layering.json retained unchanged."
+    },
+    {
+      "issue": 5,
+      "before_commit": "67d32c398c25f9ee35a79418c601ea90311f3287",
+      "reason": "TPU native GEMM report schema 14 exposes the existing padded MXU MAC count as matrix_mac.",
+      "matrix_mac": {
+        "previous_count": 238,
+        "updated_count": 278528,
+        "previous_basis": "logical",
+        "updated_basis": "padded"
+      },
+      "changed_api_cases": [
+        {
+          "case": "tpu/gemm/count",
+          "previous_native_sha256": "8eb1cf9afa11bb11c8f2c59f1749114c31f232d7172f9eaa3f8078398f2ac037",
+          "updated_native_sha256": "fb0e852eef63c03d9048fe57828ebbf192df50d7ce123f876cb9a60791a58ba8"
+        },
+        {
+          "case": "tpu/gemm/timing",
+          "previous_native_sha256": "de5c3d64a4addc62aa6160e49376c2e88440fa0a9f908be01f98f18fe7ab9c46",
+          "updated_native_sha256": "a8d6caa9faef67eea6ae6f8995f7a99bb010d8cdccf47ab8540d16eaa9ea1acd"
+        }
+      ],
+      "previous_ledger_sha256": "c952f06fdd6a9fe69d84f14babd11ce92080c2ce9ccabd09b2cc0e8a1ab5d8e9",
+      "updated_ledger_sha256": "53e4f78afc7ab47ffca5960b84233eb775283a17d3e50be17ac053351bf5c472",
+      "preserved_history": "Operator identity, logical work, execution policy, numerical timing, memory and non-MAC actions are unchanged. Original source_snapshot, artifacts and layering.json remain historical."
     }
   ]
 }

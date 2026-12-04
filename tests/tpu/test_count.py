@@ -31,7 +31,8 @@ class TPUCountTest(unittest.TestCase):
         self.assertEqual(r["counts"]["psum_write_bytes"], 0)
         self.assertEqual(r["memory"]["vmem"]["peak_logical_bytes"], 2048)
         self.assertEqual(r["boundary"]["scope"], "single_tensorcore")
-        self.assertEqual(r["schema_version"], 13)
+        self.assertEqual(r["schema_version"], 14)
+        self.assertEqual(r["action_counts"]["matrix_mac"]["count"], 128 * 32 * 128)
         self.assertEqual(r["boundary"]["hardware_scope"], "chip")
         self.assertEqual(r["boundary"]["counting_scope"], "single_tensorcore")
         self.assertEqual(r["boundary"]["simulated_tensorcores"], 1)
@@ -57,6 +58,7 @@ class TPUCountTest(unittest.TestCase):
         self.assertEqual(r["memory"]["vmem"]["peak_logical_bytes"], 50)
         self.assertEqual(r["memory"]["hbm"]["logical_footprint_bytes"], 134)
         self.assertEqual(c["executed_padded_ops"], 2 * 5 * 256 * 256)
+        self.assertEqual(a["matrix_mac"]["count"], 5 * 256 * 256)
 
     def test_k_blocking_changes_psum_actions_only(self):
         sim = TPUSimulator(spec())
@@ -67,6 +69,7 @@ class TPUCountTest(unittest.TestCase):
         self.assertEqual(whole["counts"]["psum_read_bytes"], 0)
         self.assertEqual(split["counts"]["psum_read_bytes"], 336)
         self.assertEqual(split["action_counts"]["hbm_write_bytes"]["count"], 84)
+        self.assertEqual(whole["action_counts"]["matrix_mac"], split["action_counts"]["matrix_mac"])
 
     def test_output_blocking_changes_input_reloads_without_changing_arithmetic(self):
         sim = TPUSimulator(spec())
@@ -106,9 +109,9 @@ class TPUCountTest(unittest.TestCase):
             self.assertIsNone(r[group][key])
             self.assertEqual(r[group]["status"], "not_evaluated")
         self.assertNotIn("events", r)
-        for action in r["action_counts"].values():
+        for name, action in r["action_counts"].items():
             self.assertEqual(action["scope"], "single_tensorcore")
-            self.assertIn(action["basis"], ("logical_payload", "logical_arithmetic"))
+            self.assertEqual(action["basis"], "padded_arithmetic" if name == "matrix_mac" else "logical_payload")
         json.dumps(r, allow_nan=False)
 
     def test_chip_geometry_does_not_scale_single_tensorcore_counts(self):
@@ -165,7 +168,7 @@ class TPUCountTest(unittest.TestCase):
                 self.assertEqual(r["workload"]["format_overridden"], overridden)
                 self.assertEqual(r["mode"], "timing")
                 self.assertGreater(r["timing"]["total_cycles"], 0)
-                self.assertEqual(r["schema_version"], 13)
+                self.assertEqual(r["schema_version"], 14)
                 self.assertFalse(r["boundary"]["chip_execution_included"])
                 self.assertEqual(r["hardware_hierarchy"]["chip"]["tensorcores_per_chip"], 2)
                 self.assertEqual(r["hardware_inventory"]["chip"]["mxus"], 8)
@@ -227,6 +230,7 @@ class TPUTimingTest(unittest.TestCase):
         self.assertEqual(tail["timing"]["service_cycles"]["by_stage"]["matrix_fill_drain"], 254)
         self.assertIsNone(tail["timing"]["chip_cycles"])
         self.assertEqual(tail["counts"]["executed_padded_ops"], 2 * 128 * 128)
+        self.assertEqual(tail["action_counts"]["matrix_mac"]["count"], 128 * 128)
 
     def test_four_mxus_run_one_wave_and_fifth_tile_needs_another(self):
         sim = TPUSimulator(spec())
@@ -270,7 +274,14 @@ class TPUTimingTest(unittest.TestCase):
             config["parameters"][name].update(value=None, status="unknown")
             sim = TPUSimulator(TPUSpec(config))
             with self.subTest(parameter=name):
-                self.assertIsNone(sim.simulate(workload())["timing"]["total_cycles"])
+                report = sim.simulate(workload())
+                self.assertIsNone(report["timing"]["total_cycles"])
+                if name in {"mxu_rows", "mxu_columns"}:
+                    self.assertEqual(report["action_counts"]["matrix_mac"], {
+                        "count": None, "unit": "MAC", "scope": "single_tensorcore", "basis": "padded_arithmetic",
+                        "status": "unavailable",
+                    })
+                    self.assertEqual(report["counts"]["useful_macs"], 8192)
                 with self.assertRaisesRegex(ValueError, "TPU timing parameters missing: " + name):
                     sim.simulate(workload(), mode="timing")
         with self.assertRaisesRegex(ValueError, "mode"):

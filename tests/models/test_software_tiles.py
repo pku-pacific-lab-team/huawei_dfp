@@ -2,7 +2,7 @@ import unittest
 
 from src.models.block_graph import BlockCapacityError
 from src.models.chip import load_hardware
-from src.models.compute_path import compute_path_cycles
+from src.models.compute_path import compute_path_cycles, compute_path_report
 from src.models.config import DecodeRequest
 from src.models.decoder_kernels import DecoderKernels
 from src.models.deepseek_model import _run_deepseek
@@ -29,6 +29,15 @@ class SoftwareTileTest(unittest.TestCase):
         combined = op("combine", [a, b, c], 0, 2)
         schedule.append(dict(id="model.logits", depends_on=[combined], chips=[0]))
         self.assertEqual(compute_path_cycles(schedule, [], chips, [], profiles), 2 + max(10 + 3, 18) + 2)
+        path = compute_path_report(schedule, [], chips, [], profiles, 2e9)
+        self.assertEqual([n["schedule_node"] for n in path["critical_path"]], [root, c, combined])
+        self.assertEqual(path["critical_path_seconds"], 22 / 2e9)
+
+        # The second local expert also waits for the first expert's use of the chip.
+        profiles["1"]["nodes"][0]["local_compute_cycles"] = 8
+        path = compute_path_report(schedule, [], chips, [], profiles, 2e9)
+        self.assertEqual([n["schedule_node"] for n in path["critical_path"]], [root, a, b, combined])
+        self.assertEqual([n["cycles"] for n in path["critical_path"]], [2, 10, 3, 2])
 
     def test_pp_delivery_by_source_and_tp_barrier(self):
         chips = [dict(chip_id=i, steps=[{"block": str(i)}]) for i in range(4)]
@@ -47,6 +56,10 @@ class SoftwareTileTest(unittest.TestCase):
         self.assertEqual(compute_path_cycles(schedule, events, chips, stages, profiles), 10)
         events.append(dict(id=sync["id"], kind="tp_all_reduce_sum"))
         self.assertEqual(compute_path_cycles(schedule, events, chips, stages, profiles), 18)
+        path = compute_path_report(schedule, events, chips, stages, profiles, None)
+        self.assertEqual([(n["schedule_node"], n["chip_id"]) for n in path["critical_path"]],
+                         [(left["id"], 0), (right["id"], 3)])
+        self.assertIsNone(path["critical_path_seconds"])
 
     def test_default_tie_and_timing_requirement(self):
         stages = [dict(layers=[0, 3], chips=[0])]
@@ -57,6 +70,7 @@ class SoftwareTileTest(unittest.TestCase):
         self.assertEqual(search["saved_cycles"], 0)
         self.assertEqual(search["baseline"], search["selected"])
         self.assertEqual(report["chips"][0]["steps"][0]["local_compute_cycles"], search["selected"]["critical_path_cycles"])
+        self.assertEqual(report["critical_path_seconds"], search["selected"]["critical_path_seconds"])
         with self.assertRaisesRegex(ValueError, "requires timing"):
             _run_model(*args, "count", auto_tile=True)
 
@@ -84,6 +98,8 @@ class SoftwareTileTest(unittest.TestCase):
         self.assertEqual(search["baseline"]["capacity_error"]["level"], "weight_buffer")
         self.assertIsNone(search["latency_reduction_fraction"])
         self.assertEqual(search["selected_policy"], "per_node")
+        self.assertEqual(report["critical_path_seconds"], search["selected"]["critical_path_seconds"])
+        self.assertEqual(sum(n["cycles"] for n in report["critical_path"]), search["selected"]["critical_path_cycles"])
         spec.values["weight_buffer_bytes"] = 1
         with self.assertRaises(BlockCapacityError):
             _run_model(*args, auto_tile=True)

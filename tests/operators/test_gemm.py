@@ -64,7 +64,9 @@ class GemmAdapterTest(unittest.TestCase):
         results = {arch: inspect_result(simulate_gemm(Gemm(1, 17, 33), arch, spec, include_details=True)) for arch, spec in self.specs.items()}
         tpu = {a["id"]: a for a in results["tpu"]["action_ledger"]["entries"]}
         ascend = {a["id"]: a for a in results["ascend"]["action_ledger"]["entries"]}
-        self.assertEqual((tpu["matrix_mac"]["count"], tpu["matrix_mac"]["basis"]), (17 * 33, "logical"))
+        self.assertEqual((tpu["matrix_mac"]["count"], tpu["matrix_mac"]["basis"]), (128 * 17 * 128, "padded"))
+        self.assertEqual(results["tpu"]["work_counts"]["logical"]["operations"], 2 * 17 * 33)
+        self.assertEqual(results["tpu"]["work_counts"]["issued"]["operations"], 2 * tpu["matrix_mac"]["count"])
         self.assertEqual((ascend["cube_mac"]["count"], ascend["cube_mac"]["basis"]), (16 * 32 * 48, "padded"))
         cim = results["tsp_cim"]["action_ledger"]
         matrix = [a for a in cim["grouped_counts"] if a["category"] == "matrix"]
@@ -119,6 +121,16 @@ class GemmAdapterTest(unittest.TestCase):
         out = inspect_result(result)
         out["native_report"]["counts"]["useful_ops"] = 0
         self.assertEqual(inspect_result(result)["native_report"], original)
+
+    def test_tpu_matrix_action_is_unavailable_without_mxu_geometry(self):
+        from src.hardware.tpu import TPUSpec
+        from tests.tpu.support import hardware_config
+        config = hardware_config()
+        config["parameters"]["mxu_rows"].update(value=None, status="unknown")
+        result = simulate_gemm(Gemm(1, 17, 33), "tpu", TPUSpec(config)).to_dict()
+        self.assertEqual(result["work_counts"]["logical"]["operations"], 2 * 17 * 33)
+        matrix = result["action_counts"]["matrix_mac"]
+        self.assertEqual((matrix["count"], matrix["status"], matrix["basis"]), (None, "unavailable", "padded"))
 
     def test_unknown_clock_preserves_cycle_only_native_estimate(self):
         from src.hardware.tsp import TSPSpec

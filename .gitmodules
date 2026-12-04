@@ -1,0 +1,12 @@
+[submodule "third_party/accelergy"]
+	path = third_party/accelergy
+	url = https://github.com/Accelergy-Project/accelergy.git
+[submodule "third_party/accelergy-aladdin-plug-in"]
+	path = third_party/accelergy-aladdin-plug-in
+	url = https://github.com/Accelergy-Project/accelergy-aladdin-plug-in.git
+[submodule "third_party/accelergy-cacti-plug-in"]
+	path = third_party/accelergy-cacti-plug-in
+	url = https://github.com/Accelergy-Project/accelergy-cacti-plug-in.git
+[submodule "third_party/cacti"]
+	path = third_party/cacti
+	url = https://github.com/Accelergy-Project/cacti.git

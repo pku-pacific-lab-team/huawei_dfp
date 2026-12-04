@@ -26,7 +26,11 @@ python tsp_cim.py --load-overlap serialized
 
 Issue #4 的四个架构入口均支持 `--model llama3_70b` 和 `--model deepseek_r1`。默认运行单请求的两步 Decode，LLaMA3-70B 从 4,096 个已有 KV 位置开始，DeepSeek-R1 从 131,072 个开始。Ascend 和 TPU 的 DeepSeek-R1 使用相同的 PP31、TP1、EP1 放置。TSP 和 TSP-CIM 均按片均分注意力头，LLaMA 使用 PP78、336 片，DeepSeek-R1 使用 PP61、EP52、4,942 片，共享专家与路由器同片。运行 `python scripts/verify_issue4.py` 可复现四架构、两模型的独立验收。[默认分片表、路由文件和报告字段](validation/issue4/README.md)
 
+整模 `count` 和 `timing` 报告的 `energy` 字段默认按各架构系数表汇总已建模动态能耗。报告包含每 token、每芯片、每 Decode 步和按动作及计费类别拆分的能耗。可用 `--coefficient-profile` 指定同架构的替代系数表。timing 模式的平均动态功耗以通信耗时取零的计算关键路径为分母。跨片通信和漏电能耗留待后续建模。[能耗口径与复现方式](validation/issue5/README.md#4-接入运行时并验收)
+
 在上述命令中加 `--backbone` 可直接输入隐藏状态，仿真 LLaMA 第 0–63 层或 DeepSeek 第 30–33 层（四个连续 MoE 层）。TSP 和 TSP-CIM 默认各用 256 片：LLaMA 每层 4 片，DeepSeek 每层 64 片。Ascend 和 TPU 对相同的层各用 2 片。[放置与计算周期](validation/issue4/README.md#主体层仿真)
+
+`timing` 报告同时给出关键路径总周期、总秒数及 `by_operator`。可直接查看 RMSNorm、Attention、FFN 和残差分别占用的关键路径时延与已建模动态能耗。[算子汇总字段与八组切片复现命令](validation/issue5/README.md#报告字段与复现)
 
 在工程根目录运行以下命令，每条命令都会仿真四个架构上的两个模型，并在 `results/issue4/` 生成一张分组柱状图。横轴依次为 Ascend、TPU、TSP、TSP-CIM，蓝色为 LLaMA3-70B，橙色为 DeepSeek-R1。纵轴按对数刻度显示两步 Decode 的关键路径总周期，每根柱标有准确周期数。
 
@@ -44,11 +48,11 @@ python scripts/run_models.py --backbone  # 主体层，生成 model_cycles_backb
 | `tsp.py` | 单 hemisphere | 220 MiB 整片 MEM 参考规格；单侧驻留计数；支持显式代理下的行流水 timing，配置参数优先 |
 | `tsp_cim.py` | 单 hemisphere | 2 Plane、8 Cluster domains、3200 Macro；K/N 静态 wave、MEM 容量检查、共享带宽、默认后台 LW 和行流水；整片库存单独报告 |
 
-四个入口默认 timing，同时输出动作计数和任务时间。GEMM 共用 workload 精度选择规则；Vector/复合块在输入 Tensor 中声明 dtype。上表的原生 GEMM 时间按所列单元计算。四架构的整模计算关键路径由 `--model` 入口生成，能耗和面积总量尚待评估。原生 TSP 与 CIM 比较调用同一个参考实现。
+四个入口默认 timing，同时输出动作计数和任务时间。GEMM 共用 workload 精度选择规则；Vector/复合块在输入 Tensor 中声明 dtype。上表的原生 GEMM 时间按所列单元计算。四架构的整模计算关键路径和已建模动态能耗由 `--model` 入口生成。原生 TSP 与 CIM 比较调用同一个参考实现。
 
 四个仿真器的现有参考配置均可运行带明确假设的局部任务 timing。已有代理服务直接写入硬件 JSON，标为 assumed，并在 conditions 中说明取法。TSP 配置只保存固定服务上限和固定延迟，实际分配带宽和逐行耗时由模拟器计算。null 表示尚无本模型可用值，必需服务缺失时明确报错。
 
-TPU 报告 schema 13 区分整片硬件规格与局部计数：`hardware_hierarchy` 展示 2 TensorCore、每核 4 MXU；`hardware_inventory.per_tensorcore` 与 `.chip` 分别列出每核和整片物理库存，SparseCore/SPMEM 已移出当前模型。`boundary.hardware_scope=chip`、`counting_scope=single_tensorcore`、`chip_execution_included=false`；单核计数不乘核数，私有 VMEM 不合并成共享容量。硬件配置现为 schema 12；字段迁移与字符框图见 [TPU 说明](ARCHITECTURE.md#tpu)。
+TPU 报告 schema 14 区分整片硬件规格与局部计数：`hardware_hierarchy` 展示 2 TensorCore、每核 4 MXU；`hardware_inventory.per_tensorcore` 与 `.chip` 分别列出每核和整片物理库存，SparseCore/SPMEM 已移出当前模型。`boundary.hardware_scope=chip`、`counting_scope=single_tensorcore`、`chip_execution_included=false`；单核计数不乘核数，私有 VMEM 不合并成共享容量。从 schema 14 起，`matrix_mac` 记录 MXU 补齐后的发出量，有效量仍在 `counts.useful_macs`。硬件配置仍为 schema 12；字段迁移与字符框图见 [TPU 说明](ARCHITECTURE.md#tpu)。
 
 ## 安装
 
@@ -385,7 +389,7 @@ python tsp_cim.py --mode count --compare-mxm --output results/tsp_cim_count.json
 
 ### 硬件 JSON 的维护注释
 
-当前活动参数为 Ascend 29、TPU 21、TSP 30、CIM-TSP 10 项。11 项仅用于标称规格或库存展示的数值已按 TPU 的方式移入 [四架构归档](configs/archive/README.md)，运行时不加载归档，也不据此补默认值。硬件/报告版本分别为 **9/12、12/13、9/10、7/10**；旧自定义配置需先移出字段再升级版本，报告不再输出相应库存或标称字段。
+当前活动参数为 Ascend 29、TPU 21、TSP 30、CIM-TSP 10 项。11 项仅用于标称规格或库存展示的数值已按 TPU 的方式移入 [四架构归档](configs/archive/README.md)，运行时不加载归档，也不据此补默认值。硬件/报告版本分别为 **9/12、12/14、9/10、7/10**；旧自定义配置需先移出字段再升级版本，报告不再输出相应库存或标称字段。
 
 四份参考 JSON 的根层 `_documentation` 使用统一中文注释，保持标准 JSON 格式，无需支持 `//` 的解析器：
 
@@ -427,7 +431,7 @@ CIM-TSP 固定执行 `single_hem`，`--hemisphere 0/1` 选择半片；`--tile-m`
 
 半片的 `timing.compute_occupancy.value` 按静态 wave 的最大域占用累加，另以 `domain_cycles_sum` 报告域占用之和；两者都不等于总延迟。`schedule.waves` 报告实际任务、域、LW/流水起止时间及 writer 映射；不足 8 个任务的 wave 不自动补满，更不会将单域周期直接除以 8。
 
-TPU 硬件配置现为 **schema 12**，报告为 **schema 13**。21 项活动硬件参数全部有值：9 项 documented、12 项 assumed。默认 `cmem_mode="tiled"`、`cmem_groups_mn=[4,4]`、`cmem_buffer_slots=2`：CMEM 保存完整 K 的 A/B 面板，最多供 4×4 个 VMEM 输出块复用。容量允许时分配第二个面板槽，预取下一外层块；最后一次 CMEM 读取结束即可释放当前槽，允许装入与尾部计算重叠。HBM 装入和 C 导出共享带宽，CMEM 读写采用独立服务。首次装入及最终导出均计时。整芯片读/写代理约为 2.151 / 1.075 TB/s：将官方 libtpu v4 的 CMEM 单值配置作为读基准，写按 v4i 文献的 2:1 比例归约。两个方向映射仍为 assumed，未在 v4 标定；完整数值与复核证据见 [CMEM 说明](ARCHITECTURE.md#tpu-cmem-proxy)。
+TPU 硬件配置现为 **schema 12**，报告为 **schema 14**。21 项活动硬件参数全部有值：9 项 documented、12 项 assumed。默认 `cmem_mode="tiled"`、`cmem_groups_mn=[4,4]`、`cmem_buffer_slots=2`：CMEM 保存完整 K 的 A/B 面板，最多供 4×4 个 VMEM 输出块复用。容量允许时分配第二个面板槽，预取下一外层块；最后一次 CMEM 读取结束即可释放当前槽，允许装入与尾部计算重叠。HBM 装入和 C 导出共享带宽，CMEM 读写采用独立服务。首次装入及最终导出均计时。整芯片读/写代理约为 2.151 / 1.075 TB/s：将官方 libtpu v4 的 CMEM 单值配置作为读基准，写按 v4i 文献的 2:1 比例归约。两个方向映射仍为 assumed，未在 v4 标定；完整数值与复核证据见 [CMEM 说明](ARCHITECTURE.md#tpu-cmem-proxy)。
 
 ```powershell
 python tpu.py --cmem-mode tiled --cmem-groups 4 4 --cmem-buffers 2 --output results/tpu_cmem.json

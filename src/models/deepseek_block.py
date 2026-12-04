@@ -105,11 +105,9 @@ class MLARank(RankBlock):
         if self.i:
             return super().build()
         x = self.tensor("input", (self.b, self.h), "INT8", widths(self.b * self.h, self.u), "input")
-        ctx = self.attention(self.rms("attention_norm", x))
-        projected = self.collective("attention.reduce", self.matrix("attention.output.partial", ctx, self.h))
-        skip = self.element("attention.residual", [x, projected], "INT8", "residual")
+        skip = self.attention_residual(x)
         normalized = self.rms("ffn_norm", skip)
-        self.emit("moe.inputs", [skip, normalized], [])
+        self.emit("moe.inputs", [skip, normalized], [], operator_group="ffn")
         return self
 
 

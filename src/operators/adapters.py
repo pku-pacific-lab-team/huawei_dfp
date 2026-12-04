@@ -75,7 +75,7 @@ ALIASES = {
 }
 PROFILES = {
     "ascend": (12, {"ascend910_analytical"}, ASCEND, "single_core"),
-    "tpu": (13, {"tpu_v4_count", "tpu_v4_analytical"}, TPU, "single_tensorcore"),
+    "tpu": (14, {"tpu_v4_count", "tpu_v4_analytical"}, TPU, "single_tensorcore"),
     "tsp": (10, {"tsp_analytical_reference"}, TSP, "single_hem"),
     "tsp_cim": (10, {"tsp_cim_hemisphere_reference"}, CIM, "single_hem"),
 }
@@ -114,7 +114,7 @@ def adapt_gemm_report(architecture, report, *, operator=None, include_details=Fa
         target = aliases.get(key, (key,))[0]
         component, name, category, dtype = mapping[target]
         role = "summary" if key in aliases else "reference" if architecture == "tsp_cim" and key == "useful_mac" else "action"
-        basis = "logical" if architecture == "tpu" else "padded"
+        basis = "logical" if architecture == "tpu" and key != "matrix_mac" else "padded"
         if architecture == "tsp_cim":
             basis = ("logical" if key == "useful_mac" or key.startswith(("cross_", "logical_")) else
                      "padded" if key == "issued_mac" or key.startswith(("mem_", "activation_stream", "psum_stream", "write_stream")) else "modeled_internal")
@@ -125,5 +125,6 @@ def adapt_gemm_report(architecture, report, *, operator=None, include_details=Fa
             count=native["count"], unit=native["unit"], dtype=dtype, scope=native["scope"], basis=basis,
             source=f"#/native_report/action_counts/{key}",
             source_basis=native.get("basis", "Native TSP pads K/N and stream groups; see native policy.tail_policy"),
-            role=role, attributes=(("native_action", key),), summarizes=aliases.get(key, ())))
+            role=role, status=native.get("status", "available"), attributes=(("native_action", key),),
+            summarizes=aliases.get(key, ())))
     return OpResult.from_native(op.spec, architecture, ActionLedger(tuple(entries)), report, include_details=include_details)
