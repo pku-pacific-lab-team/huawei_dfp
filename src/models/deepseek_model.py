@@ -13,6 +13,7 @@ from .deepseek_placement import (
     attention_shape, expert_shape, placements, recommended_stages, route_table, span, uniform_stages,
 )
 from .deepseek_schedule import decode_schedule
+from .energy import attach_decode_energy
 from .llama_model import ModelProfiles, resident
 from .projection import _column_ranges
 
@@ -187,7 +188,7 @@ def reconcile(c, request, stages, length, ledger, *, backbone=False):
 
 
 def _run_deepseek(c, request, architecture, spec, stages, routing, mode, auto_tile=False, *,
-                  config_dir=None, backbone=False):
+                  config_dir=None, backbone=False, energy_profile=None):
     if mode not in ("count", "timing") or c["n_shared_experts"] != 1 or c["moe_layer_freq"] != 1:
         raise ValueError("Expected count/timing and one shared expert on every post-dense layer")
     lengths = request.effective_lengths(c)
@@ -219,7 +220,7 @@ def _run_deepseek(c, request, architecture, spec, stages, routing, mode, auto_ti
                 if mode == "timing" and planner.k.clock
                 else None,
             )
-    return dict(
+    report = dict(
         schema_version=1,
         kind="deepseek_decode_model",
         model_scope="backbone" if backbone else "full",
@@ -246,6 +247,8 @@ def _run_deepseek(c, request, architecture, spec, stages, routing, mode, auto_ti
                        "local compute; inter-chip communication and token selection pending"),
         **comparison,
     )
+    attach_decode_energy(report, planner.k.clock, profile_path=energy_profile)
+    return report
 
 
 def run_deepseek_model(
@@ -263,6 +266,7 @@ def run_deepseek_model(
     auto_tile=False,
     config_dir=None,
     backbone=False,
+    energy_profile=None,
 ):
     c = load_model("deepseek_r1")
     if stages is None and all(v is None for v in (pp, tp, ep, etp)):
@@ -273,6 +277,6 @@ def run_deepseek_model(
         raise ValueError("Use a stage plan or uniform parallelism degrees")
     return dict(
         _run_deepseek(c, request, architecture, spec, stages, routing, mode, auto_tile,
-                      config_dir=config_dir, backbone=backbone),
+                      config_dir=config_dir, backbone=backbone, energy_profile=energy_profile),
         source=dict(SOURCES["deepseek_r1"]),
     )

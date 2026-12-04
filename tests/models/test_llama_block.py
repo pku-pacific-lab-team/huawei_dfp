@@ -41,6 +41,10 @@ class LlamaBlockTest(unittest.TestCase):
                 self.assertIsNone(n[reduce]["communication_cycles"])
             self.assertEqual(n["ffn.swiglu"]["depends_on"], ["ffn.gate", "ffn.up"])
             self.assertEqual(t["ffn.up.weight"]["shape"], [32,24])
+            up = n["ffn.up"]
+            self.assertEqual(up["useful_macs"], 2 * 32 * 24)
+            self.assertEqual(up["action_counts"]["matrix_mac"]["count"], 2 * 128 * 32 * 128)
+            self.assertEqual(up["action_counts"]["matrix_mac"]["basis"], "padded")
             self.assertEqual(t["ffn.down.partial.weight"]["shape"], [24,32])
             self.assertEqual(n["kv.append"]["token_interval"], [length-1, length])
             self.assertEqual(n["kv.append"]["updates"], ["key.cache","value.cache"])

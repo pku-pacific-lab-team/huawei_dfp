@@ -107,7 +107,7 @@ def _serial_timing(spec, workload, plan, counts, *, cmem_read_bpc=None):
             "INT8 input and INT32 accumulator/output follow the project convention; no TPU numerical emulation.",
             "Each logical block is serialized. Its output is split into full MXU-sized tiles; tails idle without shortening a wave.",
             "Logical input tiles are read once from VMEM and ideally shared across MXUs; no fanout traffic or persistent weights between output blocks.",
-            "Padding is implicit inside the array proxy; no extra padded VMEM allocation or physical action counts are claimed.",
+            "Padding is implicit inside the array proxy; no extra padded VMEM allocation or measured switching activity is claimed.",
             "Old C seeds matrix accumulation across K; MAC service includes the addition, with explicit VMEM partial-sum read/write stages.",
             "No DMA/compute overlap, bank conflicts, compiler scheduling, register spills, CMEM/SparseCore execution or chip scheduling.",
             "This is an uncalibrated estimate, not a real-hardware upper/lower bound; configured assumed services are not measured hardware bandwidths.",
@@ -151,8 +151,8 @@ class TPUSimulator:
         output_slot_bytes = 4*plan.m*plan.n
         slots = min(buffers, (spec.values["vmem_usable_bytes"]-output_slot_bytes)//input_slot_bytes)
         rows, columns = spec.values["mxu_rows"], spec.values["mxu_columns"]
-        issued = None if rows is None or columns is None else (
-            2*K*sum(ceil(m/rows)*rows*r for m,r in _block_sizes(M,plan.m))
+        issued_macs = None if rows is None or columns is None else (
+            K*sum(ceil(m/rows)*rows*r for m,r in _block_sizes(M,plan.m))
             *sum(ceil(n/columns)*columns*r for n,r in _block_sizes(N,plan.n)))
         # Exact sums of MNK logical tiles, including tails. No per-tile event lists.
         nm, nk, nn = ((dim + block - 1) // block for dim, block in zip(workload.shape, (plan.m, plan.k, plan.n)))
@@ -167,7 +167,7 @@ class TPUSimulator:
         counts = {
             "useful_macs": M * K * N,
             "useful_ops": 2 * M * K * N,
-            "executed_padded_ops": issued,
+            "executed_padded_ops": None if issued_macs is None else 2 * issued_macs,
             "compute_blocks": nm * nk * nn,
             "output_blocks": nm * nn,
             "logical_output_bytes": c_bytes,
@@ -179,7 +179,7 @@ class TPUSimulator:
         # exclude the last K block; final writes and export reads are counted once.
         # 同一次传输在 HBM 和 VMEM 端各有动作；端点动作与传输摘要不能重复计费。
         actions = {
-            "matrix_mac": (M * K * N, "MAC", "logical_arithmetic"),
+            "matrix_mac": (issued_macs, "MAC", "padded_arithmetic"),
             "hbm_read_bytes": (traffic["hbm_input_read_bytes"], "byte", "logical_payload"),
             "hbm_write_bytes": (c_bytes, "byte", "logical_payload"),
             "cmem_write_bytes": (traffic["cmem_fill_bytes"], "byte", "logical_payload"),
@@ -192,7 +192,7 @@ class TPUSimulator:
             "vmem_export_read_bytes": (c_bytes, "byte", "logical_payload"),
         }
         result = {
-            "schema_version": 13, "model": "tpu_v4_count", "mode": "count",
+            "schema_version": 14, "model": "tpu_v4_count", "mode": "count",
             "workload": workload.to_dict(),
             "boundary": {
                 "scope": "single_tensorcore", "simulated_tensorcores": 1,
@@ -214,7 +214,8 @@ class TPUSimulator:
                 "scratch": "only A/B/C logical storage; runtime, register spills and packing workspace not modeled",
             },
             "counts": counts,
-            "action_counts": {name: {"count": count, "unit": unit, "scope": "single_tensorcore", "basis": basis}
+            "action_counts": {name: {"count": count, "unit": unit, "scope": "single_tensorcore", "basis": basis,
+                                     **({"status": "unavailable"} if count is None else {})}
                               for name, (count, unit, basis) in actions.items()},
             "memory": {
                 "cmem": cmem,
@@ -233,10 +234,10 @@ class TPUSimulator:
             "energy": {"status": "not_evaluated", "total_pj": None},
             "area": {"status": "not_evaluated", "total_mm2": None},
             "limitations": [
-                "Chip hardware hierarchy and inventory; single-TensorCore logical counts only.",
+                "Chip hardware hierarchy and inventory; counts cover one TensorCore only.",
                 "Private VMEM totals are inventory, not pooled usable capacity; shared resources are counted once.",
                 "Chip peaks are specification arithmetic; no multi-TensorCore scheduling or count scaling.",
-                "No hardware padding, physical transactions, numerical simulation or compiler mapping.",
+                "MXU MACs include modeled array padding, not measured switching; memory actions remain logical payloads, not physical transactions. No numerical simulation or compiler mapping.",
                 "CMEM is bypassed: reserved capacity/bandwidth do not affect tiling, reuse or timing. Vector/Nonlinear has a standalone compute service, not scheduled by GEMM.",
                 "Action coverage is partial; unknown internal activity is not treated as zero.",
                 "Transfer summaries overlap endpoint actions; do not charge both in an energy model.",
@@ -294,7 +295,6 @@ class TPUSimulator:
                                     elapsed=service_stages if schedule == "serial" else None)
             result["boundary"]["timing_resolution"] = schedule + "_with_explicit_MXU_waves"
             result["limitations"][0] = "Chip hardware inventory; execution and timing cover one TensorCore only."
-            result["limitations"][3] = "Timing reserves full MXU tiles but actions remain logical; no physical transactions, numerical simulation or XLA mapping."
             result["limitations"][4] = "No detailed weight residency or SparseCore execution. CMEM is bypassed; reserved Vector services do not add GEMM time."
         if cmem_active:
             result["limitations"][4] = "CMEM uses assumed full-K panel placement, capacity-checked buffering and uncalibrated bandwidth proxies (libtpu v4 baseline assigned to read; v4i-derived 2:1 read/write ratio). No partial-fill consumption, cross-output VMEM pipeline or cross-task residency. Vector/Nonlinear is compute-only outside GEMM; SparseCore/SPMEM are retired."

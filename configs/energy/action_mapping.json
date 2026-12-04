@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "operating_point": {"process_nm": 12, "clock_hz": 1000000000},
+  "accounting_policy": "disjoint_components_v1",
+  "boundaries": {
+    "digital_mac": {
+      "includes": "Arithmetic energy of one 8-bit multiply and one INT32 accumulate per modeled issued INT8 MAC.",
+      "excludes": "Array-local data movement and register accesses, named SRAM banks, links, and static power."
+    },
+    "vector_op": {
+      "includes": "One modeled scalar operation of the named dtype and its datapath-local register activity.",
+      "excludes": "SRAM, links and leakage. Timing-equivalent operations are not energy counts for nonlinear operations."
+    },
+    "conversion": {
+      "includes": "One modeled storage-boundary conversion with a declared mixed-source proxy where the report does not distinguish source dtypes.",
+      "excludes": "Memory traffic, links and separate instructions already represented by this conversion."
+    },
+    "sram": {
+      "includes": "One modeled byte at the named SRAM read or write endpoint; convert pJ/access using a declared full-width reference access.",
+      "excludes": "External links, peer SRAM endpoints, and leakage. Payload bytes are not measured bank transactions."
+    },
+    "hbm": {
+      "includes": "An HBM read or write per bit of modeled payload. The selected source must state which device/controller/IO costs it includes.",
+      "excludes": "On-chip SRAM endpoints and C2C. Do not use a per-wire-bit coefficient without matching the payload boundary."
+    },
+    "ascend_route": {
+      "includes": "One L1 read plus L0A/L0B write, or one L0C read plus UB write, per modeled route byte. All endpoints use the Ascend UB SRAM proxy.",
+      "excludes": "Wire and routing energy, other port accesses, and separately reported HBM/L2/Vector actions. Do not also charge these same endpoint accesses."
+    },
+    "stream": {
+      "includes": "A single-stage register update proxy per bit of modeled padded stream payload on the identified segment/direction.",
+      "excludes": "Source/destination storage, physical wire/routing energy, internal weight installation, and C2C. This is not a bit-hop count."
+    },
+    "weight_install": {
+      "includes": "An MXM-local weight-register write proxy per modeled byte installed from the pending weight buffer.",
+      "excludes": "Pending-buffer reads, MEM reads, the incoming stream, MXM compute, and static power."
+    },
+    "cim_mac": {
+      "includes": "One issued INT8 Macro MAC, including local bit products, tree reduction and shift accumulation.",
+      "excludes": "Separate activation capture, result readout, weight programming, context state/support, host SRAM, stream and cross-Macro reduction. Reject a source that already includes separate charges under this policy."
+    },
+    "cim_readout": {
+      "includes": "One SRAM read energy proxy per modeled Macro result byte.",
+      "excludes": "Array compute, downstream reduction/writeback, host SRAM and links. Not a physical readout-activation count."
+    },
+    "cim_program": {
+      "includes": "One SRAM write energy proxy per modeled Macro weight programming byte, without separately charging program wordlines or context programs.",
+      "excludes": "MEM reads, streams, context switches and Macro compute."
+    },
+    "cim_support": {
+      "includes": "Activation capture and context switching/support activity not included in the disjoint MAC/program/readout boundaries.",
+      "excludes": "Do not infer support energy from launch counts or bit-serial cycles without a matching source and activity window."
+    }
+  },
+  "rules": [
+    {"match": {"role": ["reference", "summary"]}, "disposition": "diagnostic", "reason": "Useful work and aliases are not additional actions."},
+    {"match": {"architecture": "ascend", "category": "matrix", "component": "cube", "name": "mac", "dtype": "INT8xINT8->INT32", "unit": "MAC", "basis": "padded"}, "boundary": "digital_mac", "target": {"action": "int8_mac"}},
+    {"match": {"architecture": "tpu", "category": "matrix", "component": "mxu", "name": "mac", "dtype": "INT8xINT8->INT32", "unit": "MAC", "basis": "padded"}, "boundary": "digital_mac", "target": {"action": "int8_mac"}},
+    {"match": {"architecture": "tsp", "category": "matrix", "component": "mxm", "name": "mac", "dtype": "INT8xINT8->INT32", "unit": "MAC", "basis": "padded"}, "boundary": "digital_mac", "target": {"action": "int8_mac"}},
+    {"match": {"architecture": "tsp_cim", "category": "matrix", "component": "macro", "native_action": "issued_mac", "name": "mac", "dtype": "INT8xINT8->INT32", "unit": "MAC", "basis": "padded"}, "boundary": "cim_mac", "target": {"action": "int8_mac"}},
+    {"match": {"category": "vector", "component": ["vector", "vxm"], "name": ["fp32_add", "fp32_max", "fp32_mul", "fp32_sub"], "dtype": "FP32", "unit": "op", "basis": "logical"}, "boundary": "vector_op", "target": {}},
+    {"match": {"category": "vector", "component": ["vector", "vxm"], "name": "int32_add", "dtype": "INT32", "unit": "op", "basis": "logical"}, "boundary": "vector_op", "target": {}},
+    {"match": {"category": "nonlinear", "component": ["vector", "vxm"], "name": ["fp32_exp", "fp32_rcp", "fp32_rsqrt"], "dtype": "FP32", "unit": "op", "basis": "logical"}, "boundary": "vector_op", "target": {}},
+    {"match": {"category": "vector", "component": ["vector", "vxm"], "name": ["boundary_to_fp32", "boundary_to_int8"], "dtype": ["mixed_storage", "mixed_storage_boundary"], "unit": "element", "basis": "modeled_internal"}, "boundary": "conversion", "target": {"attributes": {"precision_policy": "mixed_source_proxy"}}},
+    {"match": {"architecture": "tsp", "category": "vector", "component": "vxm", "native_action": "vxm_add_ops", "name": "add", "dtype": "INT32", "unit": "op", "basis": "padded"}, "boundary": "vector_op", "target": {"action": "int32_add"}},
+    {"match": {"architecture": "tsp_cim", "category": "vector", "component": ["vxm", "inter_superlane_reduction"], "native_action": ["cross_tile_k_adds", "cross_macro_k_adds"], "name": "add", "dtype": "INT32", "unit": "add", "basis": "logical"}, "boundary": "vector_op", "target": {"action": "int32_add", "count_unit": "op"}},
+    {"match": {"architecture": "tpu", "category": "onchip_memory", "component": ["cmem", "vmem"], "name": ["read", "write"], "unit": "byte", "basis": "logical"}, "boundary": "sram", "target": {"component": "shared_sram"}},
+    {"match": {"architecture": "ascend", "category": "onchip_memory", "component": "l2", "name": ["read", "write"], "unit": "byte", "basis": "padded"}, "boundary": "sram", "target": {}},
+    {"match": {"architecture": "ascend", "category": "onchip_memory", "component": "ub", "name": ["read", "write"], "unit": "byte", "basis": "logical"}, "boundary": "sram", "target": {}},
+    {"match": {"architecture": ["tsp", "tsp_cim"], "category": "onchip_memory", "component": "mem", "name": ["read", "write"], "unit": "byte", "basis": ["logical", "padded"]}, "boundary": "sram", "target": {}},
+    {"match": {"architecture": ["ascend", "tpu"], "category": "offchip_memory", "component": "hbm", "name": ["read", "write"], "unit": "byte", "basis": ["logical", "padded"]}, "boundary": "hbm", "target": {"count_unit": "bit"}},
+    {"match": {"architecture": "ascend", "category": "onchip_transfer", "component": ["l1_to_l0a", "l1_to_l0b", "l0c_to_ub"], "name": "transfer", "unit": "byte", "basis": "padded"}, "boundary": "ascend_route", "target": {}},
+    {"match": {"architecture": ["tsp", "tsp_cim"], "category": "interconnect", "component": "stream", "native_action": ["activation_stream_bytes", "psum_stream_bytes", "result_stream_bytes", "weight_stream_bytes", "write_stream_bytes"], "name": "transfer", "unit": "byte", "basis": "padded"}, "boundary": "stream", "target": {"count_unit": "bit", "route_from": "native_action"}},
+    {"match": {"architecture": ["tsp", "tsp_cim"], "category": "interconnect", "component": ["stream_to_vxm", "stream_from_vxm"], "name": "transfer", "unit": "byte", "basis": "padded"}, "boundary": "stream", "target": {"count_unit": "bit"}},
+    {"match": {"architecture": "tsp", "category": "onchip_transfer", "component": "weight_buffer_to_mxm", "name": "transfer", "unit": "byte", "basis": "padded"}, "boundary": "weight_install", "target": {"action": "install"}},
+    {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": "result_bytes", "unit": "byte", "basis": "modeled_internal"}, "boundary": "cim_readout", "target": {"action": "local_readout"}},
+    {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": "program_bytes", "unit": "byte", "basis": "modeled_internal"}, "boundary": "cim_program", "target": {"action": "weight_program"}},
+    {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": ["context_programs", "program_wordlines"], "basis": "modeled_internal"}, "disposition": "diagnostic", "boundary": "cim_program", "reason": "Alternative views of the programming operations already mapped by program_bytes."},
+    {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": ["launches", "bit_serial_cycles", "weight_word_bit_products", "local_tree_adds", "shift_accumulates"], "basis": "modeled_internal"}, "disposition": "diagnostic", "boundary": "cim_mac", "reason": "Launch and internal work metrics are not additive to this array MAC policy."},
+    {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": ["activation_capture_bytes", "context_switches"], "basis": "modeled_internal"}, "disposition": "unavailable", "boundary": "cim_support", "reason": "Count exists but no reviewed support-component charge boundary or activity proxy is defined."}
+  ],
+  "coverage_gaps": {
+    "component_active_idle_and_leakage": "Need component-level activity or residency, not total elapsed cycles multiplied by an activity rate.",
+    "independent_register_access": "No independent count. Vector coefficients include local register activity. Stream transfers use a payload-based register proxy and digital MAC coefficients cover arithmetic.",
+    "unobserved_memory_endpoints": "Do not infer Ascend L0/L1 internal/HBM-to-L1 SRAM accesses or unreported staging endpoints from HBM traffic, capacity or a different route.",
+    "physical_storage_transactions": "Current SRAM/HBM inputs are modeled payload; physical access granularity and burst/transaction counts are unobserved.",
+    "tsp_off_chip_supply": "Weight paging or off-chip supply is outside the native TSP/CIM-TSP ledger.",
+    "intra_chip_handoffs": "Cross-unit or cross-hemisphere handoffs and reshuffles currently lack independent traffic/activity counts.",
+    "chip_to_chip": "Issue #6 must supply billed bits or bit-hops with link type; the logical transport manifest is not a physical ledger."
+  }
+}

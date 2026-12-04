@@ -15,6 +15,7 @@ from scripts import verify_issue4
 from src.models.chip import load_hardware
 from src.models.config import DecodeRequest
 from src.models.deepseek_model import run_deepseek_model
+from src.models.energy import PROFILE_DIR
 from src.models.llama_model import run_llama_model
 from src.runtime.model_cli import _lock_report_paths, write_model_reports
 
@@ -99,6 +100,32 @@ class ModelCliTest(unittest.TestCase):
             cycles = sum(c["steps"][0]["local_compute_cycles"] for c in timed["chips"])
             self.assertEqual(tuned["tile_search"]["baseline"]["critical_path_cycles"], cycles)
             self.assertEqual(tuned["step_totals"], default["step_totals"])
+
+    def test_energy_profile_override_preserves_decode_execution(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            default, network = verify_issue4.invoke("tpu", "llama3_70b", folder / "default.json", "timing",
+                                                    "--sequence-length", "3", "--decode-steps", "1")
+            profile = json.loads((PROFILE_DIR / "tpu.json").read_bytes())
+            for row in profile["coefficients"]:
+                row["value"] *= 2
+            override = folder / "energy.json"
+            override.write_text(json.dumps(profile), encoding="utf-8")
+            custom, custom_network = verify_issue4.invoke(
+                "tpu", "llama3_70b", folder / "custom.json", "timing", "--sequence-length", "3",
+                "--decode-steps", "1", "--coefficient-profile", str(override),
+            )
+            default_energy, custom_energy = default.pop("energy"), custom.pop("energy")
+            default_operators, custom_operators = default.pop("by_operator"), custom.pop("by_operator")
+            self.assertEqual(default_operators.keys(), custom_operators.keys())
+            for group in default_operators:
+                before, after = default_operators[group], custom_operators[group]
+                self.assertEqual(after.pop("modeled_dynamic_energy_pj"), 2 * before.pop("modeled_dynamic_energy_pj"))
+                self.assertEqual(before, after)
+            self.assertEqual(default, custom)
+            self.assertEqual(network, custom_network)
+            self.assertEqual(custom_energy["modeled_dynamic_energy_pj"],
+                             2 * default_energy["modeled_dynamic_energy_pj"])
 
     def test_custom_routing_in_communication_report(self):
         base = [list(range(8))]

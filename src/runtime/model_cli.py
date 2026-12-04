@@ -30,6 +30,7 @@ MODEL_FLAGS = (
     "--decode-steps",
     "--communication-output",
     "--auto-tile",
+    "--coefficient-profile",
 )
 
 
@@ -48,6 +49,7 @@ def add_model_arguments(parser):
     group.add_argument("--decode-steps", type=int, default=2)
     group.add_argument("--communication-output", type=Path)
     group.add_argument("--auto-tile", action="store_true", help="Compare legal software tiles by Decode compute critical path")
+    group.add_argument("--coefficient-profile", type=Path, help="Override the architecture's Decode energy coefficient table")
 
 
 @contextmanager
@@ -133,7 +135,7 @@ def model_run(args, arch, load_spec, argv=None):
         raise ValueError("Expected an array of PP stages")
     request = DecodeRequest.for_model(args.model, args.batch, args.sequence_length, args.decode_steps)
     options = dict(stages=stage_plan, pp=args.pp, tp=args.tp, mode=args.mode, auto_tile=args.auto_tile,
-                   config_dir=args.config_dir, backbone=args.backbone)
+                   config_dir=args.config_dir, backbone=args.backbone, energy_profile=args.coefficient_profile)
     model_name = args.model + ("_backbone" if args.backbone else "")
     filename = report_filename(arch, args.model, args.mode, args.backbone, args.auto_tile)
     output = (
