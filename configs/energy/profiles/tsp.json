@@ -1,0 +1,344 @@
+{
+  "schema_version": 1,
+  "architecture": "tsp",
+  "operating_point": {
+    "process_nm": 12,
+    "clock_hz": 1000000000
+  },
+  "accounting_policy": "disjoint_components_v1",
+  "primary_source_family": "accelergy_aladdin_cacti",
+  "coefficients": [
+    {
+      "component": "vxm",
+      "action": "boundary_to_fp32",
+      "attributes": {
+        "precision_policy": "mixed_source_proxy"
+      },
+      "unit": "pJ/element",
+      "boundary": "conversion",
+      "value": 1.2981452843588583,
+      "status": "available",
+      "input_bases": [
+        "modeled_internal"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/2",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "vxm",
+      "action": "boundary_to_int8",
+      "attributes": {
+        "precision_policy": "mixed_source_proxy"
+      },
+      "unit": "pJ/element",
+      "boundary": "conversion",
+      "value": 6.783402666739903,
+      "status": "available",
+      "input_bases": [
+        "modeled_internal"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/6",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "vxm",
+      "action": "fp32_add",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 1.2981452843588583,
+      "status": "available",
+      "input_bases": [
+        "logical"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/10",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "vxm",
+      "action": "fp32_exp",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 34.667790756903976,
+      "status": "available",
+      "input_bases": [
+        "logical"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/14",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "vxm",
+      "action": "fp32_max",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 1.2981452843588583,
+      "status": "available",
+      "input_bases": [
+        "logical"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/18",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "vxm",
+      "action": "fp32_mul",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 3.730248232943835,
+      "status": "available",
+      "input_bases": [
+        "logical"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/22",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "vxm",
+      "action": "fp32_rcp",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 17.61498399351629,
+      "status": "available",
+      "input_bases": [
+        "logical"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/26",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "vxm",
+      "action": "fp32_rsqrt",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 32.68252323530435,
+      "status": "available",
+      "input_bases": [
+        "logical"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/30",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "vxm",
+      "action": "fp32_sub",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 1.2981452843588583,
+      "status": "available",
+      "input_bases": [
+        "logical"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/34",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "weight_buffer_to_mxm",
+      "action": "install",
+      "attributes": {},
+      "unit": "pJ/byte",
+      "boundary": "weight_install",
+      "value": 0.010630853102119859,
+      "status": "available",
+      "input_bases": [
+        "padded"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/36",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "vxm",
+      "action": "int32_add",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 0.1402239054317115,
+      "status": "available",
+      "input_bases": [
+        "logical",
+        "padded"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/39",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "mxm",
+      "action": "int8_mac",
+      "attributes": {},
+      "unit": "pJ/MAC",
+      "boundary": "digital_mac",
+      "value": 0.09229278476121627,
+      "status": "available",
+      "input_bases": [
+        "padded"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/44",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "mem",
+      "action": "read",
+      "attributes": {},
+      "unit": "pJ/byte",
+      "boundary": "sram",
+      "value": 0.4138588264281674,
+      "status": "available",
+      "input_bases": [
+        "logical",
+        "padded"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/52",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "stream",
+      "action": "transfer",
+      "attributes": {
+        "route": "activation_stream_bytes"
+      },
+      "unit": "pJ/bit",
+      "boundary": "stream",
+      "value": 0.0013288566377649823,
+      "status": "available",
+      "input_bases": [
+        "padded"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/57",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "stream",
+      "action": "transfer",
+      "attributes": {
+        "route": "psum_stream_bytes"
+      },
+      "unit": "pJ/bit",
+      "boundary": "stream",
+      "value": 0.0013288566377649823,
+      "status": "available",
+      "input_bases": [
+        "padded"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/58",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "stream",
+      "action": "transfer",
+      "attributes": {
+        "route": "result_stream_bytes"
+      },
+      "unit": "pJ/bit",
+      "boundary": "stream",
+      "value": 0.0013288566377649823,
+      "status": "available",
+      "input_bases": [
+        "padded"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/59",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "stream",
+      "action": "transfer",
+      "attributes": {
+        "route": "weight_stream_bytes"
+      },
+      "unit": "pJ/bit",
+      "boundary": "stream",
+      "value": 0.0013288566377649823,
+      "status": "available",
+      "input_bases": [
+        "padded"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/60",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "stream",
+      "action": "transfer",
+      "attributes": {
+        "route": "write_stream_bytes"
+      },
+      "unit": "pJ/bit",
+      "boundary": "stream",
+      "value": 0.0013288566377649823,
+      "status": "available",
+      "input_bases": [
+        "padded"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/61",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "stream_from_vxm",
+      "action": "transfer",
+      "attributes": {},
+      "unit": "pJ/bit",
+      "boundary": "stream",
+      "value": 0.0013288566377649823,
+      "status": "available",
+      "input_bases": [
+        "padded"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/62",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "stream_to_vxm",
+      "action": "transfer",
+      "attributes": {},
+      "unit": "pJ/bit",
+      "boundary": "stream",
+      "value": 0.0013288566377649823,
+      "status": "available",
+      "input_bases": [
+        "padded"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/63",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "mem",
+      "action": "write",
+      "attributes": {},
+      "unit": "pJ/byte",
+      "boundary": "sram",
+      "value": 0.350876757103136,
+      "status": "available",
+      "input_bases": [
+        "logical",
+        "padded"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/75",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    }
+  ]
+}

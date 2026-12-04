@@ -32,6 +32,7 @@ MODEL_FLAGS = (
     "--communication-output",
     "--auto-tile",
     "--no-auto-tile",
+    "--coefficient-profile",
 )
 
 
@@ -55,6 +56,7 @@ def add_model_arguments(parser):
     group.add_argument("--decode-steps", type=int, default=2)
     group.add_argument("--communication-output", type=Path)
     add_auto_tile_argument(group)
+    group.add_argument("--coefficient-profile", type=Path, help="Override the architecture's Decode energy coefficient table")
 
 
 @contextmanager
@@ -141,7 +143,7 @@ def model_run(args, arch, load_spec, argv=None):
     request = DecodeRequest.for_model(args.model, args.batch, args.sequence_length, args.decode_steps)
     auto_tile = args.mode == "timing" if args.auto_tile is None else args.auto_tile
     options = dict(stages=stage_plan, pp=args.pp, tp=args.tp, mode=args.mode, auto_tile=auto_tile,
-                   config_dir=args.config_dir, backbone=args.backbone)
+                   config_dir=args.config_dir, backbone=args.backbone, energy_profile=args.coefficient_profile)
     model_name = args.model + ("_backbone" if args.backbone else "")
     filename = report_filename(arch, args.model, args.mode, args.backbone, auto_tile)
     output = (

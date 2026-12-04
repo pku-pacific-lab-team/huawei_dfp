@@ -105,7 +105,7 @@ class ParallelSelection:
 
 class ExpertOperators(RankOperators):
     def __init__(self, kernels, config, batch):
-        super().__init__(kernels, 0)
+        super().__init__(kernels, 0, operator_group="ffn")
         self.b, self.h, self.u = batch, config["hidden_size"], kernels.units
         self.config = config
 

@@ -1,0 +1,863 @@
+{
+  "tool_revisions": {
+    "accelergy": "6911d15686ee7efdceba7d95605102df4472ae3a",
+    "accelergy-aladdin-plug-in": "5e2e1263ddcc896ba3b8ce95954d76cdeebe03ab",
+    "accelergy-cacti-plug-in": "291018b12cc9cd467168973fc47528670e1480ce",
+    "cacti": "1ffd8dfb10303d306ecd8d215320aea07651e878"
+  },
+  "python": "3.12.7",
+  "compiler": "g++ (Ubuntu 11.5.0-10ubuntu1~20~ppa3) 11.5.0",
+  "digital_query_conditions": {
+    "process_nm": 40,
+    "latency_ns": 5.0,
+    "supply_voltage_v": null
+  },
+  "digital_primitives": {
+    "multiplier": {
+      "component": "multiplier",
+      "action": "access",
+      "estimator": "Aladdin_table",
+      "query": {
+        "technology": 40,
+        "width": 8
+      },
+      "source_table": "data/multiplier.csv",
+      "table_latency_ns": 5.0,
+      "table_row": {
+        "latency(ns)": "5",
+        "dynamic energy(pJ)": "8.63",
+        "leakage power(mW)": "0.05",
+        "idle energy(pJ)": "0.24",
+        "area(um^2)": "4.60E+03",
+        "comment": "this is a 1 stage fixed point multiplier"
+      },
+      "width_scale": 0.0625,
+      "energy_pj_per_access": 0.539375,
+      "ert_energy_pj_per_access": 0.539375
+    },
+    "accumulator": {
+      "component": "accumulator",
+      "action": "access",
+      "estimator": "Aladdin_table",
+      "query": {
+        "technology": 40,
+        "width": 32
+      },
+      "source_table": "data/adder.csv",
+      "table_latency_ns": 5.0,
+      "table_row": {
+        "latency(ns)": "5",
+        "dynamic energy(pJ)": "0.0857",
+        "leakage power(mW)": "0.0024",
+        "idle energy(pJ)": "0.0119",
+        "area(um^2)": "1.79E+02",
+        "comment": "this is a one stage adder"
+      },
+      "width_scale": 1.0,
+      "energy_pj_per_access": 0.0857,
+      "ert_energy_pj_per_access": 0.0857
+    },
+    "register": {
+      "component": "register",
+      "action": "access",
+      "estimator": "Aladdin_table",
+      "query": {
+        "technology": 40,
+        "width": 32
+      },
+      "source_table": "data/reg.csv",
+      "table_latency_ns": 5.0,
+      "table_row": {
+        "latency(ns)": "5",
+        "dynamic energy(pJ)": "0.009",
+        "leakage power(mW)": "7E-05",
+        "idle energy(pJ)": "0.00037",
+        "area(um^2)": "5.98E+00",
+        "comment": "this is a 1 stage register"
+      },
+      "width_scale": 32.0,
+      "energy_pj_per_access": 0.288,
+      "ert_energy_pj_per_access": 0.288
+    },
+    "fp32_adder": {
+      "component": "fp32_adder",
+      "action": "access",
+      "estimator": "Aladdin_table",
+      "query": {
+        "exponent": 8,
+        "mantissa": 24
+      },
+      "source_table": "data/fp_sp_adder.csv",
+      "table_latency_ns": 5.0,
+      "table_row": {
+        "latency(ns)": "5",
+        "dynamic energy(pJ)": "7.928",
+        "leakage power(mW)": "0.015",
+        "idle energy(pJ)": "0.228",
+        "area(um^2)": "2.06E+03",
+        "comment": "this is a three stage single precision adder"
+      },
+      "width_scale": 1.0,
+      "energy_pj_per_access": 7.928,
+      "ert_energy_pj_per_access": 7.928
+    },
+    "fp32_multiplier": {
+      "component": "fp32_multiplier",
+      "action": "access",
+      "estimator": "Aladdin_table",
+      "query": {
+        "exponent": 8,
+        "mantissa": 24
+      },
+      "source_table": "data/fp_sp_multiplier.csv",
+      "table_latency_ns": 5.0,
+      "table_row": {
+        "latency(ns)": "5",
+        "dynamic energy(pJ)": "24.4",
+        "leakage power(mW)": "0.0422",
+        "idle energy(pJ)": "0.63237915",
+        "area(um^2)": "2.06E+03",
+        "comment": "this is a 3 stage floating point single precision multiplier"
+      },
+      "width_scale": 1.0,
+      "energy_pj_per_access": 24.4,
+      "ert_energy_pj_per_access": 24.4
+    },
+    "bitwise": {
+      "component": "bitwise",
+      "action": "access",
+      "estimator": "Aladdin_table",
+      "query": {
+        "width": 32
+      },
+      "source_table": "data/bitwise.csv",
+      "table_latency_ns": 5.0,
+      "table_row": {
+        "latency(ns)": "5",
+        "dynamic energy(pJ)": "0.018",
+        "leakage power(mW)": "0.00061",
+        "idle energy(pJ)": "0.003",
+        "area(um^2)": "5.04E+01",
+        "comment": "this is a 1 stage bit wise operator"
+      },
+      "width_scale": 32.0,
+      "energy_pj_per_access": 0.576,
+      "ert_energy_pj_per_access": 0.576
+    },
+    "shifter": {
+      "component": "shifter",
+      "action": "access",
+      "estimator": "Aladdin CSV",
+      "query": {
+        "technology": 40,
+        "width_proxy": 32
+      },
+      "source_table": "data/shifter.csv",
+      "table_latency_ns": 5.0,
+      "table_row": {
+        "latency(ns)": "5",
+        "dynamic energy(pJ)": "0.41652",
+        "leakage power(mW)": "0.00169",
+        "idle energy(pJ)": "0.008",
+        "area(um^2)": "2.50E+02",
+        "comment": "this is a 1 stage shifter"
+      },
+      "energy_pj_per_access": 0.41652,
+      "assumption": "Use the table row directly as a 32-bit shift proxy. The table does not specify the width."
+    }
+  },
+  "digital_mac_arithmetic": {
+    "scope": "One 8x8 multiply and one 32-bit add per modeled issued INT8 MAC.",
+    "formula": "E_int8_multiply + E_int32_add",
+    "energy_pj_per_mac": 0.625075,
+    "excluded": "Array-local data movement and register activity. The register primitive is retained separately until its actions per issued MAC are known."
+  },
+  "vector_operations": {
+    "int32_add": {
+      "steps": {
+        "int32_add": 1
+      },
+      "unit": "pJ/op",
+      "primitive_breakdown": {
+        "accumulator": {
+          "source_ref": "#/digital_primitives/accumulator",
+          "count": 1,
+          "subtotal_pj_per_op": 0.0857
+        },
+        "register": {
+          "source_ref": "#/digital_primitives/register",
+          "count": 3,
+          "subtotal_pj_per_op": 0.8639999999999999
+        }
+      },
+      "energy_pj_per_op": 0.9496999999999999
+    },
+    "fp32_add": {
+      "steps": {
+        "fp32_add": 1
+      },
+      "unit": "pJ/op",
+      "primitive_breakdown": {
+        "fp32_adder": {
+          "source_ref": "#/digital_primitives/fp32_adder",
+          "count": 1,
+          "subtotal_pj_per_op": 7.928
+        },
+        "register": {
+          "source_ref": "#/digital_primitives/register",
+          "count": 3,
+          "subtotal_pj_per_op": 0.8639999999999999
+        }
+      },
+      "energy_pj_per_op": 8.792
+    },
+    "fp32_sub": {
+      "steps": {
+        "fp32_sub": 1
+      },
+      "unit": "pJ/op",
+      "primitive_breakdown": {
+        "fp32_adder": {
+          "source_ref": "#/digital_primitives/fp32_adder",
+          "count": 1,
+          "subtotal_pj_per_op": 7.928
+        },
+        "register": {
+          "source_ref": "#/digital_primitives/register",
+          "count": 3,
+          "subtotal_pj_per_op": 0.8639999999999999
+        }
+      },
+      "energy_pj_per_op": 8.792
+    },
+    "fp32_mul": {
+      "steps": {
+        "fp32_mul": 1
+      },
+      "unit": "pJ/op",
+      "primitive_breakdown": {
+        "fp32_multiplier": {
+          "source_ref": "#/digital_primitives/fp32_multiplier",
+          "count": 1,
+          "subtotal_pj_per_op": 24.4
+        },
+        "register": {
+          "source_ref": "#/digital_primitives/register",
+          "count": 3,
+          "subtotal_pj_per_op": 0.8639999999999999
+        }
+      },
+      "energy_pj_per_op": 25.264
+    },
+    "fp32_exp": {
+      "steps": {
+        "fp32_mul": 7,
+        "fp32_add": 5,
+        "fp32_sub": 1,
+        "round_to_int": 1,
+        "scale_exponent": 1
+      },
+      "unit": "pJ/op",
+      "primitive_breakdown": {
+        "fp32_multiplier": {
+          "source_ref": "#/digital_primitives/fp32_multiplier",
+          "count": 7,
+          "subtotal_pj_per_op": 170.79999999999998
+        },
+        "register": {
+          "source_ref": "#/digital_primitives/register",
+          "count": 51,
+          "subtotal_pj_per_op": 14.687999999999999
+        },
+        "fp32_adder": {
+          "source_ref": "#/digital_primitives/fp32_adder",
+          "count": 6,
+          "subtotal_pj_per_op": 47.568
+        },
+        "accumulator": {
+          "source_ref": "#/digital_primitives/accumulator",
+          "count": 2,
+          "subtotal_pj_per_op": 0.1714
+        },
+        "shifter": {
+          "source_ref": "#/digital_primitives/shifter",
+          "count": 1,
+          "subtotal_pj_per_op": 0.41652
+        },
+        "bitwise": {
+          "source_ref": "#/digital_primitives/bitwise",
+          "count": 2,
+          "subtotal_pj_per_op": 1.152
+        }
+      },
+      "energy_pj_per_op": 234.79591999999997
+    },
+    "fp32_rcp": {
+      "steps": {
+        "fp32_mul": 4,
+        "fp32_sub": 2,
+        "reciprocal_seed": 1
+      },
+      "unit": "pJ/op",
+      "primitive_breakdown": {
+        "fp32_multiplier": {
+          "source_ref": "#/digital_primitives/fp32_multiplier",
+          "count": 4,
+          "subtotal_pj_per_op": 97.6
+        },
+        "register": {
+          "source_ref": "#/digital_primitives/register",
+          "count": 20,
+          "subtotal_pj_per_op": 5.76
+        },
+        "fp32_adder": {
+          "source_ref": "#/digital_primitives/fp32_adder",
+          "count": 2,
+          "subtotal_pj_per_op": 15.856
+        },
+        "accumulator": {
+          "source_ref": "#/digital_primitives/accumulator",
+          "count": 1,
+          "subtotal_pj_per_op": 0.0857
+        }
+      },
+      "energy_pj_per_op": 119.3017
+    },
+    "fp32_rsqrt": {
+      "steps": {
+        "fp32_mul": 8,
+        "fp32_sub": 2,
+        "int32_sub_constant": 1,
+        "shift_constant": 1
+      },
+      "unit": "pJ/op",
+      "primitive_breakdown": {
+        "fp32_multiplier": {
+          "source_ref": "#/digital_primitives/fp32_multiplier",
+          "count": 8,
+          "subtotal_pj_per_op": 195.2
+        },
+        "register": {
+          "source_ref": "#/digital_primitives/register",
+          "count": 34,
+          "subtotal_pj_per_op": 9.792
+        },
+        "fp32_adder": {
+          "source_ref": "#/digital_primitives/fp32_adder",
+          "count": 2,
+          "subtotal_pj_per_op": 15.856
+        },
+        "accumulator": {
+          "source_ref": "#/digital_primitives/accumulator",
+          "count": 1,
+          "subtotal_pj_per_op": 0.0857
+        },
+        "shifter": {
+          "source_ref": "#/digital_primitives/shifter",
+          "count": 1,
+          "subtotal_pj_per_op": 0.41652
+        }
+      },
+      "energy_pj_per_op": 221.35021999999998
+    },
+    "fp32_max": {
+      "steps": {
+        "fp32_add": 1
+      },
+      "unit": "pJ/op",
+      "primitive_breakdown": {
+        "fp32_adder": {
+          "source_ref": "#/digital_primitives/fp32_adder",
+          "count": 1,
+          "subtotal_pj_per_op": 7.928
+        },
+        "register": {
+          "source_ref": "#/digital_primitives/register",
+          "count": 3,
+          "subtotal_pj_per_op": 0.8639999999999999
+        }
+      },
+      "energy_pj_per_op": 8.792
+    },
+    "boundary_to_fp32": {
+      "steps": {
+        "fp32_add": 1
+      },
+      "unit": "pJ/element",
+      "primitive_breakdown": {
+        "fp32_adder": {
+          "source_ref": "#/digital_primitives/fp32_adder",
+          "count": 1,
+          "subtotal_pj_per_element": 7.928
+        },
+        "register": {
+          "source_ref": "#/digital_primitives/register",
+          "count": 3,
+          "subtotal_pj_per_element": 0.8639999999999999
+        }
+      },
+      "energy_pj_per_element": 8.792
+    },
+    "boundary_to_int8": {
+      "steps": {
+        "fp32_mul": 1,
+        "round_to_int": 1,
+        "fp32_add": 2
+      },
+      "unit": "pJ/element",
+      "primitive_breakdown": {
+        "fp32_multiplier": {
+          "source_ref": "#/digital_primitives/fp32_multiplier",
+          "count": 1,
+          "subtotal_pj_per_element": 24.4
+        },
+        "register": {
+          "source_ref": "#/digital_primitives/register",
+          "count": 16,
+          "subtotal_pj_per_element": 4.608
+        },
+        "accumulator": {
+          "source_ref": "#/digital_primitives/accumulator",
+          "count": 1,
+          "subtotal_pj_per_element": 0.0857
+        },
+        "shifter": {
+          "source_ref": "#/digital_primitives/shifter",
+          "count": 1,
+          "subtotal_pj_per_element": 0.41652
+        },
+        "bitwise": {
+          "source_ref": "#/digital_primitives/bitwise",
+          "count": 1,
+          "subtotal_pj_per_element": 0.576
+        },
+        "fp32_adder": {
+          "source_ref": "#/digital_primitives/fp32_adder",
+          "count": 2,
+          "subtotal_pj_per_element": 15.856
+        }
+      },
+      "energy_pj_per_element": 45.94222
+    }
+  },
+  "stream_register_transfer": {
+    "source_ref": "#/digital_primitives/register",
+    "word_bits": 32,
+    "updates_per_word": 1,
+    "energy_pj_per_access": 0.288,
+    "energy_pj_per_bit": 0.009,
+    "assumption": "One equivalent register update per transferred word on each counted stream segment. Wire/routing energy and the physical hop count are outside this proxy. Source and destination storage are separate."
+  },
+  "mxm_weight_install": {
+    "source_ref": "#/digital_primitives/register",
+    "word_bits": 32,
+    "writes_per_word": 1,
+    "energy_pj_per_access": 0.288,
+    "energy_pj_per_byte": 0.072,
+    "assumption": "Count each installed weight word as one MXM-local register write. Pending-buffer reads, MEM reads and stream transfers are outside this estimate."
+  },
+  "vector_model": {
+    "scope": "Shared scalar datapath energy proxy for the four Vector/VXM paths.",
+    "timing_sources": [
+      "configs/hardware/tsp.json",
+      "configs/execution/vector.json",
+      "configs/execution/blocks.json"
+    ],
+    "steps": {
+      "int32_add": {
+        "accumulator": 1,
+        "register": 3
+      },
+      "fp32_add": {
+        "fp32_adder": 1,
+        "register": 3
+      },
+      "fp32_sub": {
+        "fp32_adder": 1,
+        "register": 3
+      },
+      "fp32_mul": {
+        "fp32_multiplier": 1,
+        "register": 3
+      },
+      "int32_sub_constant": {
+        "accumulator": 1,
+        "register": 2
+      },
+      "shift_constant": {
+        "shifter": 1,
+        "register": 2
+      },
+      "round_to_int": {
+        "accumulator": 1,
+        "shifter": 1,
+        "bitwise": 1,
+        "register": 7
+      },
+      "scale_exponent": {
+        "accumulator": 1,
+        "bitwise": 1,
+        "register": 5
+      },
+      "reciprocal_seed": {
+        "accumulator": 1,
+        "register": 2
+      }
+    },
+    "register_policy": "Materialize each modeled primitive result and read operands from datapath-local registers. Binary arithmetic uses two reads and one write; fixed-constant bit/seed stages use one read and one write. Pipeline-internal activity belongs to the primitive.",
+    "fp32_sub": "Use the FP32 adder estimate for subtraction.",
+    "fp32_max": "Use one FP32 ADD including its local register accesses as the energy proxy for compare and select.",
+    "inter_superlane_reduction": "Reuse VXM INT32 ADD including its local register accesses. Links are outside the arithmetic boundary.",
+    "boundary_to_fp32": "Use one FP32 ADD as the mixed-source conversion proxy.",
+    "boundary_to_int8": "Use one FP32 MUL for scale, the EXP rounding proxy, and two FP32 MAX proxies for the lower and upper bounds.",
+    "round_to_int": "Proxy an FP32-to-integer rounding step with one integer add, one shift and one 32-bit mask.",
+    "scale_exponent": "Proxy power-of-two scaling with one integer exponent add and one 32-bit bitwise operation.",
+    "reciprocal_seed": "Use one integer subtract with a constant as a binary32 bit-seed energy proxy for positive normal inputs.",
+    "limitations": "The recipes estimate energy for the existing abstract operations. Precision, special-value handling and target datapath timing are unverified. SRAM and links are billed separately."
+  },
+  "sram_query_conditions": {
+    "process_nm": 22,
+    "supply_voltage_v": 0.8,
+    "temperature_k": 300,
+    "device_flavor": "itrs-lstp",
+    "voltage_source": "cacti/tech_params/22nm.dat",
+    "assumption": "One shared read/write port per bank. Full-width access."
+  },
+  "sram": {
+    "ascend_l2": {
+      "coefficient_components": [
+        [
+          "ascend",
+          "l2"
+        ]
+      ],
+      "hardware_config": "configs/hardware/ascend910_reference.json",
+      "hardware_fields": [
+        "chip.l2_bytes"
+      ],
+      "configured_capacity_scope": "chip",
+      "configured_capacity_bytes": 33554432,
+      "reference_bank_count": 256,
+      "geometry_evidence": "Exploratory 256-bank decomposition of the chip-level capacity. Banking and access width are assumptions. The core share is an allocation.",
+      "query": {
+        "technology": 22,
+        "width": 128,
+        "depth": 8192,
+        "n_banks": 1,
+        "n_rw_ports": 1
+      },
+      "read": {
+        "component": "ascend_l2",
+        "action": "read",
+        "estimator": "CactiSRAM",
+        "query": {
+          "technology": 22,
+          "width": 128,
+          "depth": 8192,
+          "n_banks": 1,
+          "n_rw_ports": 1
+        },
+        "arguments": {
+          "address_delta": 1,
+          "data_delta": 1
+        },
+        "source_table": "ascend_l2/sram.cfg.out",
+        "random_cycle_ns": 0.965968,
+        "energy_nj_per_access": 0.011846,
+        "energy_pj_per_access": 11.846,
+        "energy_pj_per_byte": 0.740375,
+        "ert_energy_pj_per_access": 11.846
+      },
+      "write": {
+        "component": "ascend_l2",
+        "action": "write",
+        "estimator": "CactiSRAM",
+        "query": {
+          "technology": 22,
+          "width": 128,
+          "depth": 8192,
+          "n_banks": 1,
+          "n_rw_ports": 1
+        },
+        "arguments": {
+          "address_delta": 1,
+          "data_delta": 1
+        },
+        "source_table": "ascend_l2/sram.cfg.out",
+        "random_cycle_ns": 0.965968,
+        "energy_nj_per_access": 0.0104815,
+        "energy_pj_per_access": 10.481499999999999,
+        "energy_pj_per_byte": 0.6550937499999999,
+        "ert_energy_pj_per_access": 10.4815
+      }
+    },
+    "ascend_ub": {
+      "coefficient_components": [
+        [
+          "ascend",
+          "ub"
+        ]
+      ],
+      "hardware_config": "configs/hardware/ascend910_reference.json",
+      "hardware_fields": [
+        "memory.UB.physical_bytes",
+        "vector.base_ops_per_cycle"
+      ],
+      "configured_capacity_scope": "core",
+      "configured_capacity_bytes": 262144,
+      "reference_bank_count": 8,
+      "geometry_evidence": "Assume eight banks, with 32 bytes each per full access. This sums to the configured Vector service width of 256 bytes; physical banking is unknown.",
+      "query": {
+        "technology": 22,
+        "width": 256,
+        "depth": 1024,
+        "n_banks": 1,
+        "n_rw_ports": 1
+      },
+      "read": {
+        "component": "ascend_ub",
+        "action": "read",
+        "estimator": "CactiSRAM",
+        "query": {
+          "technology": 22,
+          "width": 256,
+          "depth": 1024,
+          "n_banks": 1,
+          "n_rw_ports": 1
+        },
+        "arguments": {
+          "address_delta": 1,
+          "data_delta": 1
+        },
+        "source_table": "ascend_ub/sram.cfg.out",
+        "random_cycle_ns": 0.830866,
+        "energy_nj_per_access": 0.00713598,
+        "energy_pj_per_access": 7.13598,
+        "energy_pj_per_byte": 0.222999375,
+        "ert_energy_pj_per_access": 7.13598
+      },
+      "write": {
+        "component": "ascend_ub",
+        "action": "write",
+        "estimator": "CactiSRAM",
+        "query": {
+          "technology": 22,
+          "width": 256,
+          "depth": 1024,
+          "n_banks": 1,
+          "n_rw_ports": 1
+        },
+        "arguments": {
+          "address_delta": 1,
+          "data_delta": 1
+        },
+        "source_table": "ascend_ub/sram.cfg.out",
+        "random_cycle_ns": 0.830866,
+        "energy_nj_per_access": 0.0121335,
+        "energy_pj_per_access": 12.1335,
+        "energy_pj_per_byte": 0.379171875,
+        "ert_energy_pj_per_access": 12.1335
+      }
+    },
+    "tpu_vmem": {
+      "coefficient_components": [
+        [
+          "tpu",
+          "shared_sram"
+        ]
+      ],
+      "hardware_config": "configs/hardware/tpu_v4_reference.json",
+      "hardware_fields": [
+        "parameters.vmem_physical_bytes",
+        "parameters.vmem_bandwidth_bytes_per_second",
+        "parameters.clock_hz",
+        "parameters.cmem_physical_bytes"
+      ],
+      "configured_capacity_scope": "tensorcore",
+      "configured_capacity_bytes": 16777216,
+      "reference_bank_count": 32,
+      "geometry_evidence": "Assume 32 banks at 32 bytes/access to match the modeled VMEM width of 1024 bytes/cycle. Use VMEM as the shared CMEM/VMEM proxy per the mapping.",
+      "query": {
+        "technology": 22,
+        "width": 256,
+        "depth": 16384,
+        "n_banks": 1,
+        "n_rw_ports": 1
+      },
+      "read": {
+        "component": "tpu_vmem",
+        "action": "read",
+        "estimator": "CactiSRAM",
+        "query": {
+          "technology": 22,
+          "width": 256,
+          "depth": 16384,
+          "n_banks": 1,
+          "n_rw_ports": 1
+        },
+        "arguments": {
+          "address_delta": 1,
+          "data_delta": 1
+        },
+        "source_table": "tpu_vmem/sram.cfg.out",
+        "random_cycle_ns": 2.01472,
+        "energy_nj_per_access": 0.0418303,
+        "energy_pj_per_access": 41.8303,
+        "energy_pj_per_byte": 1.307196875,
+        "ert_energy_pj_per_access": 41.8303
+      },
+      "write": {
+        "component": "tpu_vmem",
+        "action": "write",
+        "estimator": "CactiSRAM",
+        "query": {
+          "technology": 22,
+          "width": 256,
+          "depth": 16384,
+          "n_banks": 1,
+          "n_rw_ports": 1
+        },
+        "arguments": {
+          "address_delta": 1,
+          "data_delta": 1
+        },
+        "source_table": "tpu_vmem/sram.cfg.out",
+        "random_cycle_ns": 2.01472,
+        "energy_nj_per_access": 0.0391014,
+        "energy_pj_per_access": 39.1014,
+        "energy_pj_per_byte": 1.22191875,
+        "ert_energy_pj_per_access": 39.1014
+      }
+    },
+    "tsp_mem": {
+      "coefficient_components": [
+        [
+          "tsp",
+          "mem"
+        ],
+        [
+          "tsp_cim",
+          "mem"
+        ]
+      ],
+      "hardware_config": "configs/hardware/tsp.json",
+      "hardware_fields": [
+        "parameters.memory_tile_bytes",
+        "parameters.banks_per_memory_tile",
+        "parameters.mem_read_bpc",
+        "parameters.mem_write_bpc",
+        "parameters.mem_tiles_per_slice"
+      ],
+      "configured_capacity_scope": "memory_tile",
+      "configured_capacity_bytes": 131072,
+      "reference_bank_count": 2,
+      "geometry_evidence": "Use one of the two equal banks in a MEM tile. Width is the tile's one-direction share of a full slice transfer; CIM-TSP uses the same MEM.",
+      "query": {
+        "technology": 22,
+        "width": 128,
+        "depth": 4096,
+        "n_banks": 1,
+        "n_rw_ports": 1
+      },
+      "read": {
+        "component": "tsp_mem",
+        "action": "read",
+        "estimator": "CactiSRAM",
+        "query": {
+          "technology": 22,
+          "width": 128,
+          "depth": 4096,
+          "n_banks": 1,
+          "n_rw_ports": 1
+        },
+        "arguments": {
+          "address_delta": 1,
+          "data_delta": 1
+        },
+        "source_table": "tsp_mem/sram.cfg.out",
+        "random_cycle_ns": 0.965968,
+        "energy_nj_per_access": 0.00896588,
+        "energy_pj_per_access": 8.96588,
+        "energy_pj_per_byte": 0.5603675,
+        "ert_energy_pj_per_access": 8.96588
+      },
+      "write": {
+        "component": "tsp_mem",
+        "action": "write",
+        "estimator": "CactiSRAM",
+        "query": {
+          "technology": 22,
+          "width": 128,
+          "depth": 4096,
+          "n_banks": 1,
+          "n_rw_ports": 1
+        },
+        "arguments": {
+          "address_delta": 1,
+          "data_delta": 1
+        },
+        "source_table": "tsp_mem/sram.cfg.out",
+        "random_cycle_ns": 0.965968,
+        "energy_nj_per_access": 0.00760143,
+        "energy_pj_per_access": 7.601430000000001,
+        "energy_pj_per_byte": 0.47508937500000004,
+        "ert_energy_pj_per_access": 7.60143
+      }
+    }
+  },
+  "ascend_sram_routes": {
+    "read_source": "#/sram/ascend_ub/read",
+    "write_source": "#/sram/ascend_ub/write",
+    "energy_pj_per_byte": 0.60217125,
+    "routes": {
+      "l1_to_l0a": {
+        "read_endpoint": "L1",
+        "write_endpoint": "L0A"
+      },
+      "l1_to_l0b": {
+        "read_endpoint": "L1",
+        "write_endpoint": "L0B"
+      },
+      "l0c_to_ub": {
+        "read_endpoint": "L0C",
+        "write_endpoint": "UB"
+      }
+    },
+    "assumption": "Use Ascend UB as the common local SRAM proxy. Each modeled route byte incurs one source read and one destination write."
+  },
+  "hbm2_access": {
+    "source": "https://doi.org/10.1145/3123939.3124545",
+    "open_manuscript": "https://d1qx31qr3h6wln.cloudfront.net/publications/MICRO_2017_Fine_Grained_DRAM.pdf",
+    "locator": "O'Connor et al., Fine-Grained DRAM, MICRO 2017, section 2.1 (PDF p. 3) and section 4.2 / Table 3 (PDF p. 10)",
+    "memory_technology": "HBM2",
+    "dram_model_process_nm": 28,
+    "reference_data_rate_gbps_per_pin": 2,
+    "energy_pj_per_bit": 3.92,
+    "scope": "Workload-average dynamic HBM2 access including row activation/precharge, on-die and in-stack data movement, interposer I/O, and ECC overhead.",
+    "model_assumption": "Apply the same reported value to reads and writes per modeled payload bit. Use the external memory source conditions without host logic scaling. Host memory controller logic is outside this estimate."
+  },
+  "cim_array_mac_reference": {
+    "source": "https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/18c3bd6b66d71027de85e4f04d1b024ef924a9d6/tools/qwen3_ffn_cim_eval/cim_energy_7nm.corsair.json#L28-L35",
+    "source_entry": "actions.cim.array_mac.entries.int8",
+    "source_operating_point": {
+      "process_nm": 7,
+      "voltage_v": 0.8,
+      "frequency_hz": 800000000
+    },
+    "tops_per_w": 30.3,
+    "ops_per_mac": 2,
+    "energy_pj_per_mac": 0.066006600660066,
+    "scope": "CIM INT8 array MAC only, as declared by the Qwen3 FFN source profile.",
+    "assumption": "Use the Qwen3 FFN project-selected value at its source conditions. Corsair 6 nm silicon is context for that choice. Readout and weight programming retain their separate energy coefficients."
+  },
+  "cim_system_cross_check": {
+    "source": "https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/13a69e1d85785c55f7140283584cafcb12580928/docs/public/dfp_system_evaluation_20261111.md#L188",
+    "process_nm": 7,
+    "supply_voltage_v": null,
+    "clock_hz": null,
+    "assumed_tops_per_w": 36,
+    "ops_per_mac": 2,
+    "energy_pj_per_mac": 0.05555555555555555,
+    "boundary": "Includes the weight array dynamic energy during compute. Readout and weight programming coverage are unspecified."
+  }
+}

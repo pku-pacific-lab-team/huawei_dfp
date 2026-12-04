@@ -49,7 +49,8 @@ class RankOperators(BlockGraph):
         if row_partition is not None:
             self.tensors[out]["unit_row_widths"] = row_partition
         runs = [self.k.kernel(kind, n, *args) if n else None for n in sizes]
-        self.emit(name, inputs, [out], [(kind, runs, 1)])
+        group = "residual" if kind == "residual" else self.operator_group
+        self.emit(name, inputs, [out], [(kind, runs, 1)], operator_group=group)
         return out
 
     def cast(self, name, x, dtype):
@@ -97,8 +98,9 @@ class RankOperators(BlockGraph):
         return out
 
     def rms(self, name, x):
-        fp = self.cast(name+".to_fp32", x, "FP32")
-        return self.cast(name+".to_int8", self.normalize(name, fp, "rmsnorm"), "INT8")
+        with self.in_operator_group("rmsnorm"):
+            fp = self.cast(name+".to_fp32", x, "FP32")
+            return self.cast(name+".to_int8", self.normalize(name, fp, "rmsnorm"), "INT8")
 
 
 def gqa_group_widths(layout):
@@ -199,16 +201,22 @@ class RankBlock(RankOperators):
                   valid_kv_length=length, cache_read_payload_bytes=rows*length*d, context_view=[b,q,1,d])
         return self.cast("context", context, "INT8")
 
+    def attention_residual(self, hidden):
+        normalized = self.rms("attention_norm", hidden)
+        with self.in_operator_group("attention"):
+            context = self.attention(normalized)
+            proj = self.collective("attention.reduce", self.matrix("attention.output.partial", context, self.h))
+        return self.element("attention.residual", [hidden, proj], "INT8", "residual")
+
     def build(self):
         hidden = self.tensor("input", (self.b,self.h), "INT8", widths(self.b*self.h,self.u), "input")
-        context = self.attention(self.rms("attention_norm", hidden))
-        proj = self.collective("attention.reduce", self.matrix("attention.output.partial", context, self.h))
-        skip = self.element("attention.residual", [hidden,proj], "INT8", "residual")
+        skip = self.attention_residual(hidden)
         norm = self.rms("ffn_norm", skip)
-        gate = self.matrix("ffn.gate", norm, self.i)
-        up = self.matrix("ffn.up", norm, self.i)
-        act = self.element("ffn.swiglu", [gate,up], "INT8", "swiglu")
-        down = self.collective("ffn.reduce", self.matrix("ffn.down.partial", act, self.h))
+        with self.in_operator_group("ffn"):
+            gate = self.matrix("ffn.gate", norm, self.i)
+            up = self.matrix("ffn.up", norm, self.i)
+            act = self.element("ffn.swiglu", [gate,up], "INT8", "swiglu")
+            down = self.collective("ffn.reduce", self.matrix("ffn.down.partial", act, self.h))
         self.element("output", [skip,down], "INT8", "residual")
         return self
 

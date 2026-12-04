@@ -7,8 +7,9 @@ from functools import lru_cache
 from .block_graph import BlockCapacityError
 from .config import SOURCES, load_model
 from .configuration import model_configuration
-from .compute_path import compute_path_cycles, tile_metrics
+from .compute_path import compute_path_report, tile_metrics
 from .decoder_kernels import DecoderKernels
+from .energy import attach_decode_energy
 from .llama_block import RankBlock, gqa_group_widths, layer_work, tp_layout
 from .llama_placement import Endpoints, recommended_plan, uniform_plan, validate_plan
 from .llama_schedule import model_schedule
@@ -90,14 +91,14 @@ class ModelProfiles:
             profiles = self.execute(self.k)
             if mode == "timing":
                 profiles = self.execute(self.k.for_timing())
-                cycles = compute_path_cycles(schedule, events, chips, stages, profiles)
-                return profiles, {"critical_path_cycles": cycles}
+                return profiles, compute_path_report(schedule, events, chips, stages, profiles, self.k.clock)
             return profiles, {}
         if mode != "timing":
             raise ValueError("--auto-tile requires timing mode to compare candidates")
         timing = self.k.for_timing()
         def metrics(profiles):
-            return tile_metrics(schedule, events, chips, stages, profiles, timing.clock)
+            path = compute_path_report(schedule, events, chips, stages, profiles, timing.clock)
+            return path, tile_metrics(chips, profiles, path)
 
         try:
             baseline = self.execute(timing)
@@ -105,9 +106,9 @@ class ModelProfiles:
             baseline = None
             original = {"capacity_error": exc.to_dict()}
         else:
-            original = metrics(baseline)
+            original_path, original = metrics(baseline)
         tuned = self.execute(timing, search_tiles=True)
-        proposed = metrics(tuned)
+        proposed_path, proposed = metrics(tuned)
         trials = {p: {n["id"]: n.pop("tile_search") for n in row["nodes"] if "tile_search" in n}
                   for p, row in tuned.items()}
         use_tuned = baseline is None or proposed["critical_path_cycles"] < original["critical_path_cycles"]
@@ -118,9 +119,8 @@ class ModelProfiles:
                           selected_policy="per_node" if use_tuned else "default", saved_cycles=saved,
                           latency_reduction_fraction=saved / original["critical_path_cycles"] if baseline else None,
                           profile_trials=trials)
-        return tuned if use_tuned else baseline, {
-            "tile_search": comparison, "critical_path_cycles": selected["critical_path_cycles"],
-        }
+        path = proposed_path if use_tuned else original_path
+        return (tuned if use_tuned else baseline), dict(path, tile_search=comparison)
 
 
 def place_chips(config, lengths, stages, profiles, *, backbone=False):
@@ -170,7 +170,8 @@ def place_chips(config, lengths, stages, profiles, *, backbone=False):
     return chips
 
 
-def _run_model(config, request, arch, spec, stages, mode, auto_tile=False, *, config_dir=None, backbone=False):
+def _run_model(config, request, arch, spec, stages, mode, auto_tile=False, *, config_dir=None, backbone=False,
+               energy_profile=None):
     lengths = request.effective_lengths(config)
     validate_plan(stages, config)
     if mode not in ("timing", "count") or config.get("tie_word_embeddings", False):
@@ -212,18 +213,22 @@ def _run_model(config, request, arch, spec, stages, mode, auto_tile=False, *, co
         if work["executed_useful_macs"] != sum(chip["steps"][index]["useful_macs"] for chip in chips):
             raise ValueError("Placed chip MACs disagree with decoder layers, KV replicas and the output projection")
         totals.append(dict(effective_length=length, **work))
-    return dict(schema_version=1, kind="llama_decode_model", mode=mode, architecture=arch, request=asdict(request),
-                model_scope="backbone" if backbone else "full",
-                configuration=model_configuration(planner.k),
-                resources=planner.k.resources, stages=stages, chips=chips, profiles=profiles, schedule=schedule,
-                effective_lengths=list(lengths), cache_capacity_tokens=lengths[-1], intra_chip_handoff_cycles=0,
-                step_totals=totals, communication_events=events,
-                latency_scope=("serial hidden-state steps; inter-chip transfers untimed" if backbone else
-                               "per-chip local compute; network and token selection pending"), **comparison)
+    report = dict(
+        schema_version=1, kind="llama_decode_model", mode=mode, architecture=arch, request=asdict(request),
+        model_scope="backbone" if backbone else "full",
+        configuration=model_configuration(planner.k),
+        resources=planner.k.resources, stages=stages, chips=chips, profiles=profiles, schedule=schedule,
+        effective_lengths=list(lengths), cache_capacity_tokens=lengths[-1], intra_chip_handoff_cycles=0,
+        step_totals=totals, communication_events=events,
+        latency_scope=("serial hidden-state steps; inter-chip transfers untimed" if backbone else
+                       "per-chip local compute; network and token selection pending"), **comparison,
+    )
+    attach_decode_energy(report, planner.k.clock, profile_path=energy_profile)
+    return report
 
 
 def run_llama_model(request, architecture, spec, *, stages=None, pp=None, tp=None, mode="timing",
-                    auto_tile=False, config_dir=None, backbone=False):
+                    auto_tile=False, config_dir=None, backbone=False, energy_profile=None):
     config = load_model("llama3_70b")
     if stages is None and pp is None and tp is None and not backbone:
         stages = recommended_plan(config["num_hidden_layers"], architecture)
@@ -241,5 +246,5 @@ def run_llama_model(request, architecture, spec, *, stages=None, pp=None, tp=Non
     elif pp is not None or tp is not None:
         raise ValueError("Use an explicit stage plan or the uniform PP and TP options")
     result = _run_model(config, request, architecture, spec, stages, mode, auto_tile,
-                        config_dir=config_dir, backbone=backbone)
+                        config_dir=config_dir, backbone=backbone, energy_profile=energy_profile)
     return dict(result, model="llama3_70b", source=dict(SOURCES["llama3_70b"]))

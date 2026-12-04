@@ -324,7 +324,9 @@ def main(argv=None):
                 inventory = r.get("hardware_inventory", {})
                 hierarchy = r.get("hardware_hierarchy", {})
                 checks.update({
-                    "report_schema": r.get("schema_version") == 13,
+                    "report_schema": r.get("schema_version") == 14,
+                    "padded_matrix_mac": r["action_counts"]["matrix_mac"]["count"] == 128 * 32 * 128
+                        and r["action_counts"]["matrix_mac"]["basis"] == "padded_arithmetic",
                     "vpu_inventory_archived": all("vpus" not in inventory[level] and "vpu_alus" not in inventory[level]
                         for level in ("chip", "per_tensorcore")) and "nominal_chip_int8_tops" not in r["hardware_derived"],
                     "scalar_inventory_retired": "scalar_units" not in inventory.get("chip", {})
