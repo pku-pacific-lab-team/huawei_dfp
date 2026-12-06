@@ -7,6 +7,7 @@ from functools import lru_cache
 from ..core import block_elementwise, block_embedding, block_rope
 from ..core.composite import RowSchedule, rmsnorm, softmax
 from ..core.kv_cache import make_path as cache_path, simulate as cache_kernel, simulate_payloads
+from ..core.vector import tile_groups
 from ..core.vector_resources import resident_allocation
 from ..hardware.blocks import load_block_execution
 from ..hardware.vector import load_vector_execution
@@ -34,6 +35,17 @@ class LocalCost:
     scratch: int
     private: dict
     macs: int = 0
+    tile_details: dict | None = None
+
+
+@dataclass(frozen=True)
+class TPUGemmChoice:
+    mkn: tuple[int, int, int]
+    cmem_mode: str
+    cmem_groups_mn: tuple[int, int]
+
+    def cmem_options(self):
+        return dict(cmem_mode=self.cmem_mode, cmem_groups_mn=self.cmem_groups_mn)
 
 
 @dataclass(frozen=True)
@@ -106,11 +118,63 @@ class DecoderKernels:
         if kind == "gemm":
             op = Gemm(*dims)
             policy = {}
-            if tile is not None:
+            if isinstance(tile, TPUGemmChoice):
+                policy = dict(tile=tile.mkn, **tile.cmem_options())
+            elif tile is not None:
                 policy = {"tile_m": tile[0]} if arch == "tsp_cim" else {"tile": tile}
             if arch == "tsp":
                 policy["report_weight_buffer"] = True
-            return self._cost(simulate_gemm(op, arch, spec, mode=mode, **policy), macs=op.useful_macs)
+            record_tile = arch == "tpu" and mode == "timing" and tile is not None
+            result = simulate_gemm(op, arch, spec, mode=mode, include_details=record_tile, **policy)
+            cost = self._cost(result, macs=op.useful_macs)
+            if record_tile:
+                report = result.native_report
+                plan = report["counting_policy"]["selected"]
+                cmem = report["memory"]["cmem"]
+                cost.tile_details = dict(shape=dims, effective_mkn=[plan[axis] for axis in "mkn"],
+                                         cmem={key: cmem[key] for key in ("mode", "outer_tile_mkn", "buffer_slots",
+                                                                          "allocated_bytes")},
+                                         input_buffer_slots=report["memory"]["vmem"]["input_buffer_slots"],
+                                         matrix_waves=report["timing"]["matrix_waves"],
+                                         waived_k_boundaries=report["timing"]["waived_k_boundaries"],
+                                         fill_drain_service_cycles_saved=report["timing"]["fill_drain_service_cycles_saved"],
+                                         cycles=cost.cycles)
+            return cost
+        if kind == "mem_transfer":
+            size, direction, dtype, padded = dims
+            path = cache_path(arch, spec, self.execution, mode, 0, self.capacity, self.allocation, tile, size)
+            totals, elapsed = Counter(), 0
+            _, pieces = tile_groups(size, path.tile, self.execution)
+            for n, repeats in pieces:
+                counts, cycles = path.access([n], direction)
+                totals.update({key: count*repeats for key, count in counts.items()})
+                elapsed += cycles*repeats
+            actions = {}
+            for key, count in totals.items():
+                component, name, category, basis = path.action_specs[key]
+                actions[key] = dict(component=component, name=name, category=category,
+                                    basis="padded" if padded else basis, unit="byte", dtype=dtype,
+                                    count=count, role="action", status="available")
+            return LocalCost(elapsed if mode == "timing" else None, actions, 0, {})
+        if kind == "layout_copy":
+            read, write, dtype, unpack = dims
+            path = cache_path(arch, spec, self.execution, mode, 0, self.capacity, None, tile, max(read, write))
+            actions, elapsed = {}, 0
+            for size, transfer, padded in ((read, path.load, unpack), (write, path.export, not unpack)):
+                totals = Counter()
+                _, pieces = tile_groups(size, path.tile, self.execution)
+                for n, repeats in pieces:
+                    counts, cycles = transfer(n)
+                    totals.update({k: count * repeats for k, count in counts.items()})
+                    elapsed += cycles * repeats
+                for key, count in totals.items():
+                    component, name, category, _ = path.action_specs[key]
+                    actions[key] = dict(component=component, name=name, category=category,
+                                        basis="padded" if padded else "logical", unit="byte", dtype=dtype,
+                                        count=count, role="action", status="available")
+            private = memory_requirements(path.memory)
+            del private["hbm"]
+            return LocalCost(elapsed if mode == "timing" else None, actions, 0, private)
         if kind == "embedding":
             b, vocab, width = dims
             op = Embedding(TensorSpec("ids", (b,), "INT32"), TensorSpec("weight", (vocab,width), "INT8"))

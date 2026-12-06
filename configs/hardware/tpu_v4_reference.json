@@ -256,14 +256,14 @@
       "transfer_startup": 0
     },
     "rules": {
-      "fill_drain": "rows_plus_columns_minus_two",
+      "fill_drain": "once_per_single_wave_output",
       "output_blocks": "serial",
       "input_sharing": "ideal_within_block"
     },
     "status": "assumed",
     "source": "Project analytical execution policy; ARCHITECTURE.md execution contract",
-    "version": "2026-11-18 CMEM capacity-aware prefetch execution v2",
-    "conditions": "Explicit analytical policies, not measured hardware behavior. CMEM starts cold with full-K A/B panels for at most cmem_groups_mn VMEM output blocks. Preserve the selected panel shape; use two slots only when capacity and remaining panels allow, otherwise one. Capacity and bandwidth are equally partitioned between TensorCores with no borrowing. If one panel does not fit, shrink groups, then report bypass if necessary. Resource-pipeline scheduling overlaps next-panel fills with inner execution and releases CMEM slots after their last input read. HBM fills and exports share one non-preemptive service; late refills are deferred until after the current output export. CMEM read and write services are independent across different live slots. Each DMA reserves both endpoints once at the minimum rate plus transfer_startup. Serial mode disables overlap. VMEM retains C across K with one or two input slots; inner output blocks remain serial. No partial-fill consumption, cross-outer/task retention, OCI/bank conflicts, physical layout or XLA mapping. CLI/API overrides, effective mode and slot counts are reported.",
+    "version": "2026-12-04 single-wave output fill/drain amortized across K",
+    "conditions": "The reference fill_drain rule charges rows+columns-2 on the first K block of a single-wave output. Subsequent K boundaries waive the entire allowance even across operand stalls. Multi-wave output tiles pay per wave. Partial-sum traffic and DMA waits are charged separately. This timing assumption has no TPU v4 instruction-level calibration. CMEM starts cold with full-K A/B panels for at most cmem_groups_mn VMEM output blocks. Preserve the selected panel shape; use two slots only when capacity and remaining panels allow, otherwise one. Capacity and bandwidth are equally partitioned between TensorCores with no borrowing. If one panel does not fit, shrink groups, then report bypass if necessary. Resource-pipeline scheduling overlaps next-panel fills with inner execution and releases CMEM slots after their last input read. HBM fills and exports share one non-preemptive service; late refills are deferred until after the current output export. CMEM read and write services are independent across different live slots. Each DMA reserves both endpoints once at the minimum rate plus transfer_startup. Serial mode disables overlap. VMEM retains C across K with one or two input slots; inner output blocks remain serial. No partial-fill consumption, cross-outer/task retention, OCI/bank conflicts, physical layout or XLA mapping. CLI/API overrides, effective mode and slot counts are reported.",
     "cmem_mode": "tiled",
     "cmem_groups_mn": [
       4,

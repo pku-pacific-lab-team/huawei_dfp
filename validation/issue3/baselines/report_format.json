@@ -313,7 +313,7 @@
       "operation": "gemm",
       "mode": "count",
       "policy": {},
-      "native_sha256": "8eb1cf9afa11bb11c8f2c59f1749114c31f232d7172f9eaa3f8078398f2ac037",
+      "native_sha256": "baf2578465162c566418e8bfd2525bfc5c12ebb9e2bc4d7b0a6c49838675134c",
       "operator_sha256": "cef683be2e9b3f6986afb502eec10dff5f5d022b46b04abee9f133f5b30bc1ad",
       "ledger_sha256": "c952f06fdd6a9fe69d84f14babd11ce92080c2ce9ccabd09b2cc0e8a1ab5d8e9"
     },
@@ -322,7 +322,7 @@
       "operation": "gemm",
       "mode": "timing",
       "policy": {},
-      "native_sha256": "de5c3d64a4addc62aa6160e49376c2e88440fa0a9f908be01f98f18fe7ab9c46",
+      "native_sha256": "6d7135dfc83af3490af295583e9e636663c02a8a00abd914c5917cd06a1fb4dd",
       "operator_sha256": "cef683be2e9b3f6986afb502eec10dff5f5d022b46b04abee9f133f5b30bc1ad",
       "ledger_sha256": "c952f06fdd6a9fe69d84f14babd11ce92080c2ce9ccabd09b2cc0e8a1ab5d8e9"
     },
@@ -485,18 +485,18 @@
       "operation": "gemm",
       "mode": "count",
       "policy": {},
-      "native_sha256": "62105cf51925414cb8482d42050fbf77dc0908987e4523fe77efb8e86be9a1c5",
+      "native_sha256": "33a7f0f24cea0909f7a250df924c7ad00e965bff10737278dbd5c8fa30918484",
       "operator_sha256": "cef683be2e9b3f6986afb502eec10dff5f5d022b46b04abee9f133f5b30bc1ad",
-      "ledger_sha256": "9a221d219668094581a3b6581a77ba2a6be85b158997d194fccad57b8d7d6806"
+      "ledger_sha256": "11440f0b7227d78baf7b31ec25eb3e1d6034b721049d23aaba5969da7df8c05e"
     },
     {
       "architecture": "tsp",
       "operation": "gemm",
       "mode": "timing",
       "policy": {},
-      "native_sha256": "b142967ad066a7ee1a11d7dc8e0a442d6575c3b14c282f44afbb77784583516b",
+      "native_sha256": "a0222e0c72010c2ee2aa431097e223d0e9f796ed79f49822b1f6157b4e5e0688",
       "operator_sha256": "cef683be2e9b3f6986afb502eec10dff5f5d022b46b04abee9f133f5b30bc1ad",
-      "ledger_sha256": "9a221d219668094581a3b6581a77ba2a6be85b158997d194fccad57b8d7d6806"
+      "ledger_sha256": "11440f0b7227d78baf7b31ec25eb3e1d6034b721049d23aaba5969da7df8c05e"
     },
     {
       "architecture": "tsp",
@@ -505,7 +505,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "22470d4adb39691fff31de6e385f064303d62630094d9c37bbf106cb033e91a2",
+      "native_sha256": "712342a71f0585bab66086e45cebe58595946e87c5b8dbb561733a56235bd2fb",
       "operator_sha256": "83bab9df5c175be7f3008d0f8bb59d4c80f3ab634a74166a89e7f874b3687252",
       "ledger_sha256": "e5e670d32dbaa92a9eca5630bde7af2456486899035b041da5049fdce0e4e7de"
     },
@@ -516,7 +516,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "9c6d99235f1de87cab75ef93fb178845cdf46397c7ee8c767a9b7fc60ad85e84",
+      "native_sha256": "1e6419ce62540cc775ef0d7f07820b790091efe243f403fd0cc2f3c985017106",
       "operator_sha256": "83bab9df5c175be7f3008d0f8bb59d4c80f3ab634a74166a89e7f874b3687252",
       "ledger_sha256": "e5e670d32dbaa92a9eca5630bde7af2456486899035b041da5049fdce0e4e7de"
     },
@@ -527,7 +527,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "faabe5a996a6563f291c4159f72f350eb32657d876da20774025a31ab27b58ca",
+      "native_sha256": "ad0052be373a2127264e70fdf6ad6a2b37b3133c962a3b96748585db966854a0",
       "operator_sha256": "39b903e25fa3c8e3cb14c02a5f0a8948fcb8712d8e1b7d5b2e9d35bd6a44666e",
       "ledger_sha256": "f140aa87212e08c6758cfe041e708f66fe4cf146aad126f283f9e548adff2062"
     },
@@ -538,7 +538,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "45a5e6ec11d85b7d2dea6fb24189c76c0e00cfd9664dcbd722803ab55076e4df",
+      "native_sha256": "ae2999af1a93e71b651c15f733a30168146a48b8562d1dff8883dbff2063ecd7",
       "operator_sha256": "39b903e25fa3c8e3cb14c02a5f0a8948fcb8712d8e1b7d5b2e9d35bd6a44666e",
       "ledger_sha256": "f140aa87212e08c6758cfe041e708f66fe4cf146aad126f283f9e548adff2062"
     },
@@ -549,7 +549,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "66e08339dd1029b74ca7667dd87341598236d35db62749dd9e7191af3ce867b6",
+      "native_sha256": "0b03f0ef4504ea32b7836f8ac925069b067eb77e167be3a4177fe7666c70d1dc",
       "operator_sha256": "a77ceaf5923f3a56bca9fc56747e63b75293d3f0cee9d48941aca5aada3008fe",
       "ledger_sha256": "c629a1ef89586dce9c3225c483a5ba45676a65f311fb245168ffbbd1e83161ac"
     },
@@ -560,7 +560,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "f581271eec6dfc3a1617a10b189c59a3c2559f430aa296bb2ec19360b8382288",
+      "native_sha256": "5ec966a2c0c073be78e1d4835b18e777c16a272e82c6ee844fb39eb7afab14e2",
       "operator_sha256": "a77ceaf5923f3a56bca9fc56747e63b75293d3f0cee9d48941aca5aada3008fe",
       "ledger_sha256": "c629a1ef89586dce9c3225c483a5ba45676a65f311fb245168ffbbd1e83161ac"
     },
@@ -571,7 +571,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "3dae3b93e19ebad9d687f61c7939a25afb231e38897a3b0f46c97874c9ab0f21",
+      "native_sha256": "5f6f453037d439b63d06f84263b2bc8da893a32c1b1964cfcd0a2157a1e0ab0d",
       "operator_sha256": "98c55fc02363d05d541086aa36c391bc8e7c1be043d97e530267f310f492c195",
       "ledger_sha256": "b8efd4a7d329b9496cc49f83ed74a87188ecb27accf0dc7e11323663be6e8e7a"
     },
@@ -582,7 +582,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "9d2cf8f6ef1ba093fe7943a01a1519033f3f1d47411a3d14356f6c690e81ffd9",
+      "native_sha256": "24a5c8a5be52e11acce50131421ade8f2a0f87e6f19b35e3360042424f0eb0be",
       "operator_sha256": "98c55fc02363d05d541086aa36c391bc8e7c1be043d97e530267f310f492c195",
       "ledger_sha256": "b8efd4a7d329b9496cc49f83ed74a87188ecb27accf0dc7e11323663be6e8e7a"
     },
@@ -593,7 +593,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "f6ecb0c100faad1c929d54cb4117b302d7f48b2812dcdbbf84dbb45305bc8df7",
+      "native_sha256": "8bd8a1526f0ad5c4086d8c3a1c93c5bc6f3524c2e9a22e4af00217dbef983c1c",
       "operator_sha256": "334bb224355d53e051b8925bb5d36b902b6dcc8ccfebd7151650bc6825868b73",
       "ledger_sha256": "719f51101b8b375b61166a0d07fd84f9f4cab67e1dcecebc29ae92e73db98970"
     },
@@ -604,7 +604,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "d312af71eded416d9f1f51302f779aba48aebe90cc67559cabdd0eceb0169a45",
+      "native_sha256": "13d419acd5b5b5b35c1627f42cd32a716e9f1ce98a30c56364d308ecc8bf54e4",
       "operator_sha256": "334bb224355d53e051b8925bb5d36b902b6dcc8ccfebd7151650bc6825868b73",
       "ledger_sha256": "719f51101b8b375b61166a0d07fd84f9f4cab67e1dcecebc29ae92e73db98970"
     },
@@ -615,7 +615,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "abb41d5640856e574e26eea218a32ba8e8252251f8cede4c7b305dab4ddd2eba",
+      "native_sha256": "3a3ec9cbba8f3579910d3665a442519e1b4e395b0dc3187df219a5f7c1af04e9",
       "operator_sha256": "35cd316de99e62314ca109acf68c28e3095cbecdd77ad87d70f984240a7bd710",
       "ledger_sha256": "6bb554919c5868e4f1931e3f36ea91d3668d008ae8efd5de9ee5790a04cd39c2"
     },
@@ -626,7 +626,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "ee8ee9d2dcb3706aba19e1d5c84b05b3a6dfacca8608b96389fcd4300f36c667",
+      "native_sha256": "57f14c2211e7b1ff6967ea0c05e9ff37cb710e32adae1c2dade78888e942e924",
       "operator_sha256": "35cd316de99e62314ca109acf68c28e3095cbecdd77ad87d70f984240a7bd710",
       "ledger_sha256": "6bb554919c5868e4f1931e3f36ea91d3668d008ae8efd5de9ee5790a04cd39c2"
     },
@@ -637,7 +637,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "27617c189bb60692e5d84546ed3ae22ae203e9b50f6b8b21ed8f72cd8c7e3ae2",
+      "native_sha256": "8197f709f1db30ff6fc0b45f85bb28b866f1dcdd44ace5610e91fa2e6805c297",
       "operator_sha256": "864f9537b56be2634388fd61b58a89982cecb63761381d937446de4404ecf17f",
       "ledger_sha256": "d33dd787bc528e5724481fd9c859165a721c930ed595eeab54cd8e07a33037a0"
     },
@@ -648,7 +648,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "e4c0f49e65c03a0c108a0bc6d48b4c068657d7b4b0d2f360a534581a742ddd9f",
+      "native_sha256": "ae788b8581a96ee1dfa8bab9a09d7a02cac38643a959bb5466212f3feeb9fb4a",
       "operator_sha256": "864f9537b56be2634388fd61b58a89982cecb63761381d937446de4404ecf17f",
       "ledger_sha256": "d33dd787bc528e5724481fd9c859165a721c930ed595eeab54cd8e07a33037a0"
     },
@@ -657,7 +657,7 @@
       "operation": "gemm",
       "mode": "count",
       "policy": {},
-      "native_sha256": "2dbb081f49e9e428a09e68450c42cf4d8deae776a94485779139918e545b19b1",
+      "native_sha256": "8f645214f3458e65ab67141f2ca3d28e6c5a45b76e9618f2aecb6ca38546633c",
       "operator_sha256": "cef683be2e9b3f6986afb502eec10dff5f5d022b46b04abee9f133f5b30bc1ad",
       "ledger_sha256": "2c7eff8734820ed158f82ec5f8e87802fe47a76576fec9c5338bb65fb7c3c178"
     },
@@ -666,7 +666,7 @@
       "operation": "gemm",
       "mode": "timing",
       "policy": {},
-      "native_sha256": "49550d3b0f90165c462a8a1a4ccf76c9a11373831769cca21bb4004e58579c28",
+      "native_sha256": "e019cbbf0c0339a92a9497f6e4cc56f01501ea1c7da0280f09746b9e70261567",
       "operator_sha256": "cef683be2e9b3f6986afb502eec10dff5f5d022b46b04abee9f133f5b30bc1ad",
       "ledger_sha256": "2c7eff8734820ed158f82ec5f8e87802fe47a76576fec9c5338bb65fb7c3c178"
     },
@@ -677,7 +677,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "dcc25f7273cf291b4cd29658011e3e819127f0994d099ba375d929e76da0a8cb",
+      "native_sha256": "d558e4f2cbaf7714982caa38895d6085cbaf20ee48c095b41d1c6145d1f90f9a",
       "operator_sha256": "83bab9df5c175be7f3008d0f8bb59d4c80f3ab634a74166a89e7f874b3687252",
       "ledger_sha256": "175b83fd4d16f742ac0d5b1947cac49a9cbfe9b7a84577a0154ed8eb5d55e155"
     },
@@ -688,7 +688,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "07af8f35478b59146f67dd411a6a20db22552a0dc577cd23511d310398665c62",
+      "native_sha256": "85c9159640c13bcd9b4de8d3e565b4eea0c5db9646abf65269e4ed4c3e7a8045",
       "operator_sha256": "83bab9df5c175be7f3008d0f8bb59d4c80f3ab634a74166a89e7f874b3687252",
       "ledger_sha256": "175b83fd4d16f742ac0d5b1947cac49a9cbfe9b7a84577a0154ed8eb5d55e155"
     },
@@ -699,7 +699,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "45678cda825f20e81639e97c0b5182ecdf128fb7273cae86d2a3ac47e7dff5d8",
+      "native_sha256": "6ddf90d0f06a68fcbf80128dc59f88325ef5079f8d919064446cd9aedca44dde",
       "operator_sha256": "39b903e25fa3c8e3cb14c02a5f0a8948fcb8712d8e1b7d5b2e9d35bd6a44666e",
       "ledger_sha256": "fcb0b492ce401a14642caf13cd5d08883215230b43728ebaaf873d633e7dae19"
     },
@@ -710,7 +710,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "39f2ece57bb77bc41bad0f5d11e33fea0b343edfb81da9d847c62e2f22955a5c",
+      "native_sha256": "1aca1ec137cecdcee8ca13d3ad486adf69dc4ced85e8c71eec4a1115b60cd68d",
       "operator_sha256": "39b903e25fa3c8e3cb14c02a5f0a8948fcb8712d8e1b7d5b2e9d35bd6a44666e",
       "ledger_sha256": "fcb0b492ce401a14642caf13cd5d08883215230b43728ebaaf873d633e7dae19"
     },
@@ -721,7 +721,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "27a07c6de8b3ec995cdd71350291cff340b27ff6782afa3539cb892dc1a0891f",
+      "native_sha256": "d7c7a022d342dab49379e68494b7d38677453f9e73084149b93787d915526530",
       "operator_sha256": "a77ceaf5923f3a56bca9fc56747e63b75293d3f0cee9d48941aca5aada3008fe",
       "ledger_sha256": "a6fc87853133b28ffb9ca5edd53c0d5fa9f49ce499f841ff24cee5300fb1bd19"
     },
@@ -732,7 +732,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "8bf78443ade0a5febf7bd401525945ef4572a792416476fde85d1ef003496cde",
+      "native_sha256": "c4541b01bead0d4adab6adb3339c8ef3b55a538924b54b2e7eabddd252e98d91",
       "operator_sha256": "a77ceaf5923f3a56bca9fc56747e63b75293d3f0cee9d48941aca5aada3008fe",
       "ledger_sha256": "a6fc87853133b28ffb9ca5edd53c0d5fa9f49ce499f841ff24cee5300fb1bd19"
     },
@@ -743,7 +743,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "57086c95041b8e27bd75e2594dcb3ea87623e19631fc82e3620515254eb80607",
+      "native_sha256": "1d73b79d19250bafe9db70428942b8b0fc97ab48f775e306b158f080148dd273",
       "operator_sha256": "98c55fc02363d05d541086aa36c391bc8e7c1be043d97e530267f310f492c195",
       "ledger_sha256": "b27fc0980aa1e74462ffb4b6a0fe3d9236d5f7af30562997223956f4e6eae840"
     },
@@ -754,7 +754,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "df73b4efa1d5326ad4b761f28eb4c5ae2ed1c8d8fa67836a4d6d70f0fe0f435e",
+      "native_sha256": "0552c02d1c3150d25f0012ad169972388c3e2362420add6c1fc0ddfea369c66c",
       "operator_sha256": "98c55fc02363d05d541086aa36c391bc8e7c1be043d97e530267f310f492c195",
       "ledger_sha256": "b27fc0980aa1e74462ffb4b6a0fe3d9236d5f7af30562997223956f4e6eae840"
     },
@@ -765,7 +765,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "b916de7482fc83713c3d3a9b8ee4065534bed2402b7401c5f293fe9cb0deec9d",
+      "native_sha256": "6fd229d67c37dc84d20f494f1864720c21dbb3d31a93b968bf4a88c6eb0a1ead",
       "operator_sha256": "334bb224355d53e051b8925bb5d36b902b6dcc8ccfebd7151650bc6825868b73",
       "ledger_sha256": "23c3665f105fe8b00850daf4dbfcaf49fb6196d31a2310cd2b8ecf7318a2f752"
     },
@@ -776,7 +776,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "921c8f5731d1fa14edf4ed42abdc11802d394a3ce227a75d57822f5312bf61d1",
+      "native_sha256": "969220aee9a4671225f040d10701db4d191fe28fdfe5fd55095ec9e98fb881fa",
       "operator_sha256": "334bb224355d53e051b8925bb5d36b902b6dcc8ccfebd7151650bc6825868b73",
       "ledger_sha256": "23c3665f105fe8b00850daf4dbfcaf49fb6196d31a2310cd2b8ecf7318a2f752"
     },
@@ -787,7 +787,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "d573211d71b617602b97a4fd49be948929b9b44c6e3a393c2c5932ac70507580",
+      "native_sha256": "29a49c84f8ea6f7f375609d528a93f386cac7c75a33abe0daa1546cde3d91dc6",
       "operator_sha256": "35cd316de99e62314ca109acf68c28e3095cbecdd77ad87d70f984240a7bd710",
       "ledger_sha256": "1fbcd7125d3c98abe34577bad12b44a04a57d668312add224e009551fa8832e6"
     },
@@ -798,7 +798,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "58499a31bca8654fb5d549cf9533827adb28edf62a4dc86b237641d8e20b9a79",
+      "native_sha256": "b172b1c9f65d50930e4fd82eec84d437c1b049113a50c7a26507fded38a96f00",
       "operator_sha256": "35cd316de99e62314ca109acf68c28e3095cbecdd77ad87d70f984240a7bd710",
       "ledger_sha256": "1fbcd7125d3c98abe34577bad12b44a04a57d668312add224e009551fa8832e6"
     },
@@ -809,7 +809,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "e57ae9039963c2f532b6060020ef2ddbad8a6f4c26e47296e5a0d6e5e7c410f8",
+      "native_sha256": "a5e77c24cc8a5e8b9125cd8ce92685a1c0185a5ed695a027266fbcfd291fa7ca",
       "operator_sha256": "864f9537b56be2634388fd61b58a89982cecb63761381d937446de4404ecf17f",
       "ledger_sha256": "687651261235ed91af40bcd96d586053a038d0b8d6930e8ca2cbefc9ea442ab5"
     },
@@ -820,7 +820,7 @@
       "policy": {
         "tile_elements": 4
       },
-      "native_sha256": "72d6e1f811a933d8471ed36ceb6430368fdf3fedafe833772ec83b84c5cc6c20",
+      "native_sha256": "d52df544c418663f7f5454f7856cb2c0c4b0fec010ce23974d12ba9d0881d7a3",
       "operator_sha256": "864f9537b56be2634388fd61b58a89982cecb63761381d937446de4404ecf17f",
       "ledger_sha256": "687651261235ed91af40bcd96d586053a038d0b8d6930e8ca2cbefc9ea442ab5"
     }
@@ -1843,6 +1843,200 @@
         }
       ],
       "preserved_history": "Original source_snapshot, artifacts, earlier reviewed updates and layering.json retained unchanged."
+    },
+    {
+      "date": "2026-12-04",
+      "base_commit": "9057f0f",
+      "reason": "TPU single-wave K-boundary fill/drain assumption. The one-K-block regression shape keeps identical counts, memory and elapsed cycles. Both native reports change only in the execution rule, version and conditions; timing also exposes the new counters and their assumptions. The multi-K gate is checked separately in tests/tpu/test_count.py.",
+      "changed_api_cases": [
+        {
+          "case": "tpu/gemm/count",
+          "previous_native_sha256": "8eb1cf9afa11bb11c8f2c59f1749114c31f232d7172f9eaa3f8078398f2ac037",
+          "native_sha256": "baf2578465162c566418e8bfd2525bfc5c12ebb9e2bc4d7b0a6c49838675134c"
+        },
+        {
+          "case": "tpu/gemm/timing",
+          "previous_native_sha256": "de5c3d64a4addc62aa6160e49376c2e88440fa0a9f908be01f98f18fe7ab9c46",
+          "native_sha256": "6d7135dfc83af3490af295583e9e636663c02a8a00abd914c5917cd06a1fb4dd"
+        }
+      ]
+    },
+    {
+      "date": "2026-12-04",
+      "reason": "Native TSP LW fills the inactive banks; IW_BUFFER charges propagation only, with zero transferred bytes. Cross-checked identical capacity, unchanged operator identities and non-IW actions. The baseline TSP GEMM timing case loses one payload cycle; other operators retain their latency and action ledgers. The TSP and CIM-TSP native hardware reference identifiers follow the updated profile.",
+      "compared_api_cases": 64,
+      "changed_api_cases": [
+        {
+          "case": "tsp/gemm/count",
+          "previous_native_sha256": "62105cf51925414cb8482d42050fbf77dc0908987e4523fe77efb8e86be9a1c5",
+          "native_sha256": "e4a498b6f373da72cce9bd37032012332272ee15181323b772be6486c9e2f697",
+          "previous_ledger_sha256": "9a221d219668094581a3b6581a77ba2a6be85b158997d194fccad57b8d7d6806",
+          "ledger_sha256": "11440f0b7227d78baf7b31ec25eb3e1d6034b721049d23aaba5969da7df8c05e"
+        },
+        {
+          "case": "tsp/gemm/timing",
+          "previous_native_sha256": "b142967ad066a7ee1a11d7dc8e0a442d6575c3b14c282f44afbb77784583516b",
+          "native_sha256": "35aab4876518f3564f8cde2c7885450c5cfc7c761f6bf23201d4d325ee0ad595",
+          "previous_ledger_sha256": "9a221d219668094581a3b6581a77ba2a6be85b158997d194fccad57b8d7d6806",
+          "ledger_sha256": "11440f0b7227d78baf7b31ec25eb3e1d6034b721049d23aaba5969da7df8c05e"
+        },
+        {
+          "case": "tsp/int32_add/count",
+          "previous_native_sha256": "22470d4adb39691fff31de6e385f064303d62630094d9c37bbf106cb033e91a2",
+          "native_sha256": "550ae7cf938a81ec2172e0921cdf22dc3f4515ef3f5b487a609c6e9a4e3567dd"
+        },
+        {
+          "case": "tsp/int32_add/timing",
+          "previous_native_sha256": "9c6d99235f1de87cab75ef93fb178845cdf46397c7ee8c767a9b7fc60ad85e84",
+          "native_sha256": "60016a2c0ccb9d3b80b3db865bcfc7fb4dc24885399bc6911c9342d60721de37"
+        },
+        {
+          "case": "tsp/fp32_add/count",
+          "previous_native_sha256": "faabe5a996a6563f291c4159f72f350eb32657d876da20774025a31ab27b58ca",
+          "native_sha256": "787674e2b09a77fb033618f7a1e953e6a744de0e9b8e8ee116f6e088d12f5ab2"
+        },
+        {
+          "case": "tsp/fp32_add/timing",
+          "previous_native_sha256": "45a5e6ec11d85b7d2dea6fb24189c76c0e00cfd9664dcbd722803ab55076e4df",
+          "native_sha256": "9b69cbd019409ca265f286812d6cdf41527f905c2978175cc270c849c6280c84"
+        },
+        {
+          "case": "tsp/fp32_mul/count",
+          "previous_native_sha256": "66e08339dd1029b74ca7667dd87341598236d35db62749dd9e7191af3ce867b6",
+          "native_sha256": "451474d4bdf38412edd1e6d4a9721d6f90c2fdbf7cef8a4018f753f730f77281"
+        },
+        {
+          "case": "tsp/fp32_mul/timing",
+          "previous_native_sha256": "f581271eec6dfc3a1617a10b189c59a3c2559f430aa296bb2ec19360b8382288",
+          "native_sha256": "9708cf1f8bc9506051cd9272a4ef1382dc8f595ecbdd1a15e37e20e8da0f722b"
+        },
+        {
+          "case": "tsp/fp32_exp/count",
+          "previous_native_sha256": "3dae3b93e19ebad9d687f61c7939a25afb231e38897a3b0f46c97874c9ab0f21",
+          "native_sha256": "b726fa7e10d289f8475f18d043afa33e3d4a93badd06a55b876b449176e301ff"
+        },
+        {
+          "case": "tsp/fp32_exp/timing",
+          "previous_native_sha256": "9d2cf8f6ef1ba093fe7943a01a1519033f3f1d47411a3d14356f6c690e81ffd9",
+          "native_sha256": "efea807fda4440fc1fa88856da2c1598a7868ce4934148bd113487c8d0777257"
+        },
+        {
+          "case": "tsp/fp32_rsqrt/count",
+          "previous_native_sha256": "f6ecb0c100faad1c929d54cb4117b302d7f48b2812dcdbbf84dbb45305bc8df7",
+          "native_sha256": "6d11591c073b9f2d8cea49116f58a82ff4c6a9172321d5c7287f37ce8c939410"
+        },
+        {
+          "case": "tsp/fp32_rsqrt/timing",
+          "previous_native_sha256": "d312af71eded416d9f1f51302f779aba48aebe90cc67559cabdd0eceb0169a45",
+          "native_sha256": "468a466fe4024ad3c0f48d842409140f49aa895723b445eaab6f2f5a0d3ee3ce"
+        },
+        {
+          "case": "tsp/rmsnorm/count",
+          "previous_native_sha256": "abb41d5640856e574e26eea218a32ba8e8252251f8cede4c7b305dab4ddd2eba",
+          "native_sha256": "559369fa3d4981bc15791b215383dcbf0e165c82e0542679af23a49487b9707d"
+        },
+        {
+          "case": "tsp/rmsnorm/timing",
+          "previous_native_sha256": "ee8ee9d2dcb3706aba19e1d5c84b05b3a6dfacca8608b96389fcd4300f36c667",
+          "native_sha256": "5e40b800e501a4cd42f0fa59fe736748d73478643567a82e80601fd3111de49c"
+        },
+        {
+          "case": "tsp/softmax/count",
+          "previous_native_sha256": "27617c189bb60692e5d84546ed3ae22ae203e9b50f6b8b21ed8f72cd8c7e3ae2",
+          "native_sha256": "611080d43dff950456b18f8a4adb686e007b4c96ed0353459d2fc91e38a4ef51"
+        },
+        {
+          "case": "tsp/softmax/timing",
+          "previous_native_sha256": "e4c0f49e65c03a0c108a0bc6d48b4c068657d7b4b0d2f360a534581a742ddd9f",
+          "native_sha256": "4ea7ee64933e64c711db76f844be3bf31f186b261bceb8532bebb3cc78b0ea72"
+        },
+        {
+          "case": "tsp_cim/gemm/count",
+          "previous_native_sha256": "2dbb081f49e9e428a09e68450c42cf4d8deae776a94485779139918e545b19b1",
+          "native_sha256": "bcc0e2550c94b92a5997d9c309a780a76f89ea20341b8175c49ead292e85ff5e"
+        },
+        {
+          "case": "tsp_cim/gemm/timing",
+          "previous_native_sha256": "49550d3b0f90165c462a8a1a4ccf76c9a11373831769cca21bb4004e58579c28",
+          "native_sha256": "43c16ec52835d5b3e2a34f44751ffa703319d7a7c826e3c92f03708d96092821"
+        },
+        {
+          "case": "tsp_cim/int32_add/count",
+          "previous_native_sha256": "dcc25f7273cf291b4cd29658011e3e819127f0994d099ba375d929e76da0a8cb",
+          "native_sha256": "aec58b1f3e705293581c339a4c3a5880438e4b16cf5a128e66c28d9328d9abdb"
+        },
+        {
+          "case": "tsp_cim/int32_add/timing",
+          "previous_native_sha256": "07af8f35478b59146f67dd411a6a20db22552a0dc577cd23511d310398665c62",
+          "native_sha256": "9b3bb7373ec366967a8231dc5bde5107b6912943c1f33b7ef8fa84940dec4654"
+        },
+        {
+          "case": "tsp_cim/fp32_add/count",
+          "previous_native_sha256": "45678cda825f20e81639e97c0b5182ecdf128fb7273cae86d2a3ac47e7dff5d8",
+          "native_sha256": "56579a3fe98e64195e44d26d6ab0382fdcc6980718e69766c6a84537c4df9f19"
+        },
+        {
+          "case": "tsp_cim/fp32_add/timing",
+          "previous_native_sha256": "39f2ece57bb77bc41bad0f5d11e33fea0b343edfb81da9d847c62e2f22955a5c",
+          "native_sha256": "2e8a852d7797998b1da74042eaa68c374e71e05b88f43bd96838697928d2767d"
+        },
+        {
+          "case": "tsp_cim/fp32_mul/count",
+          "previous_native_sha256": "27a07c6de8b3ec995cdd71350291cff340b27ff6782afa3539cb892dc1a0891f",
+          "native_sha256": "66a4a97ea3f86959f7bbed55aee61480cf0f07a98794415ecb0d29c53925997d"
+        },
+        {
+          "case": "tsp_cim/fp32_mul/timing",
+          "previous_native_sha256": "8bf78443ade0a5febf7bd401525945ef4572a792416476fde85d1ef003496cde",
+          "native_sha256": "873d89689dc809e8b2991fd89c124b89b680a751a9db675ce1708e4e970046d6"
+        },
+        {
+          "case": "tsp_cim/fp32_exp/count",
+          "previous_native_sha256": "57086c95041b8e27bd75e2594dcb3ea87623e19631fc82e3620515254eb80607",
+          "native_sha256": "68e3a8f58ce8e193eadd59851079097584d9f3447d15d95abdcb27767fb92a83"
+        },
+        {
+          "case": "tsp_cim/fp32_exp/timing",
+          "previous_native_sha256": "df73b4efa1d5326ad4b761f28eb4c5ae2ed1c8d8fa67836a4d6d70f0fe0f435e",
+          "native_sha256": "662719fd948affb160d1acb6b13085df0b6978ce295b984e2e2fde2cd95a7c3e"
+        },
+        {
+          "case": "tsp_cim/fp32_rsqrt/count",
+          "previous_native_sha256": "b916de7482fc83713c3d3a9b8ee4065534bed2402b7401c5f293fe9cb0deec9d",
+          "native_sha256": "4b3cbc8248d78c04d5f24f9af10f7d4efc350b347bbfed11712f2afa998eebf7"
+        },
+        {
+          "case": "tsp_cim/fp32_rsqrt/timing",
+          "previous_native_sha256": "921c8f5731d1fa14edf4ed42abdc11802d394a3ce227a75d57822f5312bf61d1",
+          "native_sha256": "e0383e5b38965fa7642e3e75fdaf984861bd5ce607c1ada92958c8ec15cc8e16"
+        },
+        {
+          "case": "tsp_cim/rmsnorm/count",
+          "previous_native_sha256": "d573211d71b617602b97a4fd49be948929b9b44c6e3a393c2c5932ac70507580",
+          "native_sha256": "8014db692883455597c0efb8aeb5f5b868294ae4ef6e7e38f24181a92fada2ee"
+        },
+        {
+          "case": "tsp_cim/rmsnorm/timing",
+          "previous_native_sha256": "58499a31bca8654fb5d549cf9533827adb28edf62a4dc86b237641d8e20b9a79",
+          "native_sha256": "9066b7b1cb046b8e1afd0e1da0d4439d119bf5ae001f05af0d21a07816219eea"
+        },
+        {
+          "case": "tsp_cim/softmax/count",
+          "previous_native_sha256": "e57ae9039963c2f532b6060020ef2ddbad8a6f4c26e47296e5a0d6e5e7c410f8",
+          "native_sha256": "02061988afe77e45d114a3ba5cc60884470922abd09f54db5e22a9471a74bcae"
+        },
+        {
+          "case": "tsp_cim/softmax/timing",
+          "previous_native_sha256": "72d6e1f811a933d8471ed36ceb6430368fdf3fedafe833772ec83b84c5cc6c20",
+          "native_sha256": "d42e7620b8c28f140cdc0f30a5706bfb2663b944aeecfc7cb1521ab1564fc949"
+        }
+      ]
+    },
+    {
+      "change": "Native TSP rolling IW and ordered local MEM writeback (2026-12-05)",
+      "model": "single_hem_rolling_iw_writeback_v3",
+      "affected_api_cases": "32 native-report digests for TSP and TSP-CIM. Both report the shared native reference metadata; GEMM timing changes on native TSP.",
+      "validation": "tests/tsp/test_weight_prefetch.py and tests/tsp/test_baseline.py exercise the route, RAW interlocks, and final commit."
     }
   ]
 }

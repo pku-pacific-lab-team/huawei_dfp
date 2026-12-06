@@ -9,7 +9,7 @@ from .config import SOURCES, load_model
 from .configuration import model_configuration
 from .compute_path import compute_path_cycles, tile_metrics
 from .decoder_kernels import DecoderKernels
-from .llama_block import RankBlock, layer_work, tp_layout
+from .llama_block import RankBlock, gqa_group_widths, layer_work, tp_layout
 from .llama_placement import Endpoints, recommended_plan, uniform_plan, validate_plan
 from .llama_schedule import model_schedule
 from .projection import _column_ranges
@@ -28,11 +28,16 @@ class ModelProfiles:
 
     def _shape(self, kind, *dims):
         if kind == "block":
-            tp, q, kv, width, length = dims
+            tp, q, kv, width, groups, length = dims
             layout = dict(chip_id=0, query_heads=[0,q], kv_heads=[0,kv], ffn_columns=[0,width])
-            return RankBlock(self.k, layout, self.config, self.request, length, tp).build()
+            return RankBlock(self.k, layout, self.config, self.request, length, tp, group_widths=groups).build()
         endpoint = Endpoints(self.k, 0, self.config, self.request)
         return endpoint.embedding(*dims) if kind == "embedding" else endpoint.head(*dims)
+
+    def block_shape(self, tp, layout):
+        sizes = tuple(layout[key][1] - layout[key][0] for key in ("query_heads", "kv_heads", "ffn_columns"))
+        groups = gqa_group_widths(layout)
+        return ("block", tp, *sizes, groups)
 
     def bind(self, shape, breakdown, chip, location):
         base = self.shapes(*shape)
@@ -128,11 +133,7 @@ def place_chips(config, lengths, stages, profiles, *, backbone=False):
         hidden_slices = list(_column_ranges(config["hidden_size"], tp))
         vocab_slices = list(_column_ranges(config["vocab_size"], tp))
         for rank, layout in enumerate(layouts):
-            def span(name):
-                lo, hi = layout[name]
-                return hi-lo
-
-            block = ("block", tp, span("query_heads"), span("kv_heads"), span("ffn_columns"))
+            block = profiles.block_shape(tp, layout)
             last_block = profiles.shapes(*block, final)
             breakdown = {
                 "layer_weights": [v*(end-start) for v in resident(last_block, "weight")],

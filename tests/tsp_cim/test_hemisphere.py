@@ -200,7 +200,7 @@ class HemisphereTest(unittest.TestCase):
             self.assertEqual(report["comparison"]["native_load_policy"],"background")
             self.assertTrue(report["comparison"]["load_policy_matched"])
             self.assertEqual(report["timing"]["total_cycles"],4307)
-            self.assertEqual(report["comparison"]["native_reference"]["timing"]["total_cycles"],601)
+            self.assertEqual(report["comparison"]["native_reference"]["timing"]["total_cycles"],588)
             before = output.read_bytes()
             for removed in (["--cluster", "0", "0", "1"], ["--scope", "single_cluster"],
                             ["--scope", "single_hem"], ["--scope", "chip"],

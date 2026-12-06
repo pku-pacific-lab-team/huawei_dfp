@@ -21,7 +21,7 @@ from src.runtime.model_cli import _lock_report_paths, write_model_reports
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORT = dict(schema_version=1, model="m", source={}, architecture="tpu", mode="count",
-              request={"batch": 2}, stages=[], communication_events=[])
+              request={"batch": 1}, stages=[], communication_events=[])
 
 
 class ModelCliTest(unittest.TestCase):
@@ -90,7 +90,7 @@ class ModelCliTest(unittest.TestCase):
             profile = json.loads(vector.read_bytes())
             profile["policies"]["tpu"]["transfer_startup_cycles"] = 100
             vector.write_text(json.dumps(profile), encoding="utf-8")
-            timed, tuned = run(), run("--auto-tile")
+            timed, tuned = run("--no-auto-tile"), run()
             execution = timed["configuration"]["execution"]
             self.assertEqual(execution["blocks"]["parameters"]["to_fp32_cost"], 1_000_000)
             self.assertEqual(execution["vector"]["policy"]["transfer_startup_cycles"], 100)

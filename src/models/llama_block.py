@@ -1,11 +1,14 @@
 """One GQA/SwiGLU LLaMA decoder layer on an explicit tensor-parallel group."""
 from dataclasses import asdict, replace
+from itertools import groupby
 from math import prod, sqrt
 
 from .block_graph import BlockGraph, widths
 from .config import SOURCES, load_model
 from .decoder_kernels import DecoderKernels, KernelCall
+from .grouped_attention import grouped_attention
 from .projection import _column_ranges
+from .resident_attention import resident_attention
 
 
 class RankOperators(BlockGraph):
@@ -98,8 +101,12 @@ class RankOperators(BlockGraph):
         return self.cast(name+".to_int8", self.normalize(name, fp, "rmsnorm"), "INT8")
 
 
+def gqa_group_widths(layout):
+    return tuple(sum(1 for _ in heads) for _, heads in groupby(layout["query_to_kv"]))
+
+
 class RankBlock(RankOperators):
-    def __init__(self, kernels, layout, config, request, length, tp):
+    def __init__(self, kernels, layout, config, request, length, tp, *, group_widths=None):
         super().__init__(kernels, layout["chip_id"])
         self.b, self.h = request.batch, config["hidden_size"]
         self.d = self.h // config["num_attention_heads"]
@@ -109,6 +116,9 @@ class RankBlock(RankOperators):
         self.length, self.capacity_length = length, request.sequence_length + request.decode_steps
         self.epsilon, self.tp = config["rms_norm_eps"], tp
         self.u = kernels.units
+        self.groups = gqa_group_widths(layout) if group_widths is None else group_widths
+        if sum(self.groups) != self.q or len(self.groups) != self.kv:
+            raise ValueError("Local GQA groups disagree with query and KV head ranges")
 
     def collective(self, name, x):
         # All-reduce overwrites INT32 partials. Network arithmetic/time belongs
@@ -140,6 +150,11 @@ class RankBlock(RankOperators):
             self.tensor(table, (cap,d//2), "FP32", [4*cap*n for n in widths(d//2, self.u)], "rope_table")
         query = self.rotary("query.rope", query, q)
         key = self.rotary("key.rope", key, kv)
+        if b == 1 and not self.k.resident:
+            return grouped_attention(self, query, key, value)
+        if b == 1 and self.k.resident and self.u == 2:
+            return resident_attention(self, query, key, value)
+        # Channel sharding also supports batched attention and other unit inventories.
         for label in ("key", "value"):
             sizes = []
             for part in dims:
@@ -246,6 +261,7 @@ def _run_block(config, request, arch, spec, tp, layer, mode):
     kernels = DecoderKernels(arch, spec, mode)
     profiles = {}
     for chip in chips:
+        chip["profile"] += "_g" + "-".join(map(str, gqa_group_widths(chip)))
         key = chip["profile"]
         if key not in profiles:
             profiles[key] = [RankBlock(kernels, chip, config, request, length, tp).run() for length in lengths]

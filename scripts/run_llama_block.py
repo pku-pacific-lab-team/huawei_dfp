@@ -20,7 +20,7 @@ def main(argv=None):
     parser.add_argument("--architecture", choices=tuple(BACKENDS), required=True)
     parser.add_argument("--layer", type=int, default=0)
     parser.add_argument("--tp", type=int, default=4)
-    parser.add_argument("--batch", type=int, default=1)
+    parser.add_argument("--batch", type=int, default=1, help="Number of sequences")
     parser.add_argument("--sequence-length", type=int, default=DEFAULT_INITIAL_KV["llama3_70b"])
     parser.add_argument("--decode-steps", type=int, default=2)
     parser.add_argument("--mode", choices=("timing", "count"), default="timing")

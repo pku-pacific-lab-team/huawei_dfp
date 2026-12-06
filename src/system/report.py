@@ -15,7 +15,7 @@ from ..models.deepseek_placement import route_table
 from ..models.deepseek_schedule import schedule_with_graphs
 from ..models.llama_schedule import model_schedule
 
-from ..runtime.model_chart import ARCHITECTURES, MODELS, latency_axis, system_latency_svg
+from ..runtime.model_chart import ARCHITECTURES, MODELS, system_latency_charts, system_latency_svg
 from .placement import place, replay_capacity, search_placements
 from .replay import Replay
 from .spread import SCENARIOS, SEEDS, replay_scenarios, sample_times, scenario_times, statistics
@@ -128,7 +128,7 @@ def publish_case(folder, pair, config, provenance, arch, model, scope, *,
                                    medium=kind, shared_pool=pool, nominal_serialization_ns=bound, **value)
     resources = run.pop("resources")
     totals = Counter(run["totals"])
-    row = dict(architecture=arch, model=model, scope=scope, active_chips=len(rank_map),
+    row = dict(architecture=arch, model=model, scope=scope, auto_tile="tile_search" in r, active_chips=len(rank_map),
                minimum_active_chips=cap["minimum"]["global_minimum"],
                allocated_slots=placement["allocated_slots"], installed_slots=fabric.slots,
                compute_us_per_step=pure/steps/1000 if pure is not None else None,
@@ -205,28 +205,25 @@ def publish_case(folder, pair, config, provenance, arch, model, scope, *,
     return row
 
 
-def summarize(folder, rows):
+def summarize(folder, rows, *, auto_tile=None):
     with (folder/"summary.csv").open("w",encoding="utf-8",newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=rows[0])
         writer.writeheader()
         writer.writerows(rows)
-    ranges = {}
-    chart_rows = pooled_route_rows(rows, ranges)
-    svg = system_latency_svg(chart_rows, run_ids=[folder.name], ranges=ranges)
+    chart_rows = [dict(row, auto_tile=row.get("auto_tile", auto_tile)) for row in pooled_route_rows(rows)]
+    svg = system_latency_svg(chart_rows, run_ids=[folder.name])
     (folder/"latency.svg").write_text(svg, encoding="utf-8")
 
 
-def pooled_route_rows(rows, ranges):
+def pooled_route_rows(rows):
     """Each scenario has four seeds; its mean carries one quarter of the bar weight."""
     plotted = []
     for row in rows:
         if row.get("route_sample_count"):
             if row["route_sample_count"] != len(SCENARIOS) * len(SEEDS):
                 raise ValueError("Cannot pool incomplete DeepSeek route samples")
-            stats = {k: statistics([row[f"{name}_{k}_us_per_step"] for name in SCENARIOS])[k]
-                     for k in ("mean", "min", "max")}
-            ranges[row["architecture"], row["model"], row["scope"]] = (stats["min"], stats["max"])
-            row = dict(row, system_us_per_step=stats["mean"])
+            scenario_means = [row[f"{name}_mean_us_per_step"] for name in SCENARIOS]
+            row = dict(row, system_us_per_step=statistics(scenario_means)["mean"])
         plotted.append(row)
     return plotted
 
@@ -281,6 +278,7 @@ def _chart_matrix(folder, scope):
             if audit is not None and sha(path) != audit["cases"][f"{arch}/{model}"]["system_sha256"]:
                 raise ValueError(f"Changed case since acceptance: {path}")
             case = json.loads(path.read_bytes())
+            DecodeRequest(**case["request"])
             summary, provenance = case["summary"], case["provenance"]
             fingerprint = provenance["source_sha256"]
             if not fingerprint or (source is not None and source != fingerprint):
@@ -301,8 +299,11 @@ def _chart_matrix(folder, scope):
             if sha(path) != ref["sha256"]:
                 raise ValueError(f"Changed computation input: {path}")
             compute = json.loads(path.read_bytes())
+            auto_tile = "tile_search" in compute
+            if summary.get("auto_tile", auto_tile) != auto_tile:
+                raise ValueError(f"Tiling mode differs from computation input: {path}")
             settings[arch, model] = (source, case["request"], provenance["network_sha256"],
-                                     compute["source"], compute["configuration"], "tile_search" in compute)
+                                     compute["source"], compute["configuration"], auto_tile)
             if "route_scenarios" in case:
                 records = case["route_scenarios"]
                 times = scenario_times(records)
@@ -313,8 +314,8 @@ def _chart_matrix(folder, scope):
             elif "spread_offsets" in case:
                 times = sample_times(case["spread_offsets"], summary["system_us_per_step"])
                 samples[arch, model] = times
-                summary = dict(summary, system_us_per_step=statistics(times)["mean"])
-            rows.append(summary)
+                summary = dict(summary, system_us_per_step=statistics(times)["mean"], spread_sample_count=len(times))
+            rows.append(dict(summary, auto_tile=auto_tile))
     if samples and set(samples) != {(a, "deepseek_r1") for a in ARCHITECTURES}:
         raise ValueError("Incomplete spread sweep across architectures")
     if scenarios and (set(scenarios) != set(ARCHITECTURES) or samples):
@@ -337,19 +338,9 @@ def plot_system_matrices(output, backbone_folder, full_folder):
         if not start <= bb_start < bb_end <= end:
             raise ValueError(f"Backbone layer interval outside full decoder for {model}")
         layers[model] = bb_end - bb_start, end - start
-    ranges, paired = {}, {}
-    backbone = pooled_route_rows(backbone, ranges)
-    full = pooled_route_rows(full, ranges)
-    estimates = {}
-    for row in backbone:
-        arch, model = row["architecture"], row["model"]
-        value = row["system_us_per_step"]
-        sampled, total = layers[model]
-        factor = total / sampled
-        estimates[arch, model] = None if value is None else value * factor
-        limits = ranges.get((arch, model, "backbone"))
-        if limits is not None:
-            ranges[arch, model, "extrapolated"] = tuple(v * factor if v is not None else None for v in limits)
+    paired = {}
+    backbone = pooled_route_rows(backbone)
+    full = pooled_route_rows(full)
     runs = [backbone_folder.name, full_folder.name]
     for key, bb_times in bb_samples.items():
         arch, model = key
@@ -363,17 +354,7 @@ def plot_system_matrices(output, backbone_folder, full_folder):
         paired[arch] = {name: statistics(times) for name, times in series.items()}
         paired[arch]["by_offset"] = [dict(offset=i, **{name: times[i] for name,times in series.items()})
                                      for i in range(len(bb_times))]
-        for name in ("backbone", "full", "extrapolated"):
-            s = paired[arch][name]
-            ranges[arch, model, name] = (s["min"], s["max"])
-    axis = latency_axis([row["system_us_per_step"] for row in backbone + full] + list(estimates.values()) +
-                        [v for limits in ranges.values() for v in limits])
-    charts = {
-        "model_latency_backbone.svg": system_latency_svg(backbone, axis=axis, run_ids=runs[:1], ranges=ranges),
-        "model_latency_full.svg": system_latency_svg(full, axis=axis, run_ids=runs[1:], ranges=ranges),
-        "model_latency_extrapolated_vs_full.svg": system_latency_svg(
-            full, estimates=estimates, layers=layers, axis=axis, run_ids=runs, ranges=ranges),
-    }
+    charts = system_latency_charts(backbone, full, layers, runs)
     if full_scenarios:
         data = scenario_comparison(bb_scenarios, full_scenarios, bb_layers["deepseek_r1"], layers, runs)
         return publish_charts(output, charts, "route_scenario_comparison.json", data)

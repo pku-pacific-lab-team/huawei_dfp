@@ -1,9 +1,10 @@
-"""Grouped Decode cycle charts from the four architectures' timing reports."""
+"""System latency charts for the four Decode simulators."""
 import json
-from math import ceil, floor, isfinite, log10
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from math import ceil, floor, isfinite, log10
 from xml.sax.saxutils import escape
+
 
 
 ARCHITECTURES = {"ascend": "Ascend", "tpu": "TPU", "tsp": "TSP", "tsp_cim": "TSP-CIM"}
@@ -21,7 +22,7 @@ def latency_axis(values_us):
     return floor(log10(min(positive) / 1.15)), ceil(log10(max(positive) * 1.15))
 
 
-def system_latency_svg(rows, *, estimates=None, layers=None, axis=None, run_ids=(), ranges=None):
+def system_latency_svg(rows, *, estimates=None, layers=None, axis=None, run_ids=()):
     """Plot system replay times. In the comparison, the outlined bars are layer-scaled estimates."""
     scope = rows[0]["scope"]
     comparison = estimates is not None
@@ -29,8 +30,6 @@ def system_latency_svg(rows, *, estimates=None, layers=None, axis=None, run_ids=
     models = [m for m in MODELS if any(r["model"] == m for r in rows)]
     arches = [a for a in ARCHITECTURES if any(r["architecture"] == a for r in rows)]
     values = list(times.values()) + (list(estimates.values()) if comparison else [])
-    ranges = ranges or {}
-    values.extend(v for limits in ranges.values() for v in limits)
     low, high = axis or latency_axis(values)
     top, bottom = 174, 465
     def y(exponent):
@@ -38,6 +37,13 @@ def system_latency_svg(rows, *, estimates=None, layers=None, axis=None, run_ids=
 
     scope_name = "Backbone" if scope == "backbone" else "整模"
     title = "Backbone 按层外推与整模回放" if comparison else f"{scope_name} Decode 系统时延"
+    tile_modes = {row.get("auto_tile") for row in rows}
+    if tile_modes == {True}:
+        title += " · 自动分块"
+    elif tile_modes == {False}:
+        title += " · 固定分块"
+    elif tile_modes == {False, True}:
+        title += " · 混合分块设置"
     subtitle = ("外推值 = Backbone 每步系统时延 × 整模层数 / Backbone 层数" if comparison
                 else "Decode 关键路径 · 含片内计算与片间通信")
     svg = [
@@ -70,23 +76,13 @@ def system_latency_svg(rows, *, estimates=None, layers=None, axis=None, run_ids=
     def bar(x, width, arch, model, value, series):
         color = MODELS[model][1]
         row_y = y(log10(value / 1000)) if value else bottom
-        label = "缺参" if value is None else f"{value/1000:,.2f}"
+        label = "缺参" if value is None else f"{value/1000:,.3f}"
         if value is not None:
             fill = "white" if series == "extrapolated" else color
             svg.append(f'<rect class="bar" data-arch="{arch}" data-model="{model}" data-series="{series}" '
                        f'data-us-per-step="{value}" x="{x-width/2:.2f}" y="{row_y:.2f}" width="{width}" '
                        f'height="{bottom-row_y:.2f}" fill="{fill}" stroke="{color}" stroke-width="1.5">'
                        f'<title>{ARCHITECTURES[arch]} · {MODELS[model][0]} · {label} ms/步</title></rect>')
-            limits = ranges.get((arch, model, series))
-            if limits and all(v is not None for v in limits):
-                lo, hi = limits
-                upper, lower = y(log10(hi/1000)), y(log10(lo/1000))
-                svg.append(f'<path class="spread-range" data-arch="{arch}" data-model="{model}" data-series="{series}" '
-                           f'data-min-us="{lo}" data-max-us="{hi}" d="M{x-5:.2f},{upper:.2f}h10 '
-                           f'M{x:.2f},{upper:.2f}V{lower:.2f} M{x-5:.2f},{lower:.2f}h10" '
-                           f'fill="none" stroke="#262e35" stroke-width="1.8">'
-                           f'<title>{lo/1000:,.3f}–{hi/1000:,.3f} ms/步</title></path>')
-                row_y = upper
         svg.append(f'<text x="{x:.2f}" y="{row_y-8:.2f}" text-anchor="middle" font-size="13">{label}</text>')
 
     left, right = 92, 1128
@@ -114,12 +110,29 @@ def system_latency_svg(rows, *, estimates=None, layers=None, axis=None, run_ids=
                         bar(x, 72, arch, model, times[arch, model], scope)
     foot = ("外推沿用主体层的分片与通信开销；整模回放采用各自的完整分片与输入输出端点。"
             if comparison else "通信时延采用配置中的链路带宽、启动和传播参数。")
-    if any(row.get("route_sample_count") for row in rows):
-        foot = "DeepSeek 柱高为 16 条合成路由轨迹的等权均值，线段为最小至最大值。LLaMA 为单次回放。"
-    elif ranges:
-        foot = "DeepSeek 柱高为 16 种固定 spread 偏移的等权平均，误差线为最小至最大值。LLaMA 为单次回放。"
+    if any(row.get("route_sample_count") or row.get("spread_sample_count") for row in rows):
+        foot = "DeepSeek 回放时延取 16 条专家路由的等权平均值。"
+        if "llama3_70b" in models:
+            foot += "LLaMA 取单次回放时延。"
     svg.append(f'<text x="43" y="533" font-size="14" fill="#485d70">{foot}</text></g></svg>')
     return "\n".join(svg) + "\n"
+
+
+def system_latency_charts(backbone, full, layers, runs):
+    """Render both measured scopes and the layer-scaled comparison on one axis."""
+    estimates = {}
+    for row in backbone:
+        model = row["model"]
+        value = row["system_us_per_step"]
+        sampled, total = layers[model]
+        estimates[row["architecture"], model] = None if value is None else value * (total / sampled)
+    axis = latency_axis([row["system_us_per_step"] for row in backbone + full] + list(estimates.values()))
+    return {
+        "model_latency_backbone.svg": system_latency_svg(backbone, axis=axis, run_ids=runs[:1]),
+        "model_latency_full.svg": system_latency_svg(full, axis=axis, run_ids=runs[1:]),
+        "model_latency_extrapolated_vs_full.svg": system_latency_svg(
+            full, estimates=estimates, layers=layers, axis=axis, run_ids=runs),
+    }
 
 
 def report_filename(arch, model, mode, backbone, auto_tile):

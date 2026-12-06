@@ -4,12 +4,30 @@ from tempfile import TemporaryDirectory
 import unittest
 from xml.etree import ElementTree
 
+from scripts.run_models import latest_matrix
 from src.runtime.model_chart import ARCHITECTURES, MODELS, refresh_cycle_chart, report_filename, system_latency_svg
 from src.system.report import plot_system_matrices, sha, summarize
 from src.system.spread import SCENARIOS, scenario_design, spread_rows
 
 
 class ModelChartTests(unittest.TestCase):
+    def test_latest_matrix_skips_fixed_tile_runs(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, tuned in (("01-auto", True), ("02-fixed", False)):
+                folder = root / "full" / name
+                folder.mkdir(parents=True)
+                (folder / "summary.csv").touch()
+                # Older matrices only record the policy in the compute input.
+                (folder / "compute.json").write_text(json.dumps({"tile_search": {}} if tuned else {}))
+                case = {"summary": {}, "provenance": {"inputs": [{"path": "compute.json"}]}}
+                for arch in ARCHITECTURES:
+                    for model in MODELS:
+                        dest = folder / arch / model
+                        dest.mkdir(parents=True)
+                        (dest / "system.json").write_text(json.dumps(case))
+            self.assertEqual(latest_matrix(root, "full").name, "01-auto")
+
     def test_scenario_chart_pools_all_sixteen_traces(self):
         row = dict(architecture="tsp", model="deepseek_r1", scope="full",
                    system_us_per_step=900, route_sample_count=16)
@@ -18,12 +36,13 @@ class ModelChartTests(unittest.TestCase):
             for k, value in (("mean", base + 1.5), ("min", base), ("max", base + 3)):
                 row[f"{name}_{k}_us_per_step"] = value
         with TemporaryDirectory() as tmp:
-            summarize(Path(tmp), [row])
+            summarize(Path(tmp), [row], auto_tile=True)
             chart = ElementTree.parse(Path(tmp)/"latency.svg")
+            self.assertIn("自动分块", chart.find("{*}title").text)
             bars = chart.findall(".//{*}rect[@class='bar']")
             self.assertEqual([float(b.get("data-us-per-step")) for b in bars], [251.5])
-            bounds = chart.find(".//{*}path[@class='spread-range']")
-            self.assertEqual((float(bounds.get("data-min-us")), float(bounds.get("data-max-us"))), (100, 403))
+            self.assertIsNone(chart.find(".//{*}path[@class='spread-range']"))
+            self.assertIn("16 条专家路由的等权平均值", "".join(chart.getroot().itertext()))
 
     def test_physical_route_scenarios_are_paired_and_separated(self):
         from src.models.config import load_model
@@ -81,11 +100,13 @@ class ModelChartTests(unittest.TestCase):
                                     [30,34] if scope=="backbone" else [0,61])
                         row = dict(architecture=arch, model=model, scope=scope, compute_us_per_step=17,
                                    system_us_per_step=2200 if scope=="full" else 1500)
-                        case = dict(summary=row, stages=[dict(layers=interval)], request={"batch":1},
+                        case = dict(summary=row, stages=[dict(layers=interval)], request=dict(batch=1, sequence_length=4096, decode_steps=2),
                                     provenance=dict(source_sha256="source", network_sha256=arch, inputs=[dict(
                                         path=str(compute.relative_to(out/scope)), sha256=sha(compute))]))
                         (folder / "system.json").write_text(json.dumps(case), encoding="utf-8")
             bb, full, comparison = plot_system_matrices(out, out/"backbone", out/"full")
+            for path_to_chart in (bb, full, comparison):
+                self.assertIn("固定分块", ElementTree.parse(path_to_chart).find("{*}title").text)
             self.assertEqual([float(r.get("data-us-per-step")) for r in bars(bb)], [1500]*8)
             self.assertEqual([float(r.get("data-us-per-step")) for r in bars(full)], [2200]*8)
             self.assertEqual(len(bars(comparison)), 16)
@@ -95,14 +116,19 @@ class ModelChartTests(unittest.TestCase):
                 self.assertEqual(float(bar.get("data-us-per-step")), expected)
             # The same value must occupy the same height across all three charts.
             self.assertEqual(bars(bb)[0].get("height"), bars(comparison)[0].get("height"))
-            case["request"] = {"batch":2}
+            case["request"]["sequence_length"] = 42
             (folder/"system.json").write_text(json.dumps(case), encoding="utf-8")
             previous = comparison.read_bytes()
             with self.assertRaisesRegex(ValueError, "Incompatible request"):
                 plot_system_matrices(out, out/"backbone", out/"full")
             self.assertEqual(comparison.read_bytes(), previous)
 
-            case["request"] = {"batch":1}
+            case["request"].update(sequence_length=4096, batch=2)
+            (folder/"system.json").write_text(json.dumps(case), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Incompatible request"):
+                plot_system_matrices(out, out/"backbone", out/"full")
+            self.assertEqual(comparison.read_bytes(), previous)
+            case["request"]["batch"] = 1
             case["provenance"]["source_sha256"] = "another-source"
             (folder/"system.json").write_text(json.dumps(case), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "simulator source"):
@@ -121,8 +147,12 @@ class ModelChartTests(unittest.TestCase):
                                               for i, row in enumerate(routes)]
                     path.write_text(json.dumps(data), encoding="utf-8")
             bb, full, comparison = plot_system_matrices(out, out/"backbone", out/"full")
-            self.assertEqual(len(ElementTree.parse(comparison).findall(".//{*}path[@class='spread-range']")), 8)
+            for path_to_chart in (bb, full, comparison):
+                self.assertIsNone(ElementTree.parse(path_to_chart).find(".//{*}path[@class='spread-range']"))
             self.assertEqual(float(bars(bb)[1].get("data-us-per-step")), 1507.5)
+            deepseek = {b.get("data-series"): float(b.get("data-us-per-step")) for b in bars(comparison)
+                        if b.get("data-model") == "deepseek_r1" and b.get("data-arch") == "tsp"}
+            self.assertEqual(deepseek, {"extrapolated": 1507.5 * 61 / 4, "full": 2207.5})
             paired = json.loads((out/"spread_comparison.json").read_bytes())["cases"]["tsp"]
             self.assertEqual(paired["by_offset"][15]["paired_delta"], 1515*61/4-2215)
             self.assertEqual(paired["full"], dict(mean=2207.5, min=2200, max=2215))
@@ -173,4 +203,3 @@ class ModelChartTests(unittest.TestCase):
             path.unlink()
             self.assertIsNone(refresh_cycle_chart(out, backbone=True))
             self.assertIsNotNone(refresh_cycle_chart(out))
-

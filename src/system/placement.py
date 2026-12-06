@@ -209,8 +209,7 @@ def llama_resident_lower_bound(config, request, kernels, *, backbone=False):
         hidden_widths = widths(config["hidden_size"], tp)
         vocab_widths = widths(config["vocab_size"], tp)
         for rank, layout in enumerate(tp_layout(config, range(tp))):
-            dims = [layout[key][1] - layout[key][0] for key in ("query_heads", "kv_heads", "ffn_columns")]
-            block = profiles.shapes("block", tp, *dims, final_length)
+            block = profiles.shapes(*profiles.block_shape(tp, layout), final_length)
             embedding = profiles.shapes("embedding", hidden_widths[rank])
             head = profiles.shapes("head", vocab_widths[rank], rank == 0, False)
             for weight, kv, rope, emb, out in zip(resident(block, "weight"), resident(block, "kv_cache"),
@@ -254,7 +253,8 @@ def search_placements(report, config, result, simulate, hardware, budget, *, cur
     # searches. Only claim alternative capacity results under matching conditions.
     kernels = DecoderKernels(report["architecture"], hardware, "count")
     resolved = model_configuration(kernels, report["configuration"]["routing"])
-    if resolved != report["configuration"] or "tile_search" in report:
+    auto_tile = "tile_search" in report
+    if resolved != report["configuration"] or (auto_tile and not current_inputs):
         bounds.update(status="input_configuration_only",
                       reason="alternate layouts require identical hardware, execution and tile strategy")
         return
@@ -300,8 +300,8 @@ def search_placements(report, config, result, simulate, hardware, budget, *, cur
             args.update(ep=ep, etp=etp, routing=report["configuration"]["routing"])
         try:
             tsp = config["family"] == "tsp"
-            trial = simulate(request, report["architecture"], hardware,
-                             mode="timing" if tsp else "count", backbone=bb, **args)
+            trial = simulate(request, report["architecture"], hardware, auto_tile=auto_tile,
+                             mode="timing" if tsp or auto_tile else "count", backbone=bb, **args)
             if len(trial["chips"]) != n:
                 raise ValueError("Candidate inventory count mismatch")
             fabric, mapping, _ = place(trial, config)

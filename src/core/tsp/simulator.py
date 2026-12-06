@@ -58,7 +58,7 @@ class TSPSimulator:
         v = spec.values
         plan = TSPTilingEngine(spec).derive_tile_sizes(M,K,N, tile=tile, mem_slices=mem_slices,
                                                      streams=streams, reserved_bytes=reserved_bytes)
-        need = {"mem_read_bpc", "mem_write_bpc", "weight_buffer_bytes", "install_bpc", "install_propagation_cycles",
+        need = {"mem_read_bpc", "mem_write_bpc", "weight_buffer_bytes", "install_propagation_cycles",
                 "mxm_first_cycles", "mxm_row_ii", "row_io_latency_cycles"}
         # 只有 K 被分成多段时才需要 VXM 合并部分和，因此按任务决定必需的时间参数。
         if K > plan["k"]:
@@ -72,12 +72,21 @@ class TSPSimulator:
         if timed:
             read_bw = slices * v["mem_read_bpc"]
             write_bw = slices * v["mem_write_bpc"]
+            # West-side reference geometry. Stripes may occupy any selected
+            # quad, so completion uses the farthest participating SR boundary.
+            quads = [s // 4 for s in plan["mem_slices"]]
+            quad_count = math.ceil(spec.n_mem_slices_per_hemisphere / 4)
+            vxm_input_sr = 8 + quad_count + 2
+            route = {"direct_to_mem": 8 + max(quads), "mxm_to_vxm": vxm_input_sr,
+                     "vxm_to_mem": 2 + quad_count - 1 - min(quads),
+                     "psum_read_to_vxm": 2 + vxm_input_sr - (9 + min(quads)),
+                     "int32_accept_to_west_face": 4}
             derived_services = {
+                "west_writeback_route_cycles": route,
                 "stream_bytes_per_cycle": stream_bw,
                 "mem_read_bytes_per_cycle": read_bw,
                 "mem_write_bytes_per_cycle": write_bw,
                 "weight_load_peak_bytes_per_cycle": min(read_bw, stream_bw),
-                "install_bytes_per_cycle": v["install_bpc"],
                 "weight_buffer_bytes": v["weight_buffer_bytes"],
                 "vxm_row_compute_cycles": {"min": None, "max": None},
                 "vxm_row_first_cycles": {"min": None, "max": None},
@@ -120,7 +129,7 @@ class TSPSimulator:
                                        "weight_buffer", changed_bytes, v["weight_buffer_bytes"])
             peak_pending_weight_bytes = max(peak_pending_weight_bytes, changed_bytes)
             counts["mem_read_weight_bytes"] += changed_bytes
-            counts["weight_install_bytes"] += changed_bytes
+            # Keep the transfer counter for report compatibility. IW_BUFFER carries zero bytes.
             weight_groups = math.ceil(changed_bytes/width)
             counts["weight_stream_bytes"] += weight_groups*width
             counts["mem_read_activation_bytes"] += m*kp
@@ -162,19 +171,56 @@ class TSPSimulator:
                 ii = max(ii_mem,ii_stream,ii_mxm,ii_add)
                 # 首行经历完整依赖链；后续行每 II 启动。LW 在行窗口的剩余资源上预取。
                 first = v["row_io_latency_cycles"]+ca+v["mxm_first_cycles"]+co+cr+add_first+cw
-                tiles.append({"offset_mkn": [ms, ks, ns], "shape_mkn": [m, k, n], "rows": m,
+                # IW selects the bank locally while the first activation is
+                # supplied. The ACC follows IW by at least one head issue slot.
+                acc_offset = v["row_io_latency_cycles"] + ca - int(bool(changed_bytes))
+                result_offset = acc_offset + max(v["mxm_first_cycles"],
+                                                 v["install_propagation_cycles"] + 1) + co
+                psum_read_offset = None
+                if later:
+                    vxm_input = result_offset + route["mxm_to_vxm"]
+                    psum_read_offset = vxm_input - route["psum_read_to_vxm"]
+                    # One cycle of the first add is already in add_first.
+                    write_offset = (vxm_input + cr + add_first + route["int32_accept_to_west_face"] - 1
+                                    + route["vxm_to_mem"] + cw)
+                else:
+                    write_offset = result_offset + route["direct_to_mem"] + cw
+                # Offsets are relative to the issue window, after the head IW.
+                # Activation supply may start in the IW slot. LW has already completed.
+                activation_start = acc_offset - ca
+                result_start = result_offset - co
+                transfers = [
+                    (activation_start, ca, {"mem_read": kp, "stream_to_mxm": act_stream}),
+                    (result_start, co, {"stream_to_vxm": out_stream}),
+                ]
+                if later:
+                    # Collecting a result and fetching the old PSUM share one direction.
+                    # With narrow allocations their intervals can otherwise overlap.
+                    delay = max(0, result_offset - psum_read_offset)
+                    psum_read_offset += delay
+                    write_offset += delay
+                    transfers.append((psum_read_offset, cr,
+                                      {"mem_read": 4*np, "stream_to_vxm": out_stream}))
+                transfers.append((write_offset - cw, cw,
+                                  {"mem_write": 4*np, "stream_to_mxm": out_stream}))
+                tiles.append({"mxm_issue_interval": ii_mxm, "row_transfers": transfers,
+                    "offset_mkn": [ms, ks, ns], "shape_mkn": [m, k, n], "rows": m,
+                    "acc_offset": acc_offset, "psum_read_offset": psum_read_offset,
+                    "first_write_offset": write_offset, "write_service_cycles": cw,
                     "weight_bytes": changed_bytes, "weight_stream_bytes": weight_groups*width,
                     "first_row_cycles": first, "row_interval_cycles": ii,
                     "row_payload_bytes": {"mem_read": mem_read_row, "mem_write": 4*np,
                         "stream_to_mxm": act_stream+out_stream,
                         "stream_to_vxm": out_stream+(out_stream if later else 0)}})
-                max_row_ii = max(max_row_ii,ii)
+
         counts.update(useful_ops=2*M*K*N, executed_padded_ops=2*counts["mxm_mac"],
                       logical_output_bytes=4*M*N, logical_cross_k_adds=(math.ceil(K/plan["k"])-1)*M*N)
         scheduled = schedule_prefetch(tiles,
             {"mem_read": read_bw, "mem_write": write_bw,
              "stream_to_mxm": stream_bw, "stream_to_vxm": stream_bw},
-            v["install_bpc"], v["install_propagation_cycles"], v["weight_buffer_bytes"]) if timed else None
+            v["install_propagation_cycles"], v["weight_buffer_bytes"]) if timed else None
+        if timed:
+            max_row_ii = max(t["row_interval_cycles"] for t in scheduled["schedule"]["tiles"])
         cycles = scheduled["total_cycles"] if timed else None
         time_ns = cycles/spec.clock_freq_ghz if timed and spec.clock_freq_ghz is not None else None
         actions = {key: {"count": count, "unit": "MAC" if key=="mxm_mac" else "op" if key=="vxm_add_ops" else "byte",
@@ -189,9 +235,9 @@ class TSPSimulator:
                          "host_transfer_included":False,"packing_included":False},
             "policy": {"loop_order":loop_order,"selected_tile_mkn":[plan[x] for x in "mkn"],
                        "mem_slices":plan["mem_slices"],"streams_per_direction":plan["streams_per_direction"],
-                       "tail_policy":plan["tail_policy"],"inter_tile_overlap":"weight_prefetch",
+                       "tail_policy":plan["tail_policy"],"inter_tile_overlap":spec.execution["rules"]["inter_tile_overlap"],
                        "weight_load_overlap":"background", "pending_weight_slots":1,
-                       "row_pipeline":"compressed ideal steady stream; shared resource demands added before max",
+                       "row_pipeline":"per-row transfer windows with shared-port and cross-tile MXM issue constraints",
                        "vxm_budget":"explicit single-task INT32 add service; no ALU replication"},
             "memory":plan["memory"], "counts":dict(counts),"action_counts":actions,
             "timing":{"status":"analytical_estimate" if timed else "not_computed","scope":"single_hem",
@@ -208,9 +254,9 @@ class TSPSimulator:
                 "Uniform packed striping and tail masking are software assumptions, not a verified ISA layout.",
                 "MEM actions count padded payload bytes, not physical bank transactions; stream bytes are rounded to vector groups.",
                 "MEM read/write services are independent under an assumed conflict-free bank layout; bank allocation/conflicts are not simulated.",
-                "No physical stream time slots, remote MEM or supercell events. Only next-weight preparation overlaps tile computation.",
+                "West-side SR distances and an in-order local writer approximate completion. Individual collector slots, stream IDs and bank addresses are not scheduled.",
                 "One assumed finite weight buffer; LW capture has no additional port limit beyond allocated MEM/stream bandwidth.",
-                "IW uses a separate internal port and conservatively waits for prior row-window drain; exact rolling installation is not simulated.",
+                "LW, IW and ACC are assumed to travel in order at each SuperLane; capture of padded or masked tail weights is modeled by byte demand.",
                 "Padded MAC count is issued logical work; inactive-cell switching and power gating are not modeled."]}
         if report_weight_buffer:
             result["memory"]["weight_buffer"] = {"scope": "single_hem", "capacity_bytes": v["weight_buffer_bytes"],
@@ -220,14 +266,15 @@ class TSPSimulator:
             elapsed_stages = scheduled.pop("elapsed_stages")
             result["timing"].update(scheduled)
             attach_timing_breakdowns(result["timing"], elapsed=elapsed_stages)
-            result["timing"].update(model="single_hem_weight_prefetch_v1", parameters=parameters, derived_services=derived_services,
+            result["timing"].update(model="single_hem_rolling_iw_writeback_v4", parameters=parameters, derived_services=derived_services,
                 proxy_parameters=proxies,
                 assumptions=[
                     "JSON values are fixed service limits and latencies; required null services fail. Allocation-dependent values are reported separately in derived_services.",
                     "Resident-weight compute II is not total task II: MEM read/write, directional stream and VXM services remain constrained.",
-                    "LW reads each changed weight once into a single pending-block buffer. IW pays internal payload service and propagation once, without reading MEM again.",
+                    "A bank change occupies one head IW issue slot. Its tail arrives after install_propagation_cycles. Following ACC and LW waves see the new local bank selection.",
                     "LW uses residual MEM-read and stream-to-MXM bandwidth; the current row pipeline has priority. Read/write independence does not permit two full-rate reads.",
-                    "Row demand/II is reserved across the entire fill/steady/drain window, conservatively reducing prefetch opportunities. Buffer capacity and drained IW are explicit assumptions, not public timing specifications.",
+                    "All in-flight activation, result, PSUM and writeback services reserve their ports until completion. The MXM issue interval carries across tiles. Results in flight can overlap later blocks. The wall clock ends at the last ordered MEM write; matching rows across K must commit before the old PSUM read.",
+                    "The west-side route uses the farthest selected MEM quad and aligned old-PSUM delivery. The registered INT32 west face costs four cycles for the first add. Subsequent rows retain the configured hemisphere VXM service rate.",
                     "First-row transfer stages and arithmetic are serial; subsequent rows overlap independent resources using max(MEM, stream, MXM, VXM) service intervals. VXM compute is not capped by stream bandwidth again.",
                     "This is an uncalibrated estimate, not a guaranteed physical upper/lower bound. Configured model assumptions are not hardware measurements."])
             result["policy"]["vxm_budget"] = "configured or explicit single-task INT32 proxy; no ALU replication"

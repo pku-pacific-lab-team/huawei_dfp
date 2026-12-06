@@ -259,7 +259,7 @@ def case(arch, model, out):
         runs = []
         for mode in ("count", "timing"):
             file = folder / f"{arch}_{model}_{mode}.json"
-            r, comm = invoke(arch, model, file, mode)
+            r, comm = invoke(arch, model, file, mode, "--no-auto-tile")
             result = audit(model, r, comm)
             runs.append((r, comm))
         (count, cm), (timed, tm) = runs
@@ -303,6 +303,8 @@ def case(arch, model, out):
                 cycles = [c["cycles"] for c in trial["candidates"] if "cycles" in c]
                 winner = next(c for c in trial["candidates"] if c.get("cycles") == min(cycles))
                 require(winner["requested"] == trial["selected_requested"], "Wrong tile or tie break")
+                if "selected_cmem" in trial:
+                    require(winner["cmem"] == trial["selected_cmem"], "Wrong TPU CMEM path or panel size")
                 if search["selected_policy"] == "per_node":
                     require(reported[name]["local_compute_cycles"] == winner["cycles"], "Selected ledger mismatch")
         result["tile_search"] = {key: search[key] for key in ("baseline", "selected", "selected_policy",

@@ -1198,7 +1198,7 @@
       ]
     },
     "configs/hardware/tpu_v4_reference.json": {
-      "canonical_json_sha256": "d5bc23725dc180ffa5d2cbec1d4a0b94fd635b0e9a74b96aee19a3631450afb4",
+      "canonical_json_sha256": "48660c907916d5694129b8a9763ee216b88651df4f2d8368648e635ada8fa0f3",
       "parameter_count": 21,
       "status_counts": {
         "documented": 9,
@@ -2257,7 +2257,7 @@
       "execution_policy_review": {
         "status": "assumed",
         "source_id": "model_policy",
-        "decision": "Explicit analytical policies, not measured hardware behavior. CMEM starts cold with full-K A/B panels for at most cmem_groups_mn VMEM output blocks. Preserve the selected panel shape; use two slots only when capacity and remaining panels allow, otherwise one. Capacity and bandwidth are equally partitioned between TensorCores with no borrowing. If one panel does not fit, shrink groups, then report bypass if necessary. Resource-pipeline scheduling overlaps next-panel fills with inner execution and releases CMEM slots after their last input read. HBM fills and exports share one non-preemptive service; late refills are deferred until after the current output export. CMEM read and write services are independent across different live slots. Each DMA reserves both endpoints once at the minimum rate plus transfer_startup. Serial mode disables overlap. VMEM retains C across K with one or two input slots; inner output blocks remain serial. No partial-fill consumption, cross-outer/task retention, OCI/bank conflicts, physical layout or XLA mapping. CLI/API overrides, effective mode and slot counts are reported.",
+        "decision": "The reference fill_drain rule charges rows+columns-2 on the first K block of a single-wave output. Subsequent K boundaries waive the entire allowance even across operand stalls. Multi-wave output tiles pay per wave. Partial-sum traffic and DMA waits are charged separately. This timing assumption has no TPU v4 instruction-level calibration. CMEM starts cold with full-K A/B panels for at most cmem_groups_mn VMEM output blocks. Preserve the selected panel shape; use two slots only when capacity and remaining panels allow, otherwise one. Capacity and bandwidth are equally partitioned between TensorCores with no borrowing. If one panel does not fit, shrink groups, then report bypass if necessary. Resource-pipeline scheduling overlaps next-panel fills with inner execution and releases CMEM slots after their last input read. HBM fills and exports share one non-preemptive service; late refills are deferred until after the current output export. CMEM read and write services are independent across different live slots. Each DMA reserves both endpoints once at the minimum rate plus transfer_startup. Serial mode disables overlap. VMEM retains C across K with one or two input slots; inner output blocks remain serial. No partial-fill consumption, cross-outer/task retention, OCI/bank conflicts, physical layout or XLA mapping. CLI/API overrides, effective mode and slot counts are reported.",
         "configuration": {
           "scope": "single_tensorcore",
           "resident_boundary": "HBM",
@@ -2273,14 +2273,14 @@
             "transfer_startup": 0
           },
           "rules": {
-            "fill_drain": "rows_plus_columns_minus_two",
+            "fill_drain": "once_per_single_wave_output",
             "output_blocks": "serial",
             "input_sharing": "ideal_within_block"
           },
           "status": "assumed",
           "source": "Project analytical execution policy; ARCHITECTURE.md execution contract",
-          "version": "2026-11-18 CMEM capacity-aware prefetch execution v2",
-          "conditions": "Explicit analytical policies, not measured hardware behavior. CMEM starts cold with full-K A/B panels for at most cmem_groups_mn VMEM output blocks. Preserve the selected panel shape; use two slots only when capacity and remaining panels allow, otherwise one. Capacity and bandwidth are equally partitioned between TensorCores with no borrowing. If one panel does not fit, shrink groups, then report bypass if necessary. Resource-pipeline scheduling overlaps next-panel fills with inner execution and releases CMEM slots after their last input read. HBM fills and exports share one non-preemptive service; late refills are deferred until after the current output export. CMEM read and write services are independent across different live slots. Each DMA reserves both endpoints once at the minimum rate plus transfer_startup. Serial mode disables overlap. VMEM retains C across K with one or two input slots; inner output blocks remain serial. No partial-fill consumption, cross-outer/task retention, OCI/bank conflicts, physical layout or XLA mapping. CLI/API overrides, effective mode and slot counts are reported.",
+          "version": "2026-12-04 single-wave output fill/drain amortized across K",
+          "conditions": "The reference fill_drain rule charges rows+columns-2 on the first K block of a single-wave output. Subsequent K boundaries waive the entire allowance even across operand stalls. Multi-wave output tiles pay per wave. Partial-sum traffic and DMA waits are charged separately. This timing assumption has no TPU v4 instruction-level calibration. CMEM starts cold with full-K A/B panels for at most cmem_groups_mn VMEM output blocks. Preserve the selected panel shape; use two slots only when capacity and remaining panels allow, otherwise one. Capacity and bandwidth are equally partitioned between TensorCores with no borrowing. If one panel does not fit, shrink groups, then report bypass if necessary. Resource-pipeline scheduling overlaps next-panel fills with inner execution and releases CMEM slots after their last input read. HBM fills and exports share one non-preemptive service; late refills are deferred until after the current output export. CMEM read and write services are independent across different live slots. Each DMA reserves both endpoints once at the minimum rate plus transfer_startup. Serial mode disables overlap. VMEM retains C across K with one or two input slots; inner output blocks remain serial. No partial-fill consumption, cross-outer/task retention, OCI/bank conflicts, physical layout or XLA mapping. CLI/API overrides, effective mode and slot counts are reported.",
           "cmem_mode": "tiled",
           "cmem_groups_mn": [
             4,
@@ -2296,6 +2296,10 @@
           {
             "source_id": "tpu_cim_mapping_paper",
             "locator": "PDF p4, section III-C and Fig.5: CMEM/VMEM tiling and double buffering as mapping choices; not measured TPU v4 compiler scheduling."
+          },
+          {
+            "source_id": "model_policy",
+            "locator": "src/core/tpu/pipeline.py and tests/tpu/test_count.py, TPUTimingTest.test_single_wave_k_boundary_allowance_and_legacy_gate. The test checks the assumed 84 x 254 service cycles on the LLaMA gate against the per-wave policy. It does not establish instruction timing on silicon."
           }
         ]
       },
@@ -2363,6 +2367,51 @@
               4
             ]
           }
+        },
+        {
+          "status": "assumed",
+          "source_id": "model_policy",
+          "decision": "Explicit analytical policies, not measured hardware behavior. CMEM starts cold with full-K A/B panels for at most cmem_groups_mn VMEM output blocks. Preserve the selected panel shape; use two slots only when capacity and remaining panels allow, otherwise one. Capacity and bandwidth are equally partitioned between TensorCores with no borrowing. If one panel does not fit, shrink groups, then report bypass if necessary. Resource-pipeline scheduling overlaps next-panel fills with inner execution and releases CMEM slots after their last input read. HBM fills and exports share one non-preemptive service; late refills are deferred until after the current output export. CMEM read and write services are independent across different live slots. Each DMA reserves both endpoints once at the minimum rate plus transfer_startup. Serial mode disables overlap. VMEM retains C across K with one or two input slots; inner output blocks remain serial. No partial-fill consumption, cross-outer/task retention, OCI/bank conflicts, physical layout or XLA mapping. CLI/API overrides, effective mode and slot counts are reported.",
+          "configuration": {
+            "scope": "single_tensorcore",
+            "resident_boundary": "HBM",
+            "schedule": "resource_pipeline",
+            "default_tile_mkn": [
+              256,
+              128,
+              256
+            ],
+            "buffer_slots": 2,
+            "weight_load_overlap": "serialized",
+            "fixed_latency_cycles": {
+              "transfer_startup": 0
+            },
+            "rules": {
+              "fill_drain": "rows_plus_columns_minus_two",
+              "output_blocks": "serial",
+              "input_sharing": "ideal_within_block"
+            },
+            "status": "assumed",
+            "source": "Project analytical execution policy; ARCHITECTURE.md execution contract",
+            "version": "2026-11-18 CMEM capacity-aware prefetch execution v2",
+            "conditions": "Explicit analytical policies, not measured hardware behavior. CMEM starts cold with full-K A/B panels for at most cmem_groups_mn VMEM output blocks. Preserve the selected panel shape; use two slots only when capacity and remaining panels allow, otherwise one. Capacity and bandwidth are equally partitioned between TensorCores with no borrowing. If one panel does not fit, shrink groups, then report bypass if necessary. Resource-pipeline scheduling overlaps next-panel fills with inner execution and releases CMEM slots after their last input read. HBM fills and exports share one non-preemptive service; late refills are deferred until after the current output export. CMEM read and write services are independent across different live slots. Each DMA reserves both endpoints once at the minimum rate plus transfer_startup. Serial mode disables overlap. VMEM retains C across K with one or two input slots; inner output blocks remain serial. No partial-fill consumption, cross-outer/task retention, OCI/bank conflicts, physical layout or XLA mapping. CLI/API overrides, effective mode and slot counts are reported.",
+            "cmem_mode": "tiled",
+            "cmem_groups_mn": [
+              4,
+              4
+            ],
+            "cmem_buffer_slots": 2
+          },
+          "evidence": [
+            {
+              "source_id": "tpu_v4i_paper",
+              "locator": "PDF pp7,10: concurrent DMA, progress synchronization, independent CMEM read/write and XLA HBM prefetch. Direction ratio remains a v4i-derived assumption; absolute baseline now comes from the libtpu v4 shared-memory configuration."
+            },
+            {
+              "source_id": "tpu_cim_mapping_paper",
+              "locator": "PDF p4, section III-C and Fig.5: CMEM/VMEM tiling and double buffering as mapping choices; not measured TPU v4 compiler scheduling."
+            }
+          ]
         }
       ],
       "parameter_usage_review": {
@@ -2611,7 +2660,7 @@
       ]
     },
     "configs/hardware/tsp.json": {
-      "canonical_json_sha256": "7ca06a1bd957ed8fdfe9a24d6a1633e82f105429527a66b1d75a93f0358d1829",
+      "canonical_json_sha256": "aabea0b4e3fc33c5b15ca61f6fa37816bb4722e06dfe79b6a50c955e0f62a285",
       "parameter_count": 30,
       "status_counts": {
         "documented": 18,
@@ -2902,16 +2951,22 @@
             {
               "source_id": "tsp_weight_prefetch_policy",
               "locator": "ARCHITECTURE.md#tsp-weight-prefetch",
-              "summary": "One finite pending block, residual shared read/stream service, and conservative drained internal IW; explicit assumptions."
+              "summary": "One pending LW slot and shared read/stream service. Ordered local IW/ACC waves and overlap with in-flight writes are analytical assumptions."
+            },
+            {
+              "source_id": "tsp_design",
+              "locator": "https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/e616e45fd487ef0c07ff4f061c75280279359bd7/docs/hardware/microarchitecture/mxm_microarchitecture.md#L530-L559",
+              "summary": "IW_BUFFER switches active-bank ownership, whereas IW_STREAM writes the active bank from a stream. The GEMM uses LW and IW_BUFFER."
             }
           ],
-          "decision": "Internal weight-buffer-to-array IW service: 10240 B/cycle per hemisphere, independent of allocated MEM and stream bandwidth. Assumed port limit, not measured. LW separately reads the weights into the buffer; IW does not read MEM again.",
+          "decision": "Legacy schema-9 parameter for the former internal copy timing. LW fills the inactive banks. IW_BUFFER carries no weight payload, so GEMM does not consume this rate.",
           "prior_hardware_disposition": {
             "result": "unresolved",
             "status": "unknown",
             "decision": "LW wave/rough full-plane loading schedule is documented, but a calibrated install-only throughput for the model hemisphere allocation is not specified."
           },
-          "prior_combined_service_decision": "Fixed installation-port ceiling: 32 * 320 = 10240 B/cycle. Runtime effective bandwidth is min(this ceiling, allocated MEM read service, allocated stream bandwidth). Resource allocation does not change this value. Explicit analytical assumption, not hardware calibration."
+          "prior_combined_service_decision": "Fixed installation-port ceiling: 32 * 320 = 10240 B/cycle. Runtime effective bandwidth is min(this ceiling, allocated MEM read service, allocated stream bandwidth). Resource allocation does not change this value. Explicit analytical assumption, not hardware calibration.",
+          "prior_internal_copy_decision": "Internal weight-buffer-to-array IW service: 10240 B/cycle per hemisphere, independent of allocated MEM and stream bandwidth. Assumed port limit, not measured. LW separately reads the weights into the buffer; IW does not read MEM again."
         },
         "parameters.install_propagation_cycles": {
           "result": "explicit_model_assumption",
@@ -2931,16 +2986,22 @@
             {
               "source_id": "tsp_weight_prefetch_policy",
               "locator": "ARCHITECTURE.md#tsp-weight-prefetch",
-              "summary": "One finite pending block, residual shared read/stream service, and conservative drained internal IW; explicit assumptions."
+              "summary": "One pending LW slot and shared read/stream service. Ordered local IW/ACC waves and overlap with in-flight writes are analytical assumptions."
+            },
+            {
+              "source_id": "tsp_design",
+              "locator": "https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/e616e45fd487ef0c07ff4f061c75280279359bd7/docs/hardware/microarchitecture/mxm_microarchitecture.md#L530-L559",
+              "summary": "IW_BUFFER switches active-bank ownership, whereas IW_STREAM writes the active bank from a stream. The GEMM uses LW and IW_BUFFER."
             }
           ],
-          "decision": "Assumed fixed IW propagation allowance of 19 cycles per changed weight block, in addition to ceil(payload/install_bpc). IW conservatively waits for the previous row window to drain. Public BERT results can hide installation latency; this model does not claim exact rolling IW timing.",
+          "decision": "Head-to-tail travel of the IW_BUFFER wave. The first local ACC may follow the selector by one cycle. Later lanes see both commands in order; writeback readiness is checked separately.",
           "prior_hardware_disposition": {
             "result": "unresolved",
             "status": "unknown",
             "decision": "A roughly 40-cycle full loading wave includes propagation and is not the model install first-result parameter."
           },
-          "prior_combined_service_decision": "Fixed installation propagation allowance: 20 SuperLanes - 1 = 19 cycles. Charged once per weight installation. Payload service, including the first group, is calculated separately from effective bandwidth. Not an end-to-end first-result latency. Explicit analytical assumption, not hardware calibration."
+          "prior_combined_service_decision": "Fixed installation propagation allowance: 20 SuperLanes - 1 = 19 cycles. Charged once per weight installation. Payload service, including the first group, is calculated separately from effective bandwidth. Not an end-to-end first-result latency. Explicit analytical assumption, not hardware calibration.",
+          "prior_internal_copy_decision": "Assumed fixed IW propagation allowance of 19 cycles per changed weight block, in addition to ceil(payload/install_bpc). IW conservatively waits for the previous row window to drain. Public BERT results can hide installation latency; this model does not claim exact rolling IW timing."
         },
         "parameters.mxm_first_cycles": {
           "result": "explicit_model_assumption",
@@ -3162,7 +3223,7 @@
             {
               "source_id": "tsp_weight_prefetch_policy",
               "locator": "ARCHITECTURE.md#tsp-weight-prefetch",
-              "summary": "One finite pending block, residual shared read/stream service, and conservative drained internal IW; explicit assumptions."
+              "summary": "One pending LW slot and shared read/stream service. Ordered local IW/ACC waves and overlap with in-flight writes are analytical assumptions."
             }
           ],
           "decision": "One pending INT8 weight block per hemisphere: 2 planes * 320 * 320 bytes = 204800 bytes (200 KiB). Buffer existence and overlapping weight preparation are documented; capacity is a modeling assumption, not a published SRAM size. Separate from resident A/B/C MEM allocation and not added to physical SRAM inventory. No extra LW capture-port limit beyond allocated MEM/stream service."
@@ -3467,7 +3528,7 @@
       "execution_policy_review": {
         "status": "assumed",
         "source_id": "model_policy",
-        "decision": "Finite one-pending-block background LW replaces the native serial path. Public sources support overlap; capacity, residual fluid scheduling, unconstrained capture beyond MEM/stream, and drained IW remain assumed. buffer_slots refers only to resident MEM allocation.",
+        "decision": "One resident A/B/C allocation and one finite pending LW. LW uses residual MEM-read and stream bandwidth. Each IW takes one head issue slot and propagates through the SuperLanes. Independent tiles can issue during prior writeback; ordered MEM writes and same-output PSUM reads constrain launch. West-side route distances use the farthest selected quad. Aggregate bandwidth, masked weight tails, collector slots and conflict-free bank placement remain analytical assumptions.",
         "configuration": {
           "scope": "single_hem",
           "resident_boundary": "local_MEM",
@@ -3481,13 +3542,13 @@
           "weight_load_overlap": "background",
           "fixed_latency_cycles": {},
           "rules": {
-            "inter_tile_overlap": "weight_prefetch",
+            "inter_tile_overlap": "weight_prefetch_and_writeback",
             "mem_read_write": "independent_assumed_conflict_free"
           },
           "status": "assumed",
           "source": "Answer Fast III-C (https://arxiv.org/pdf/2206.11062#page=5); Hot Chips 34 ISA; ARCHITECTURE.md#tsp-weight-prefetch",
-          "version": "2026-11-18 finite one-block weight prefetch v1",
-          "conditions": "One resident A/B/C allocation (buffer_slots=1), plus one pending weight block bounded by weight_buffer_bytes. LW uses residual MEM-read and stream-to-MXM service while rows execute; all reads contend. Writes have an independent budget under assumed conflict-free bank placement. Current rows have priority; row demand/II is reserved across fill and drain as well as steady state. IW consumes only internal install service after prior tile drain and LW completion; the pending slot releases at IW end. One-block capacity, fluid bandwidth reservations, no extra LW capture-port bottleneck and drained IW are explicit analytical assumptions, not measured hardware timing."
+          "version": "2026-12-05 rolling IW and local MEM writeback v3",
+          "conditions": "One resident A/B/C allocation and one finite pending LW. LW uses residual MEM-read and stream bandwidth. Each IW takes one head issue slot and propagates through the SuperLanes. Independent tiles can issue during prior writeback; ordered MEM writes and same-output PSUM reads constrain launch. West-side route distances use the farthest selected quad. Aggregate bandwidth, masked weight tails, collector slots and conflict-free bank placement remain analytical assumptions."
         },
         "mem_concurrency_evidence": [
           {
@@ -3522,7 +3583,11 @@
           {
             "source_id": "tsp_weight_prefetch_policy",
             "locator": "ARCHITECTURE.md#tsp-weight-prefetch",
-            "summary": "One finite pending block, residual shared read/stream service, and conservative drained internal IW; explicit assumptions."
+            "summary": "One pending LW slot and shared read/stream service. Ordered local IW/ACC waves and overlap with in-flight writes are analytical assumptions."
+          },
+          {
+            "source_id": "tsp_design",
+            "locator": "https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/e616e45fd487ef0c07ff4f061c75280279359bd7/docs/hardware/microarchitecture/mxm_microarchitecture.md#L530-L559"
           }
         ]
       },
@@ -3545,6 +3610,70 @@
           "hardware_schema_after": 9,
           "report_schema_after": 10,
           "scope": "Display-only fields removed from active input and reports; execution and service formulas unchanged."
+        }
+      ],
+      "prior_execution_policy_reviews": [
+        {
+          "status": "assumed",
+          "source_id": "model_policy",
+          "decision": "Finite one-pending-block background LW replaces the native serial path. Public sources support overlap; capacity, residual fluid scheduling, unconstrained capture beyond MEM/stream, and drained IW remain assumed. buffer_slots refers only to resident MEM allocation.",
+          "configuration": {
+            "scope": "single_hem",
+            "resident_boundary": "local_MEM",
+            "schedule": "row_pipeline",
+            "default_tile_mkn": [
+              320,
+              320,
+              640
+            ],
+            "buffer_slots": 1,
+            "weight_load_overlap": "background",
+            "fixed_latency_cycles": {},
+            "rules": {
+              "inter_tile_overlap": "weight_prefetch",
+              "mem_read_write": "independent_assumed_conflict_free"
+            },
+            "status": "assumed",
+            "source": "Answer Fast III-C (https://arxiv.org/pdf/2206.11062#page=5); Hot Chips 34 ISA; ARCHITECTURE.md#tsp-weight-prefetch",
+            "version": "2026-11-18 finite one-block weight prefetch v1",
+            "conditions": "One resident A/B/C allocation (buffer_slots=1), plus one pending weight block bounded by weight_buffer_bytes. LW uses residual MEM-read and stream-to-MXM service while rows execute; all reads contend. Writes have an independent budget under assumed conflict-free bank placement. Current rows have priority; row demand/II is reserved across fill and drain as well as steady state. IW consumes only internal install service after prior tile drain and LW completion; the pending slot releases at IW end. One-block capacity, fluid bandwidth reservations, no extra LW capture-port bottleneck and drained IW are explicit analytical assumptions, not measured hardware timing."
+          },
+          "mem_concurrency_evidence": [
+            {
+              "source_id": "asap2022",
+              "section": "II-B TSP Architecture, PDF page 2",
+              "summary": "Opposite-bank read/write concurrency; one 320-byte vector per direction per cycle."
+            },
+            {
+              "source_id": "hotchips2022",
+              "section": "MEM, slide 30",
+              "summary": "Two banks can read and write one physical vector each per cycle."
+            },
+            {
+              "source_id": "tsp_mem_concurrency_policy",
+              "locator": "ARCHITECTURE.md#tsp-mem-concurrency",
+              "summary": "Assume conflict-free bank placement; retain read/read contention, dependencies and stream limits. No per-bank allocation or capacity validation."
+            }
+          ],
+          "weight_prefetch_evidence": [
+            {
+              "source_id": "asap2022",
+              "section": "III-C Self-Attention Block, PDF page 5",
+              "public_url": "https://arxiv.org/pdf/2206.11062#page=5",
+              "summary": "Same MXM plane loads pass i weights while executing pass i-1; the BERT schedule hides installation latency."
+            },
+            {
+              "source_id": "hotchips2022",
+              "section": "Instruction Set, slide 25",
+              "public_url": "https://hc34.hotchips.org/assets/program/conference/day2/Machine%20Learning/HotChips34%20-%20Groq%20-%20Abts%20-%20final.pdf#page=25",
+              "summary": "LW writes the weight buffer; IW installs from streams or the buffer into the array."
+            },
+            {
+              "source_id": "tsp_weight_prefetch_policy",
+              "locator": "ARCHITECTURE.md#tsp-weight-prefetch",
+              "summary": "One finite pending block, residual shared read/stream service, and conservative drained internal IW; explicit assumptions."
+            }
+          ]
         }
       ]
     },

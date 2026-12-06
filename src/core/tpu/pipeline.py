@@ -8,6 +8,13 @@ from fractions import Fraction
 from math import ceil
 
 
+def subsequent_k_fill_drain_waves(waves, rule):
+    """A single wave keeps the same output subtiles on the same MXUs across K."""
+    if rule == "once_per_single_wave_output" and waves == 1:
+        return 0
+    return waves
+
+
 def pipeline_cycles(spec, workload, plan, slots, *, input_bpc=None, block_details=False):
     v = spec.values
     clock = Fraction(str(v["clock_hz"]))
@@ -33,6 +40,9 @@ def pipeline_cycles(spec, workload, plan, slots, *, input_bpc=None, block_detail
         for n, nr in sizes(workload.N, plan.n):
             blocks = ceil(workload.K / plan.k)
             waves = ceil(ceil(m/rows) * ceil(n/cols) / mxus)
+            array_latency = rows + cols - 2
+            first_fill = waves * array_latency
+            later_fill = subsequent_k_fill_drain_waves(waves, spec.execution["rules"]["fill_drain"]) * array_latency
             source_free = vfree = xfree = ready = 0
             busy = dict.fromkeys(busy_total, 0)
 
@@ -80,7 +90,7 @@ def pipeline_cycles(spec, workload, plan, slots, *, input_bpc=None, block_detail
                 transfer((m+n)*k, earliest=ready)
                 if i:
                     transfer(4*m*n)
-                compute = waves*(ceil(k/rate)+rows+cols-2)
+                compute = waves * ceil(k/rate) + (first_fill if i == 0 else later_fill)
                 xfree = max(xfree, vfree)+compute
                 busy["mxu"] += compute
                 # A second input slot permits next-K DMA during current compute.

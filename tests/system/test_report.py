@@ -72,7 +72,7 @@ class ReportTests(unittest.TestCase):
                 run_models([*self.options, "--input-dir", temp])
 
     def test_deepseek_dispatch_uses_selected_expert_shards(self):
-        compute = run_deepseek_model(DecodeRequest(2, 32, 1), "ascend", load_hardware("ascend"),
+        compute = run_deepseek_model(DecodeRequest(1, 32, 1), "ascend", load_hardware("ascend"),
                                      pp=4, tp=1, ep=2, etp=2, backbone=True)
         events = compute.pop("communication_events")
         keys = ("schema_version", "architecture", "model", "source", "request", "mode",

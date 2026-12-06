@@ -1,4 +1,4 @@
-"""Run the four architectures and plot grouped Decode cycles for both models."""
+"""Run four-architecture Decode simulations and plot network-inclusive system latency."""
 import argparse
 from datetime import datetime, timezone
 import json
@@ -14,8 +14,8 @@ from src.models.chip import load_hardware
 from src.models.config import DecodeRequest
 from src.models.deepseek_model import run_deepseek_model
 from src.models.llama_model import run_llama_model
-from src.runtime.model_chart import ARCHITECTURES, MODELS, refresh_cycle_chart, report_filename
-from src.runtime.model_cli import write_model_reports
+from src.runtime.model_chart import refresh_cycle_chart, ARCHITECTURES, MODELS, report_filename
+from src.runtime.model_cli import add_auto_tile_argument, write_model_reports
 from src.system.placement import compact_full_stages
 from src.system.report import plot_system_matrices, publish_case, snapshot, summarize
 from src.system.topology import CONFIG_DIR, load_config
@@ -27,9 +27,20 @@ SIMULATORS = {"llama3_70b": run_llama_model, "deepseek_r1": run_deepseek_model}
 def latest_matrix(root, scope):
     for summary in sorted((root / scope).glob("*/summary.csv"), reverse=True):
         folder = summary.parent
-        if all((folder / arch / model / "system.json").is_file() for arch in ARCHITECTURES for model in MODELS):
+        cases = [folder / arch / model / "system.json" for arch in ARCHITECTURES for model in MODELS]
+        if not all(path.is_file() for path in cases):
+            continue
+        for path in cases:
+            case = json.loads(path.read_bytes())
+            auto_tile = case["summary"].get("auto_tile")
+            if auto_tile is None:
+                compute = folder / case["provenance"]["inputs"][0]["path"]
+                auto_tile = "tile_search" in json.loads(compute.read_bytes())
+            if not auto_tile:
+                break
+        else:
             return folder
-    raise ValueError(f"No complete {scope} system matrix under {root}")
+    raise ValueError(f"No complete auto-tiled {scope} system matrix under {root}")
 
 
 def system_matrix(args):
@@ -40,6 +51,7 @@ def system_matrix(args):
     dest = parent / run_id
     source = snapshot(ROOT)
     override = json.loads(args.mapping.read_bytes()) if args.mapping else None
+    auto_tile = args.auto_tile is not False
     rows = []
     with TemporaryDirectory(dir=parent) as scratch:
         work = Path(scratch) / run_id
@@ -48,15 +60,19 @@ def system_matrix(args):
             spec = load_hardware(arch)
             config = load_config(arch, args.config_dir)
             for model in ([args.model] if args.model else MODELS):
-                filename = report_filename(arch, model, "timing", args.backbone, args.auto_tile)
+                filename = report_filename(arch, model, "timing", args.backbone, auto_tile)
                 if args.input_dir:
                     pair = args.input_dir.resolve() / filename
+                    if args.auto_tile is None and not pair.exists():
+                        legacy = pair.with_name(report_filename(arch, model, "timing", args.backbone, False))
+                        if legacy.is_file():
+                            pair = legacy
                 else:
                     pair = work / "inputs" / filename
                     request = DecodeRequest.for_model(model, batch=1, sequence_length=None, decode_steps=2)
                     stages = None if args.backbone else compact_full_stages(model, arch)
                     report = SIMULATORS[model](request, arch, spec, stages=stages,
-                                               backbone=args.backbone, auto_tile=args.auto_tile)
+                                               backbone=args.backbone, auto_tile=auto_tile)
                     write_model_reports(report, pair, pair.with_suffix(".communication.json"))
                     del report
                 provenance = dict(**source, run_id=run_id, input_origin=("external_pair_no_source_snapshot"
@@ -77,13 +93,13 @@ def system_matrix(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backbone", action="store_true", help="Run the LLaMA 80-layer and DeepSeek 4-MoE-layer presets")
-    parser.add_argument("--auto-tile", action="store_true", help="Compare software tiles before plotting")
+    add_auto_tile_argument(parser)
     parser.add_argument("--output-dir", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--system", action="store_true", help="Replay physical communication")
     mode.add_argument("--plot-system", nargs="*", type=Path, metavar="RUN_DIR",
                       help="Plot both system matrices and the layer-scaled comparison. "
-                           "Defaults to the latest complete matrices; optionally give backbone and full run directories.")
+                           "Defaults to the latest complete auto-tiled matrices; optionally give backbone and full run directories.")
     parser.add_argument("--arch", choices=ARCHITECTURES)
     parser.add_argument("--model", choices=MODELS)
     parser.add_argument("--config-dir", type=Path, default=CONFIG_DIR)
@@ -93,7 +109,7 @@ def main(argv=None):
     parser.add_argument("--input-dir", type=Path, help="Reuse existing pairs of Issue #4 timing reports")
     args = parser.parse_args(argv)
     if args.plot_system is not None:
-        if (args.backbone or args.arch or args.model or args.auto_tile or args.input_dir or args.mapping
+        if (args.backbone or args.arch or args.model or args.auto_tile is not None or args.input_dir or args.mapping
                 or args.chip_budget is not None):
             parser.error("--plot-system reads two existing matrices; simulation options require --system")
         if len(args.plot_system) not in (0, 2):
@@ -116,16 +132,17 @@ def main(argv=None):
     if args.mapping or args.input_dir or args.chip_budget is not None or args.arch or args.model:
         parser.error("System-mode options require --system")
     args.output_dir = args.output_dir or ROOT / "results" / "issue4"
+    auto_tile = args.auto_tile is not False
     for arch in ARCHITECTURES:
         spec = load_hardware(arch)
         for model, simulate in (("llama3_70b", run_llama_model), ("deepseek_r1", run_deepseek_model)):
             request = DecodeRequest.for_model(model, batch=1, sequence_length=None, decode_steps=2)
-            report = simulate(request, arch, spec, backbone=args.backbone, auto_tile=args.auto_tile)
-            output = args.output_dir / report_filename(arch, model, "timing", args.backbone, args.auto_tile)
+            report = simulate(request, arch, spec, backbone=args.backbone, auto_tile=auto_tile)
+            output = args.output_dir / report_filename(arch, model, "timing", args.backbone, auto_tile)
             write_model_reports(report, output, output.with_suffix(".communication.json"))
             print(f"{arch} | {model} | {report['critical_path_cycles']:,} cycles | {output}", flush=True)
             del report
-    chart = refresh_cycle_chart(args.output_dir, backbone=args.backbone, auto_tile=args.auto_tile)
+    chart = refresh_cycle_chart(args.output_dir, backbone=args.backbone, auto_tile=auto_tile)
     if chart is None:
         parser.exit(1, "Could not plot eight comparable timing reports.\n")
     print(chart)
