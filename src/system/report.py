@@ -16,6 +16,7 @@ from ..models.deepseek_schedule import schedule_with_graphs
 from ..models.llama_schedule import model_schedule
 
 from ..runtime.model_chart import ARCHITECTURES, MODELS, system_latency_charts, system_latency_svg
+from .energy import LinkTraffic, summarize_system_energy
 from .placement import place, replay_capacity, search_placements
 from .replay import Replay
 from .spread import SCENARIOS, SEEDS, replay_scenarios, sample_times, scenario_times, statistics
@@ -98,10 +99,12 @@ def publish_case(folder, pair, config, provenance, arch, model, scope, *,
     events = check_pair(r, network, arch, model, scope)
     fabric, rank_map, placement = place(r, config, mapping, chip_budget)
     replay = Replay(r, events, fabric, rank_map)
+    link_traffic = LinkTraffic(fabric, rank_map)
     folder.mkdir(parents=True, exist_ok=True)
     action_file = folder/"actions.jsonl"
     with action_file.open("w", encoding="utf-8", newline="\n") as stream:
         def write(row):
+            link_traffic.record(row)
             stream.write(json.dumps(row, separators=(",",":"), allow_nan=False)+"\n")
         run = replay.run(write)
     del replay
@@ -142,16 +145,24 @@ def publish_case(folder, pair, config, provenance, arch, model, scope, *,
     accounting = dict(endpoint_read_bytes=totals["endpoint_tx_bytes"],
                       endpoint_write_bytes=totals["endpoint_tx_bytes"], int32_adds=totals["int32_adds"],
                       reduction_read_bytes=8*totals["int32_adds"], reduction_write_bytes=4*totals["int32_adds"],
-                      link_payload_byte_hops=totals["hop_payload_bytes"], energy_joules=None,
-                      area_mm2=None, coefficient_status="requires Issue #5 coefficients; area basis installed slots")
+                      link_payload_byte_hops=totals["hop_payload_bytes"], area_mm2=None, area_basis="installed_slots")
     if fabric.family == "tsp":
         transit = totals["hop_payload_bytes"]-totals["endpoint_tx_bytes"]
         accounting.update(transit_sram_read_bytes=transit,transit_sram_write_bytes=transit,
                           c2c_frame_byte_hops=run["frame_byte_hops"])
+    energy = summarize_system_energy(r, accounting, link_traffic, cap["level"], ns)
+    communication = energy["communication"]
+    accounting.update(energy_joules=communication["modeled_energy_joules"],
+                      coefficient_status=communication["status"])
+    row.update(chip_energy_joules=energy["chip"]["modeled_energy_joules"],
+               communication_energy_joules=communication["modeled_energy_joules"],
+               modeled_energy_joules=energy["modeled_energy_joules"],
+               modeled_energy_joules_per_token=energy["modeled_energy_joules_per_token"],
+               average_modeled_power_w=energy["average_modeled_power_w"], energy_status=energy["status"])
     case = dict(schema_version=2, summary=row, request=r["request"], placement=placement, stages=r["stages"],
                 capacity=cap, network=config, compute_and_network=run, directed_links=used_links,
                 shared_and_endpoint_resources={k:v for k,v in resources.items() if not k.startswith("link:")},
-                event_kinds=dict(Counter(e["kind"] for e in events)), action_counts=accounting,
+                event_kinds=dict(Counter(e["kind"] for e in events)), action_counts=accounting, energy=energy,
                 nominal_network_lower_bound_ns=nominal_bound_ns,
                 nominal_bound_basis="maximum directed-link payload / nominal directional bandwidth",
                 external_selection="outside timing" if scope=="full" else "hidden-state output",

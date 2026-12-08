@@ -34,6 +34,8 @@ def source_snapshot(root):
                           ("hardware", ("ascend910_reference", "tpu_v4_reference", "tsp", "tsp_cim", "cim_macro")),
                           ("execution", ("blocks", "vector", "attention"))):
         paths.extend(root / "configs" / folder / (name + ".json") for name in names)
+    paths.extend(root.glob("configs/energy/profiles/*.json"))
+    paths.append(root / "configs/energy/action_mapping.json")
     files = fingerprints((p for p in paths if p.is_file()), root)
     manifest = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
     return {"sha256": hashlib.sha256(manifest).hexdigest(), "files": files}

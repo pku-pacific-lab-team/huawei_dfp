@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "coefficients": [
+    {
+      "value": 3.2,
+      "unit": "pJ/bit",
+      "origin": "literature_proxy",
+      "target_evidence": "source_operating_point",
+      "source": {
+        "url": "https://doi.org/10.23919/VLSITECHNOLOGYANDCIR65189.2025.11075116",
+        "reference": "Javadi, Lin and Anand, IEEE Symposium on VLSI Technology and Circuits 2025",
+        "process_nm": 16,
+        "signaling": "NRZ",
+        "bit_rate_gbps": 25,
+        "channel_loss_db": 47
+      },
+      "count_basis": "payload_byte_hops",
+      "count_multiplier": 8,
+      "includes": "One electrical transmitter and one electrical receiver per directed hop.",
+      "excludes": "Additional protocol and encoding bits, memory endpoint traffic, reduction arithmetic, and optical components.",
+      "applies_to": [
+        {"architecture": "ascend", "medium": "hccs", "scope": "Intra-server HCCS link"},
+        {"architecture": "tpu", "medium": "ici", "scope": "Electrical mesh edge within one 4x4x4 cube"}
+      ]
+    },
+    {
+      "value": 5.6,
+      "unit": "pJ/bit",
+      "origin": "literature_proxy",
+      "target_evidence": "source_operating_point",
+      "source": {
+        "transmitter": {
+          "url": "https://doi.org/10.3390/electronics10010068",
+          "reference": "Bae, Cho and Jeong, Electronics 2021, PCIe Gen4 PHY transmitter, Figure 5",
+          "process_nm": 28,
+          "bit_rate_gbps": 16,
+          "energy_pj_per_bit": 1.93
+        },
+        "receiver": {
+          "url": "https://doi.org/10.1109/JSSC.2014.2344008",
+          "reference": "16 Gb/s 8-tap DFE and baud-rate CDR receiver, IEEE JSSC 2014",
+          "process_nm": 22,
+          "signaling": "NRZ",
+          "bit_rate_gbps": 16,
+          "channel_loss_db_at_8ghz": 34,
+          "energy_pj_per_bit": 3.7
+        },
+        "derivation": "Add the transmitter and receiver estimates from the two sources at 16 Gb/s. Round 5.63 to 5.6 pJ/bit."
+      },
+      "count_basis": "payload_byte_hops",
+      "count_multiplier": 8,
+      "includes": "One PCIe transmitter and receiver for the modeled directed inter-group hop.",
+      "excludes": "Additional protocol and encoding bits, host or switch logic, and memory endpoint traffic.",
+      "applies_to": [
+        {"architecture": "ascend", "medium": "pcie", "scope": "Modeled PCIe transfer between HCCS groups in one server"}
+      ]
+    },
+    {
+      "value": 6.0,
+      "unit": "pJ/bit",
+      "origin": "literature_proxy",
+      "target_evidence": "source_operating_point",
+      "source": {
+        "url": "https://escholarship.org/uc/item/67z0d2wn",
+        "reference": "Zhao et al., Quantifying Interconnect Energy Efficiency on Perlmutter, 2026, section IV-C, Figure 6 and Table III",
+        "source_network": "HPE Slingshot with Cassini NICs and Rosetta switches",
+        "sender_nic_and_host_pcie_pj_per_bit": 4.1,
+        "one_switch_two_link_path_pj_per_bit": 3.9,
+        "derivation": "Use the sender NIC+PCIe measurement as a proxy for both endpoints and add the separate one-switch path cost. The sum is 12.1 pJ per payload bit. Apportion this equally across two modeled hops and use 6.0 pJ/bit per hop."
+      },
+      "count_basis": "payload_byte_hops",
+      "count_multiplier": 8,
+      "includes": "One half of the estimated dynamic energy of two NIC endpoints and the one-switch, two-link path.",
+      "excludes": "Idle and link-maintenance power, memory endpoint traffic, and reduction arithmetic.",
+      "applies_to": [
+        {"architecture": "ascend", "medium": "roce", "scope": "NPU-to-leaf or leaf-to-NPU hop on a two-hop, single-leaf path"}
+      ]
+    },
+    {
+      "value": 3.2,
+      "unit": "pJ/bit",
+      "origin": "literature_proxy",
+      "target_evidence": "source_operating_point",
+      "source": {
+        "url": "https://doi.org/10.23919/VLSITECHNOLOGYANDCIR65189.2025.11075116",
+        "reference": "Javadi, Lin and Anand, IEEE Symposium on VLSI Technology and Circuits 2025",
+        "process_nm": 16,
+        "signaling": "NRZ",
+        "bit_rate_gbps": 25,
+        "channel_loss_db": 47
+      },
+      "count_basis": "frame_byte_hops",
+      "count_multiplier": 8,
+      "includes": "One electrical transmitter and one electrical receiver per directed hop, charged on the modeled C2C frame.",
+      "excludes": "Additional PHY encoding and FEC beyond the counted C2C frame, endpoint and forwarding SRAM, and reduction arithmetic.",
+      "applies_to": [
+        {"architecture": "tsp", "medium": "local", "scope": "Electrical C2C link within a node"},
+        {"architecture": "tsp", "medium": "node", "scope": "Electrical C2C link between nodes in one rack"},
+        {"architecture": "tsp_cim", "medium": "local", "scope": "Electrical C2C link within a node"},
+        {"architecture": "tsp_cim", "medium": "node", "scope": "Electrical C2C link between nodes in one rack"}
+      ]
+    },
+    {
+      "value": 35.0,
+      "unit": "pJ/bit",
+      "origin": "literature_proxy",
+      "target_evidence": "source_operating_point",
+      "source": {
+        "url": "https://www.cisco.com/c/en/us/products/collateral/interfaces-modules/transceiver-modules/datasheet-c78-736282.html",
+        "reference": "Cisco 100GBASE QSFP Modules Data Sheet, Table 3, QSFP-100G-AOC",
+        "power_w_per_cable_end": 3.5,
+        "nominal_bit_rate_gbps_per_direction": 100,
+        "derivation": "Normalize the 7 W specification for both ends by 200 Gb/s of aggregate nominal full-duplex line capacity to obtain 35 pJ per modeled frame bit."
+      },
+      "count_basis": "frame_byte_hops",
+      "count_multiplier": 8,
+      "includes": "Both active optical cable modules, including always-on module power amortized at the nominal full-duplex rate.",
+      "excludes": "Host chip SerDes, endpoint and forwarding SRAM, and reduction arithmetic.",
+      "applies_to": [
+        {"architecture": "tsp", "medium": "rack", "scope": "Direct inter-rack active optical cable"},
+        {"architecture": "tsp_cim", "medium": "rack", "scope": "Direct inter-rack active optical cable"}
+      ]
+    }
+  ]
+}

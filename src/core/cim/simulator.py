@@ -6,7 +6,8 @@ from .macro_model import CIMMacroModel, MacroContexts
 LOOP_ORDERS = tuple("".join(p) for p in itertools.permutations("MKN"))
 
 
-def account_macro_tile(spec, contexts, cache, counts, *, ks, ns, m, k, n, pn):
+def account_macro_tile(spec, contexts, cache, counts, *, ks, ns, m, k, n, pn,
+                       reserved=0, pinned_slot=None, warm=False):
     """Account one globally tagged tile in a persistent physical domain."""
     bk, bn = spec.block_k_dim, spec.block_n_dim
     model = CIMMacroModel(spec)
@@ -23,11 +24,11 @@ def account_macro_tile(spec, contexts, cache, counts, *, ks, ns, m, k, n, pn):
             # 固定使用物理 pn 作为行跨度，尾块不会让同一位置换一个槽位编号。
             slot = ik * pn + jn
             if slot not in contexts:
-                contexts[slot] = MacroContexts(spec)
+                contexts[slot] = MacroContexts(spec, reserved=reserved)
             # B 只由 K/N 位置及有效形状决定；tag 不含 M，才能跨输入行复用权重。
             tag = (ks + ik*bk, ns + jn*bn, ka, na)
             old_active = contexts[slot].active
-            loaded, switched = contexts[slot].ensure(tag)
+            loaded, switched = contexts[slot].ensure(tag, pinned_slot=pinned_slot, warm=warm)
             if loaded:
                 programmed.append((slot, contexts[slot].active))
                 counts.update(model.program_context()["counts"])

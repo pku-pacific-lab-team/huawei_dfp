@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from src.core.cim.simulator import LOOP_ORDERS
+from src.core.tsp_cim.hemisphere import CIMWeightResidency
 from src.core.tsp_cim.resources import ResourceCalendar
 from src.core.tsp_cim.simulator import TSPCIMSimulator
 from src.utils.tsp_cim_config import TSPCIMConfigLoader
@@ -46,10 +47,23 @@ class HemisphereTest(unittest.TestCase):
         self.assertEqual(one["timing"]["total_cycles"], 199)
         self.assertEqual(one["counts"]["activation_capture_bytes"], 6400)
         self.assertEqual(one["counts"]["result_bytes"], 51200)
+        self.assertEqual(one["counts"]["result_buffer_write_bytes"], 2560)
+        self.assertEqual(one["counts"]["result_buffer_read_bytes"], 2560)
         self.assertEqual(one["counts"]["logical_inter_superlane_adds"], 19*640)
         nine = self.sim.simulate(1, 320, 5760)
         self.assertEqual([w["active_domains"] for w in nine["schedule"]["waves"]], [8, 1])
         self.assertEqual(nine["counts"]["context_programs"], 3600)
+
+    def test_warm_ffn_pins_skip_lw_only_for_the_reserved_tiles(self):
+        shape = (2, 320, 5760)
+        cold = self.sim.simulate(*shape, mode="timing", tile_m=1, weight_residency=CIMWeightResidency(1, 1))
+        warm = self.sim.simulate(*shape, mode="timing", tile_m=1, weight_residency=CIMWeightResidency(1, 1, True))
+        self.assertEqual(cold["counts"]["program_bytes"], 320 * 5760)
+        self.assertEqual(warm["counts"]["program_bytes"], 320 * 640)
+        self.assertEqual(warm["counts"]["mem_read_weight_bytes"], warm["counts"]["program_bytes"])
+        for action in ("issued_mac", "context_switches", "result_buffer_write_bytes"):
+            self.assertEqual(cold["counts"][action], warm["counts"][action])
+        self.assertLess(warm["timing"]["total_cycles"], cold["timing"]["total_cycles"])
 
     def test_n_shards_do_not_reduce_and_unknown_costs_stay_unset(self):
         report = self.sim.simulate(2, 16, 640)
@@ -104,6 +118,8 @@ class HemisphereTest(unittest.TestCase):
                     self.assertEqual(c["mem_read_psum_bytes"], 7692)
                     self.assertEqual(c["mem_write_final_bytes"], 7692)
                     self.assertEqual(c["mem_write_psum_bytes"], 7692)
+                    self.assertEqual(c["result_buffer_write_bytes"], 15384)
+                    self.assertEqual(c["result_buffer_read_bytes"], 15384)
                     for wave in timed["schedule"]["waves"]:
                         for task in wave["tasks"]:
                             predecessor = task["psum_predecessor"]

@@ -7,6 +7,7 @@ from functools import lru_cache
 from ..core import block_elementwise, block_embedding, block_rope
 from ..core.composite import RowSchedule, rmsnorm, softmax
 from ..core.kv_cache import make_path as cache_path, simulate as cache_kernel, simulate_payloads
+from ..core.tsp_cim.hemisphere import CIMWeightResidency
 from ..core.vector import tile_groups
 from ..core.vector_resources import resident_allocation
 from ..hardware.blocks import load_block_execution
@@ -54,6 +55,7 @@ class KernelCall:
     args: tuple
     phase: str | None = None
     extra_workspace: int = 0
+    weight_residency: CIMWeightResidency | None = None
 
 
 class DecoderKernels:
@@ -100,6 +102,8 @@ class DecoderKernels:
     def resolve(self, call, tile=None):
         if call.phase is not None:
             return self.norm_run(call.kind, *call.args, tile=tile)[call.phase]
+        if call.weight_residency is not None:
+            return self.local_run(call.kind, *call.args, tile=tile, weight_residency=call.weight_residency)
         return self.local_run(call.kind, *call.args, tile=tile)
 
     def size(self, n):
@@ -113,7 +117,7 @@ class DecoderKernels:
         private = {k: v for k, v in result.resource_requirements.items() if k not in ("mem", "hbm")}
         return LocalCost(result.cycle_count, result.action_ledger.counts_dict(), scratch, private, macs)
 
-    def _kernel(self, kind, *dims, tile=None):
+    def _kernel(self, kind, *dims, tile=None, weight_residency=None):
         arch, spec, mode = self.arch, self.spec, self.mode
         if kind == "gemm":
             op = Gemm(*dims)
@@ -124,6 +128,8 @@ class DecoderKernels:
                 policy = {"tile_m": tile[0]} if arch == "tsp_cim" else {"tile": tile}
             if arch == "tsp":
                 policy["report_weight_buffer"] = True
+            if weight_residency is not None:
+                policy["weight_residency"] = weight_residency
             record_tile = arch == "tpu" and mode == "timing" and tile is not None
             result = simulate_gemm(op, arch, spec, mode=mode, include_details=record_tile, **policy)
             cost = self._cost(result, macs=op.useful_macs)

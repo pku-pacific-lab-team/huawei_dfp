@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from src.models.block_graph import BlockCapacityError
+from src.models.block_graph import BlockCapacityError, widths
 from src.models.chip import load_hardware
 from src.models.config import DecodeRequest, load_model
 from src.models.deepseek_model import R1Profiles, _run_deepseek
@@ -106,6 +106,35 @@ class R1Test(unittest.TestCase):
                         self.assertEqual(nodes["pv"]["action_counts"]["int32_add"]["count"], 2 * 8)
                         self.assertEqual(nodes["pv"]["scratch_per_unit"], [kernels.size(4 * 8), 0])
                         self.assertGreater(nodes["pv"]["local_compute_cycles"], 0)
+
+    def test_mla_reuses_kv_across_heads_but_not_batch_items(self):
+        batch, heads, length = 3, 2, 5
+        request = DecodeRequest(batch, length - 1, 1)
+        for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+            with self.subTest(arch=arch):
+                kernels = R1Kernels(arch, load_hardware(arch), "count", C)
+                graph = R1Profiles(kernels, C, request).shapes("mla", length, 2, heads, 0)
+                nodes = {node["id"]: node for node in graph.execute()["nodes"]}
+                token_widths = widths(length, kernels.units)
+                score = [(8, n) for n in token_widths if n]
+                position = [(4, n) for n in token_widths if n]
+                if kernels.resident:
+                    pv = ("pv.partial", [(k, 8) for k in token_widths if k])
+                    action = "mem_read_weight_bytes"
+                else:
+                    pv = ("pv", [(length, n) for n in widths(8, kernels.units) if n])
+                    action = "hbm_read_bytes"
+                for name, dimensions in (("content.score", score), ("position.score", position), pv):
+                    node = nodes[name]
+                    def reads(m):
+                        return sum(kernels.resolve(kernels.kernel("gemm", m, k, n)).actions[action]["count"]
+                                   for k, n in dimensions)
+                    grouped_bytes = node["action_counts"][action]["count"]
+                    self.assertEqual(node["phases"][0]["repetitions"], batch)
+                    self.assertEqual(grouped_bytes, batch * reads(heads))
+                    self.assertLess(grouped_bytes, batch * heads * reads(1))
+                    self.assertEqual(node["useful_macs"], batch * heads * sum(k * n for k, n in dimensions))
+                self.assertEqual(nodes["q.absorb"]["phases"][0]["repetitions"], batch * heads)
 
     def test_three_dense_layers_absorbed_mla(self):
         r = self.report

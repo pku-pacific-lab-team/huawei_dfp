@@ -64,7 +64,9 @@ class GemmAdapterTest(unittest.TestCase):
         results = {arch: inspect_result(simulate_gemm(Gemm(1, 17, 33), arch, spec, include_details=True)) for arch, spec in self.specs.items()}
         tpu = {a["id"]: a for a in results["tpu"]["action_ledger"]["entries"]}
         ascend = {a["id"]: a for a in results["ascend"]["action_ledger"]["entries"]}
-        self.assertEqual((tpu["matrix_mac"]["count"], tpu["matrix_mac"]["basis"]), (17 * 33, "logical"))
+        self.assertEqual((tpu["matrix_mac"]["count"], tpu["matrix_mac"]["basis"]), (128 * 17 * 128, "padded"))
+        self.assertEqual(results["tpu"]["work_counts"]["logical"]["operations"], 2 * 17 * 33)
+        self.assertEqual(results["tpu"]["work_counts"]["issued"]["operations"], 2 * tpu["matrix_mac"]["count"])
         self.assertEqual((ascend["cube_mac"]["count"], ascend["cube_mac"]["basis"]), (16 * 32 * 48, "padded"))
         cim = results["tsp_cim"]["action_ledger"]
         matrix = [a for a in cim["grouped_counts"] if a["category"] == "matrix"]
@@ -119,6 +121,40 @@ class GemmAdapterTest(unittest.TestCase):
         out = inspect_result(result)
         out["native_report"]["counts"]["useful_ops"] = 0
         self.assertEqual(inspect_result(result)["native_report"], original)
+
+    def test_adapter_recovers_result_buffer_payload_from_earlier_cim_report(self):
+        report = native("tsp_cim", self.specs["tsp_cim"], Gemm(1, 321, 33), "count")
+        for direction in ("read", "write"):
+            key = f"result_buffer_{direction}_bytes"
+            report["counts"].pop(key)
+            report["action_counts"].pop(key)
+        result = inspect_result(adapt_gemm_report("tsp_cim", report, include_details=True))
+        for direction in ("read", "write"):
+            key = f"result_buffer_{direction}_bytes"
+            self.assertEqual(result["action_counts"][key]["count"], 2 * 33 * 4)
+            self.assertEqual(result["native_report"]["action_counts"][key]["count"], 2 * 33 * 4)
+            self.assertNotIn(key, report["action_counts"])
+
+    def test_adapter_recovers_mxm_energy_counts_from_earlier_tsp_report(self):
+        report = native("tsp", self.specs["tsp"], Gemm(2, 321, 33), "count")
+        keys = ("mxm_psum_add_ops", "lw_register_write_bytes")
+        expected = {key: report["action_counts"].pop(key) for key in keys}
+        for key in keys:
+            report["counts"].pop(key)
+        result = inspect_result(adapt_gemm_report("tsp", report, include_details=True))
+        for key, action in expected.items():
+            self.assertEqual(result["native_report"]["action_counts"][key], action)
+            self.assertNotIn(key, report["action_counts"])
+
+    def test_tpu_matrix_action_is_unavailable_without_mxu_geometry(self):
+        from src.hardware.tpu import TPUSpec
+        from tests.tpu.support import hardware_config
+        config = hardware_config()
+        config["parameters"]["mxu_rows"].update(value=None, status="unknown")
+        result = simulate_gemm(Gemm(1, 17, 33), "tpu", TPUSpec(config)).to_dict()
+        self.assertEqual(result["work_counts"]["logical"]["operations"], 2 * 17 * 33)
+        matrix = result["action_counts"]["matrix_mac"]
+        self.assertEqual((matrix["count"], matrix["status"], matrix["basis"]), (None, "unavailable", "padded"))
 
     def test_unknown_clock_preserves_cycle_only_native_estimate(self):
         from src.hardware.tsp import TSPSpec

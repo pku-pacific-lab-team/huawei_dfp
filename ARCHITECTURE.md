@@ -164,7 +164,7 @@ flowchart LR
 | 仿真器 | 入口及规格装配 | 执行与分块 | 输出 |
 |---|---|---|---|
 | Ascend | [ascend.py](ascend.py) → [AscendConfigLoader](src/utils/ascend_config.py) → [AscendSpec](src/hardware/ascend.py) | [AscendSimulator.simulate](src/core/ascend/simulator.py) → [make_plan](src/core/ascend/tiling.py) → [Schedule](src/core/ascend/schedule.py) | [ascend_report](src/utils/ascend_report.py)，报告 schema 12 |
-| TPU v4 | [tpu.py](tpu.py) → [TPUConfigLoader](src/utils/tpu_config.py) → [TPUSpec](src/hardware/tpu.py) | [TPUSimulator.simulate](src/core/tpu/simulator.py) → [make_plan](src/core/tpu/tiling.py) | [tpu_report](src/utils/tpu_report.py)，报告 schema 13 |
+| TPU v4 | [tpu.py](tpu.py) → [TPUConfigLoader](src/utils/tpu_config.py) → [TPUSpec](src/hardware/tpu.py) | [TPUSimulator.simulate](src/core/tpu/simulator.py) → [make_plan](src/core/tpu/tiling.py) | [tpu_report](src/utils/tpu_report.py)，报告 schema 14 |
 | 原生 TSP | [tsp.py](tsp.py) → [run_reference / simulate_reference](src/utils/tsp_reference.py)；runner 使用 [TSPConfigLoader](src/utils/tsp_config.py) 构造 [TSPSpec](src/hardware/tsp.py) | [TSPSimulator.simulate](src/core/tsp/simulator.py) → [TSPTilingEngine](src/core/tsp/tiling.py) | [tsp_report](src/utils/tsp_report.py)，报告 schema 10 |
 | CIM-TSP | [tsp_cim.py](tsp_cim.py) → [TSPCIMConfigLoader](src/utils/tsp_cim_config.py) → [TSPCIMSpec](src/hardware/tsp_cim.py) | [TSPCIMSimulator.simulate](src/core/tsp_cim/simulator.py) → [半片调度](src/core/tsp_cim/hemisphere.py) → [account_macro_tile](src/core/cim/simulator.py) → [CIMMacroModel / MacroContexts](src/core/cim/macro_model.py) | CLI 直接输出 JSON，报告 schema 10 |
 
@@ -202,7 +202,7 @@ flowchart LR
 
 ## 算子契约与 GEMM 适配（Issue #3 第一批）
 
-[src/operators](src/operators) 在现有执行内核上增加公共描述与结果视图。`types.py` 定义 `TensorSpec`、`OperatorSpec`、`OpResult`；`actions.py` 定义 Action ledger；`primitives.py` 提供 `Gemm` 与 `simulate_gemm`；`adapters.py` 显式映射四架构现有报告。四个 CLI 的 `--report-format operator` 输出精简 JSON 和终端摘要；默认 `legacy` 保持原行为。原生报告 schema 仍为 Ascend/TPU/TSP/CIM **12/13/10/10**；统一结果独立使用 schema **2**；详细诊断独立使用 `operator_details` schema **1**。
+[src/operators](src/operators) 在现有执行内核上增加公共描述与结果视图。`types.py` 定义 `TensorSpec`、`OperatorSpec`、`OpResult`；`actions.py` 定义 Action ledger；`primitives.py` 提供 `Gemm` 与 `simulate_gemm`；`adapters.py` 显式映射四架构现有报告。四个 CLI 的 `--report-format operator` 输出精简 JSON 和终端摘要；默认 `legacy` 保持原行为。原生报告 schema 为 Ascend/TPU/TSP/CIM **12/14/10/10**；统一结果独立使用 schema **2**；详细诊断独立使用 `operator_details` schema **1**。
 
 接口组织参考 [LLMCompass_mod 固定提交](https://github.com/pku-pacific-lab-team/LLMCompass_mod/commit/98e79ee5b34991f09c65efe395e1e84d58589fab) 的 Tensor、算子形状描述与 OpResult，不引入其运行依赖、硬件模板、公式或能耗系数。原生 Simulator 仍是映射、容量检查、动作计数和时间的唯一执行来源。第一批无需新增硬件参数、改变硬件 schema 或更新参数来源台账。
 
@@ -254,7 +254,7 @@ schema 1 → 2 的读取迁移：`latency.latency_s/cycle_count/status` 改为�
 | 来源 | 映射原则 |
 |---|---|
 | Ascend `cube_mac`、原生 TSP `mxm_mac` | padded MAC；保留尾块发出工作 |
-| TPU `matrix_mac` | logical MAC；补齐发出工作仍在 `work_counts.issued`，不凭空增加物理 MAC 动作 |
+| TPU `matrix_mac` | 与 Cube 一致，动作记录按本架构规则补齐后的 MAC；有效 MAC 保留在 `work_counts.logical`，不与补齐量相加 |
 | CIM `issued_mac` / `useful_mac` | 前者为 padded action，后者为 logical reference，仅前者进入动作汇总 |
 | CIM 四项 `logical_*` 别名 | summary 引用原动作并校验计数，汇总时排除，避免重复统计 |
 | Ascend L1→L0A/B、L0C→UB | 保留 onchip_transfer 路径，未补造 SRAM 端点读写次数 |
@@ -914,7 +914,7 @@ Macro              K16 × N32
 | 配置 | 硬件 schema | 报告 schema | 默认策略 |
 |---|---:|---:|---|
 | Ascend | 9 | 12 | 单核 FIFO 资源流水；tile 64/128/64；容量允许时双缓冲；冷 L2 块级 LRU |
-| TPU | 12 | 13 | 单 TensorCore；tile 256/128/256；完整块使用 4 MXU；VMEM K 预取与 CMEM 完整 K 面板预取 |
+| TPU | 12 | 14 | 单 TensorCore；tile 256/128/256；完整块使用 4 MXU；VMEM K 预取与 CMEM 完整 K 面板预取 |
 | TSP | 9 | 10 | 单半片；tile 320/320/640；有限缓冲后台权重预取与行流水；共享 VXM 操作代价 |
 | CIM-TSP | 7 | 10 | 单半片 8 域；默认 M 行组 320；静态 K/N wave；默认后台 LW，serialized 为显式对照；共用原生 VXM 服务 |
 
@@ -922,7 +922,7 @@ Ascend/TPU 的边界为 HBM→HBM，TSP/CIM 为本侧 MEM→MEM。这些架构�
 
 CIM 的 `int32_writer_bpc` 表示每个转置 writer SuperLane/Plane 的 INT32 旁路服务假设，标为 `assumed`；`nim_conversion_lanes` 已移入规格归档，当前 GEMM 不执行 FP 转换。CIM 局部流水 3 cycle、上下文切换 1 cycle 已迁入 `execution.fixed_latency_cycles` 并被执行公式读取。
 
-报告统一提供 `work_counts` 三层视图：`logical` 是有效运算和输出字节；`issued` 是补齐后的发出运算，统一按 2 op/MAC；`internal` 引用已建模的内部动作，CIM 为部分 Macro 动作，其余为 `not_modeled`。这些字段是现有计数的视图，不可再次叠加计费。TPU 现在按每个逻辑块的 MXU M/N 几何补齐计算 issued ops；输入、输出及 VMEM/HBM payload 仍按有效尺寸，不能据此推断总线事务或内部翻转能耗。未知阵列尺寸时，count 允许 issued ops 不可得，timing 仍拒绝缺失必要参数。
+报告统一提供 `work_counts` 三层视图：`logical` 是有效运算和输出字节；`issued` 是补齐后的发出运算，统一按 2 op/MAC；`internal` 引用已建模的内部动作，CIM 为部分 Macro 动作，其余为 `not_modeled`。这些字段是现有计数的视图，不可再次叠加计费。TPU 现在按每个逻辑块的 MXU M/N 几何补齐计算 issued ops；输入、输出及 VMEM/HBM payload 仍按有效尺寸，不能据此推断总线事务或内部翻转能耗。未知阵列尺寸时，count 的 `matrix_mac` 和 issued ops 均标为 `unavailable`，timing 仍拒绝缺失必要参数。
 
 当前统一到“显式资源约束的解析模型”，不是同构调度器：Ascend 保留逐任务 FIFO，TPU 保留输出块串行边界，TSP/CIM 使用压缩行流水，CIM 还有 wave 屏障。默认 TPU 通过分块提高 MXU 利用率；CIM 仍只映射 K/N，窄 K/N 任务可能仅活跃一个域，不隐含沿 M 复制权重。配置、报告必须保留这些限制，不能按总资源数量直接缩放时间。
 
@@ -977,7 +977,7 @@ Ascend/TPU 流水尚未按临界路径或互斥区间归因，不能直接把服
 
 ### 显式模型参数与 JSON 读取约定
 
-当前四份运行配置共 **90 项**数值参数：Ascend 29、TPU 21、TSP 30、CIM-TSP 10；另含共享 Macro profile 的 9 项时，来源台账活动总数为 **99 项（51 documented、48 assumed）**。本轮将 11 项标称规格/库存输入移入 [configs/archive](configs/archive/README.md)，完整保留原值、元数据与审阅依据；运行时不读取归档。对应硬件/报告 schema 为 **9/12、12/13、9/10、7/10**。剩余库存为部分库存，不能解释为物理资源为零或完整面积模型；结构图仍可引用归档的物理事实。
+当前四份运行配置共 **90 项**数值参数：Ascend 29、TPU 21、TSP 30、CIM-TSP 10；另含共享 Macro profile 的 9 项时，来源台账活动总数为 **99 项（51 documented、48 assumed）**。本轮将 11 项标称规格/库存输入移入 [configs/archive](configs/archive/README.md)，完整保留原值、元数据与审阅依据；运行时不读取归档。对应硬件/报告 schema 为 **9/12、12/14、9/10、7/10**。剩余库存为部分库存，不能解释为物理资源为零或完整面积模型；结构图仍可引用归档的物理事实。
 
 四份硬件 JSON 在根层使用可选 `_documentation` 对象作为维护注释，正文统一按配置控制、硬件参数、执行策略、说明依据排列。注释中的 `hardware_parameters`、`execution_policy`、`descriptive_metadata` 标明三类信息；`configuration_control` 另外标明参与版本/身份/格式校验或实际依赖加载的字段。`parameter_fields` 解释数值对象内部的取值、单位、作用域及依据，`execution_fields` 逐项区分策略与其来源文字，`maintenance_rules` 说明维护要求。
 
@@ -1193,7 +1193,7 @@ ICI、寄存器容量及 VPU 数量等参考规格已移入 [TPU 规格归档](c
 
 ### 参数来源与场景假设
 
-完整参数名、数值、单位、作用域及 `status/source/version/conditions` 位于 [参考配置](configs/hardware/tpu_v4_reference.json)。硬件配置现为 `schema_version=12`，保留原标识 `model=tpu_v4_count`；报告为 schema 13，count 的 model 不变，timing 的 model 为 `tpu_v4_analytical`。新增共享 Vector 服务和 CMEM 容量假设，寄存器等规格已移入独立归档文件；已移除字段的配置和证据保存在来源台账 `retired_parameters`。额外的 GEMM 时间模型假设仍在 `timing.parameters` 披露。
+完整参数名、数值、单位、作用域及 `status/source/version/conditions` 位于 [参考配置](configs/hardware/tpu_v4_reference.json)。硬件配置现为 `schema_version=12`，保留原标识 `model=tpu_v4_count`；报告为 schema 14，count 的 model 不变，timing 的 model 为 `tpu_v4_analytical`。新增共享 Vector 服务和 CMEM 容量假设，寄存器等规格已移入独立归档文件；已移除字段的配置和证据保存在来源台账 `retired_parameters`。额外的 GEMM 时间模型假设仍在 `timing.parameters` 披露。
 
 参考资料：
 
@@ -1277,7 +1277,7 @@ cycles = ceil(sum(count[op] * cost[op]) / vector_base_ops_per_cycle)
 
 报告 `hardware_derived.vector_service` 使用 `status=analytical_compute_service`，新增两种操作的代价/速率，标明 `special_function_model=algorithmic_work_proxy_not_native_instruction_timing`、`gemm_operations=[]`、`included_in_gemm=false`、`nonlinear_included_in_gemm=false`。TSP 的跨 K 加法确实消耗 VXM；TPU 的跨 K 累加仍计在 MXU 内，不能照搬 TSP 再加一份 Vector 费用。
 
-迁移：schema 8 配置先显式添加 `vector_fp32_exp_cost`、`vector_fp32_rsqrt_cost` 的完整元数据完成历史 schema 9，再删除 `scalar_units_per_tensorcore` 完成 schema 10，再将五项规格和 `interconnect` 移入独立归档完成 schema 11，最后按[参数归档说明](#tpu-parameter-usage)移出标称 TOPS 与三项 VPU 几何参数，升级到当前硬件 schema 12；报告为 schema 13。当前参考配置为 21 项、9 documented、12 assumed、0 unknown。可选择参考算法假设，或为尚未支持的自定义成本填写 unknown/null；loader 不补默认值。Vector 接入和 Scalar 库存退出均不改变 GEMM 计数及计时。
+迁移：schema 8 配置先显式添加 `vector_fp32_exp_cost`、`vector_fp32_rsqrt_cost` 的完整元数据完成历史 schema 9，再删除 `scalar_units_per_tensorcore` 完成 schema 10，再将五项规格和 `interconnect` 移入独立归档完成 schema 11，最后按[参数归档说明](#tpu-parameter-usage)移出标称 TOPS 与三项 VPU 几何参数，升级到当前硬件 schema 12；报告为 schema 14。当前参考配置为 21 项、9 documented、12 assumed、0 unknown。可选择参考算法假设，或为尚未支持的自定义成本填写 unknown/null；loader 不补默认值。Vector 接入和 Scalar 库存退出均不改变 GEMM 计数及计时。
 
 这个 API 只估算计算服务占用，不含访存、布局补齐、指令依赖、流水和调度开销；它不是完整 Vector 算子模拟器。现有 GEMM 不调用该 API，跨 K 累加仍由 MXU 计算服务承担。
 
@@ -1287,7 +1287,7 @@ CMEM 可用容量以 α=1 取 128 MiB/chip，属于 assumed；读写带宽采用
 
 ### CMEM 代理配置与执行边界
 
-当前硬件 schema 12、报告 schema 13；21 项硬件参数，9 documented、12 assumed、0 unknown。执行策略保留 `cmem_buffer_slots=2`。CMEM 带宽更新只修改已有两个方向的参考值和来源，当时未增加参数或 null；当前 21 项已包含后续 Vector 扩展的两项代价。
+当前硬件 schema 12、报告 schema 14；21 项硬件参数，9 documented、12 assumed、0 unknown。执行策略保留 `cmem_buffer_slots=2`。CMEM 带宽更新只修改已有两个方向的参考值和来源，当时未增加参数或 null；当前 21 项已包含后续 Vector 扩展的两项代价。
 
 [TPUv4i 原始论文](https://markgottscho.com/cv/papers/2021_NJouppi_ISCA.pdf#page=10) 第 10 页给出 CMEM 读 2000 GB/s、写 1000 GB/s、同时读写及 XLA 从 HBM 预取；第 7 页介绍异步 DMA、显式同步与部分完成进度。当前仅沿用其 2:1 读写比例与独立方向假设，绝对基准改用下述 v4 软件配置值；仍未做 v4 方向带宽标定。[2025 年 TPU/CIM 建模论文](https://arxiv.org/pdf/2503.00461#page=4) §III-C 将 CMEM/VMEM 两级分块及各层双缓冲作为调度选项。这些依据支持代理模型允许重叠，不能确定真实 v4 的最优仲裁、端口冲突和持续带宽。
 
@@ -1397,7 +1397,7 @@ bandwidth Gbit/s = bandwidth byte/s × 8 / 1e9
 
 2026-11-17 硬件 schema 2 → 3、报告 schema 3 → 4：删除 `vector_int32_adds_per_cycle`、`vector_fp32_ops_per_cycle`、`smem_physical_bytes`、`register_file_physical_bytes`。新增 `vector_base_ops_per_cycle`、`vector_int32_add_cost`、`vector_fp32_basic_op_cost` 和 `register_file_chip_bytes`，单位/作用域见参考 JSON；寄存器新字段只能为 chip。参考 CMEM 可用容量采用完整物理容量假设，带宽保持 unknown。自定义配置需显式填写服务及代价，不能只改版本号；若旧配置已有两项已知速率，可选共同基准 R 并设 cost=R/旧速率，但这也明确采用共享预算，不能继续当作两套并行资源。
 
-schema 1 用户还需删除之前已退役的 `scalar_ops_per_cycle`、`sfu_units_per_tensorcore`、`sfu_fp32_ops_per_cycle`、`ici_link_one_way_bytes_per_second`。所有旧硬件版本和退役字段均拒绝。每核/整片库存移除 `private_smem_bytes`、`private_register_file_bytes`，曾新增芯片 `register_file_bytes`，现已退出活动报告；Vector 摘要位于 `hardware_derived.vector_service`。Scalar 单元数量保留在历史台账；ICI 链路数量和公开带宽移入独立归档。历史配置与证据保留在台账；下表记录最初的层级迁移，当前还需添加统一 execution 区域、CMEM 读写代理和外层分组策略，并完成 SparseCore/SPMEM 退役；添加两个 Vector 非线性代价、移除 Scalar 数量，再归档五项规格及 interconnect 完成硬件 schema 11，最后归档标称 TOPS 和三项 VPU 几何参数，使用当前硬件 schema 12、报告 schema 13。
+schema 1 用户还需删除之前已退役的 `scalar_ops_per_cycle`、`sfu_units_per_tensorcore`、`sfu_fp32_ops_per_cycle`、`ici_link_one_way_bytes_per_second`。所有旧硬件版本和退役字段均拒绝。每核/整片库存移除 `private_smem_bytes`、`private_register_file_bytes`，曾新增芯片 `register_file_bytes`，现已退出活动报告；Vector 摘要位于 `hardware_derived.vector_service`。Scalar 单元数量保留在历史台账；ICI 链路数量和公开带宽移入独立归档。历史配置与证据保留在台账；下表记录最初的层级迁移，当前还需添加统一 execution 区域、CMEM 读写代理和外层分组策略，并完成 SparseCore/SPMEM 退役；添加两个 Vector 非线性代价、移除 Scalar 数量，再归档五项规格及 interconnect 完成硬件 schema 11，最后归档标称 TOPS 和三项 VPU 几何参数，使用当前硬件 schema 12、报告 schema 14。
 
 | 字段/API | 含义与迁移 |
 |---|---|
@@ -1443,7 +1443,9 @@ intermediate PSUM writes = 4*(R-1)*M*N bytes
 
 C 是唯一的逻辑部分和区域。第一 K 块不读旧 C；各 K 块写出更新后的 C；最后一次写归为 final write，其余归为 intermediate PSUM write。最终另计一次 VMEM export read 和 HBM write。MAC 已包含逻辑累加，不再添加固定 VPU add 或独立归约成本。
 
-Action 输出：`matrix_mac`，HBM read/write，CMEM read/write，VMEM input read/write，VMEM PSUM read/write，VMEM final write/export read。作用域均为 `single_tensorcore`，basis 为 `logical_arithmetic` 或 `logical_payload`。这是部分动作输入，不是完整物理能耗清单；未覆盖的内部活动没有按零能耗处理。搬运摘要与端点动作描述同一数据传输，不能同时乘能耗系数后重复相加。
+TPU 原生报告 schema 13 → 14：`action_counts.matrix_mac` 从 `logical_arithmetic` 改为 `padded_arithmetic`，取已有 `counts.executed_padded_ops / 2`。每个 VMEM tile 的 M/N 按 MXU 行列补齐，K 保持有效长度。有效 MAC 仍在 `counts.useful_macs`；缺少阵列几何时，动作计数为 `null`、状态为 `unavailable`。硬件配置版本、周期及流量不变。
+
+Action 输出仍包括 HBM read/write、CMEM read/write、VMEM input read/write、VMEM PSUM read/write、VMEM final write/export read。这些动作的作用域均为 `single_tensorcore`，搬运计数仍为 `logical_payload`，不是物理事务。该表不覆盖完整的物理活动；不能将搬运摘要与端点动作重复计费。
 
 已知 MXU 几何时，`executed_padded_ops` 给出按阵列几何补齐的发出运算估计；几何未知才为 null。count 的时间及两种模式的能耗、面积总量仍为 null，状态 `not_evaluated`。阵列占用近似不把逻辑载荷补成物理事务。
 
@@ -1528,7 +1530,7 @@ LW_fraction_per_cycle = min(
 
 LW 使用每个服务区间剩余的 MEM 读与同方向 stream 带宽，在途旧行的结果、部分和读和写回也占用各自端口；读服务已满或 stream 已满时暂停，写预算独立。用精确有理数推进 payload 与补齐 stream 的相同完成比例，最后不足一拍向上取整。预取可跨越多个复用当前 B 的 M 块。LW capture 未另加端口瓶颈，是显式假设；全片 stream 上限仍约束本侧分配。
 
-链首在上一块的发射窗口结束、目标 LW 就绪后发出 IW。模型允许首拍激活供应与本地切换同时开始。下一条 ACC 最早在链首下一拍采样，后续 SuperLane 依次看到相同命令次序。下一个 LW 同样沿已释放的备用组推进。报告中 `weight_install_bytes=0`，实际权重载荷计在 LW。尾块按向量补齐后的需求计带宽，完整物理阵列上的尾块掩码、捕获端口和逐槽时序仍属假设。
+链首在上一块的发射窗口结束、目标 LW 就绪后发出 IW。模型允许首拍激活供应与本地切换同时开始。下一条 ACC 最早在链首下一拍采样，后续 SuperLane 依次看到相同命令次序。下一个 LW 同样沿已释放的备用组推进。报告中 `weight_install_bytes=0` 对应 IW，`lw_register_write_bytes` 记录 LW 写入目标寄存器的权重载荷。尾块按向量补齐后的需求计带宽，完整物理阵列上的尾块掩码、捕获端口和逐槽时序仍属假设。
 
 `schedule.tiles` 给出各 tile 的 LW、IW、行窗口、实际 II 及逐行传输的起点偏移、时长与字节数（`row_transfers`）。`schedule.weight_load_segments` 给出实际搬运段、字节和带宽。每个端口按半开传输区间累计占用。行窗口结束后，未完成的传输继续约束其他 tile 与 LW。因输出依赖而停发的空档不会额外抵扣下一次 LW。这些约定可能低估预取机会。
 
@@ -2023,7 +2025,7 @@ CIM 硬件从 schema 2 升至 3，删除 `physical_sram_bytes`、`additional_loc
 | 测试 | 旧能耗/面积数值回归由新规格、动作、库存和未知状态测试替代；`tests/common/test_hardware_inventory.py` 检查库存与未评估面积 |
 | 文档 | 本文维护现行技术说明，README 提供使用入口；教学、汇报、历史计划及备份迁至工程外资料目录 |
 
-JSON schema 各自版本化：Ascend 硬件/报告为 9/12，TPU 为 12/13，TSP 为 9/10，CIM-TSP 为 7/10；共享 Macro profile 仍为 2。以当前配置字段及归档迁移说明为准。
+JSON schema 各自版本化：Ascend 硬件/报告为 9/12，TPU 为 12/14，TSP 为 9/10，CIM-TSP 为 7/10；共享 Macro profile 仍为 2。以当前配置字段及归档迁移说明为准。
 
 参数来源台账绑定配置版本。修改参数、来源或作用域后，应重新核验并生成报告；旧报告不自动继承新的核验结论。
 
@@ -2051,7 +2053,7 @@ JSON schema 各自版本化：Ascend 硬件/报告为 9/12，TPU 为 12/13，TSP
 | A1 | 来源、单位和作用范围可追溯 | 99 项有效参数与台账完整对应，配置哈希一致；字段/单位/作用域校验测试通过；原始来源的语义审阅见 [review.json](validation/issue2/review.json)及来源台账 | 自动校验 + 已记录的来源审阅；不是脚本重新读论文后自动确认硬件 |
 | A2 | 四类派生量和库存通过测试 | 明确映射的测试覆盖 Ascend/TPU/TSP/CIM/Macro：算力、容量、带宽换算和分层库存；TPU 检查三级峰值、私有/共享资源聚合与单核 VMEM 不合池，另有 TPU/CIM 阶段时间手算、MXU 分批与跨 K 累加；完整 ID 位于 `conditions.A2.tests` | 自动测试；面积库存通过不代表输出了 mm² 预测 |
 | A3 | 缺参显式处理，不静默补值 | 负例及 unknown 传播测试，包括 TPU 跨层依赖；Ascend 缺 HBM 带宽或可用容量、TSP 缺 MEM 基础服务、TPU 缺 HBM 可用容量或 timing 时钟的五个 CLI 负例退出 2 且无成功报告。四架构 timing 正例检查 assumed 参数、保留的硬件 unknown 和 null 芯片时间 | 自动测试 + CLI 正/负例；显式服务标 assumed，其他 unknown 保留，Macro 退役字段/API 明确拒绝，CIM 时钟 unknown 仍传播 |
-| A4 | 四入口 INT8 GEMM 冒烟完成 | 四份 count 报告为同一 M16/K32/N16、INT8 输入、INT32 累加/输出；`useful_ops=16384`，作用域正确，action/provenance 非空且无虚构时间；TPU 另查 schema 13、Scalar 库存和 SparseCore/SPMEM 已退役、五项库存规格已归档、共享 Vector/Nonlinear 算法服务、CMEM 读写代理、冷装入及单核计数不随库存放大。四个 timing 正例分别核对 Ascend L2 流水 83（服务工作量 84）、TPU 293、TSP 59、CIM 296 cycle，以及时间换算；Ascend 检查调度完成时间与共享 HBM，四者检查服务周期/时间分解的状态及求和口径 | 自动测试 + 子进程 JSON 检查；不以进程退出 0 单独判定，也不要求四者补齐动作相同 |
+| A4 | 四入口 INT8 GEMM 冒烟完成 | 四份 count 报告为同一 M16/K32/N16、INT8 输入、INT32 累加/输出；`useful_ops=16384`，作用域正确，action/provenance 非空且无虚构时间；TPU 另查 schema 14、MXU 补齐 MAC、Scalar 库存和 SparseCore/SPMEM 已退役、五项库存规格已归档、共享 Vector/Nonlinear 算法服务、CMEM 读写代理、冷装入及单核计数不随库存放大。四个 timing 正例分别核对 Ascend L2 流水 83（服务工作量 84）、TPU 293、TSP 59、CIM 296 cycle，以及时间换算；Ascend 检查调度完成时间与共享 HBM，四者检查服务周期/时间分解的状态及求和口径 | 自动测试 + 子进程 JSON 检查；不以进程退出 0 单独判定，也不要求四者补齐动作相同 |
 | A5 | 行为变化已记录，四入口保持 GEMM 边界 | [迁移表](#migration)逐项审阅并绑定代码快照；旧接口/精度行为测试；四架构 GEMM 正例成功，四个入口均拒绝未支持的 `operation="transformer"` 完整模型请求，退出 2 且不产生成功报告；已登记非 GEMM 算子通过 Issue #3 分派执行 | 自动检查 + 已记录的代码/文档审阅；脚本不能独立证明迁移说明的语义完整性 |
 
 A1 的通过含义是每项的文档依据、模型假设或未标定身份可追溯，模型所用单位/作用域明确。当前 **51 documented、48 assumed、0 unknown**；存在假设或缺口已按照 issue 的显式标记要求保留，不能把它解释为 99 项硬件参数均已确认。Ascend LLC 按用户选择采用 3 TB/s 的全芯片带宽假设；3/4 TB/s 的公开口径仍未对齐，不能视为实测标定。
@@ -2097,7 +2099,7 @@ $env:PYTHONUTF8 = "1"
 | 范围 | 待确认内容 | 当前处理 |
 | --- | --- | --- |
 | Ascend | L2 带宽为 3 TB/s 的 assumed 执行服务，配置无 null；HBM 十进制容量/全容量可用、Cube/核内服务、INT32 导出及精确队列仲裁仍为假设 | 硬件 schema 9、报告 schema 12；Vector 独立计算服务不进入 GEMM；冷 LRU 输入缓存接入依赖/资源流水，C/超大块绕过；缓存行/控制器/本地端口细节尚未模拟 |
-| TPU v4 | 21 项活动参数无 null；寄存器/ICI/工艺/面积规格另存归档；Scalar 库存已退出；SparseCore/SPMEM 已退役；CMEM 读写带宽为 libtpu v4 单值与 v4i 读写比例构造的代理，与 Vector、可用容量、VMEM 服务等假设一样尚需标定 | 硬件 schema 12、报告 schema 13；默认 tiled，冷完整 K 面板和容量约束双缓冲预取；bypass 保留对照。CMEM 已参与容量、流量和时间，Vector/Nonlinear 提供独立计算占用 API；无 null 不代表完成硬件验证 |
+| TPU v4 | 21 项活动参数无 null；寄存器/ICI/工艺/面积规格另存归档；Scalar 库存已退出；SparseCore/SPMEM 已退役；CMEM 读写带宽为 libtpu v4 单值与 v4i 读写比例构造的代理，与 Vector、可用容量、VMEM 服务等假设一样尚需标定 | 硬件 schema 12、报告 schema 14；默认 tiled，冷完整 K 面板和容量约束双缓冲预取；bypass 保留对照。CMEM 已参与容量、流量和时间，Vector/Nonlinear 提供独立计算占用 API；无 null 不代表完成硬件验证 |
 | 原生 TSP | 参考参数已无 null；安装/MXM/VXM 与非线性代价为 assumed，仍待标定 | Issue #3 已提供共享 VXM 服务、独立 Vector、归一化及 FFN、Attention、MLA、MoE 等声明范围内的复合块；GEMM 默认加法能力不变。Issue #4 已接入 LLaMA 和 DeepSeek-R1 的逐片执行。六项非执行字段已退役，片外供给/互联由 Issue #6 独立系统层定义 |
 | CIM Macro | 活动能耗和面积系数尚未标定 | 当前只提供几何、II、context 状态与动作计数；独立局部时序参数/API 已退役，后续成本模型按动作与组件接入 |
 | CIM-TSP | collector 实际容量、逐 bank/stream 调度与 assumed 服务仍待完善/标定 | 不保留无消费路径的容量占位；232.5 MiB 仅为已知小计，collector 容量未验证。共享 Nonlinear 来源保留，但不视为 GEMM 缺参 |

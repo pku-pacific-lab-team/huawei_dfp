@@ -119,6 +119,7 @@ PR #7 已由师兄（Bwoah-Kimi）审查并合入 main，修复提交为 `d49d25
 | `issue3/baselines/` | 固定回归基线；保留在 Git 中，验收脚本不覆盖 |
 | `issue3/scope.json` / `issue3/README.md` | 已实现范围、测试/CLI 映射和剩余缺口；作为源码维护 |
 | [issue4/README.md](issue4/README.md) | 整模实现、四个里程碑、默认放置、验收口径及源码版本字段 |
+| [issue5/README.md](issue5/README.md) | 能耗模型工作计划：整模动作覆盖、计费边界、离线系数及多芯片接口 |
 | `../results/issue4/acceptance/` | Issue #4 专项脚本生成的计算、通信和验收报告，可从对应工程版本重新生成 |
 | `../results/issue6/<scope>/<run_id>/` | 每次系统回放使用独立目录保存输入、单案报告、逐跳账本和矩阵汇总。运行专项验收后，同目录增加验收结果与测试日志。 |
 | [archive/2026-11-18-cleanup/](archive/2026-11-18-cleanup/README.md) | 本次清理前的验证材料、迁移基线、旧源码备份和一次性脚本；原路径保存在压缩包内 |

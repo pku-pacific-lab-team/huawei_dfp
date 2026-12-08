@@ -6,6 +6,7 @@ simulator. Wave barriers are deliberate; LW can overlap the preceding pipeline.
 from ..metrics import attach_contract, attach_timing_breakdowns
 from collections import Counter
 from copy import deepcopy
+from dataclasses import asdict, dataclass
 from fractions import Fraction
 from itertools import product
 from math import ceil
@@ -18,6 +19,13 @@ from ...hardware.tsp import VXM_ADD_PARAMETERS
 
 COMMIT = "c641844c1d213d02a7d961d889838cae9b9dc8aa"
 SOURCE = f"https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/{COMMIT}/docs/legacy/patent-idea-review.md"
+
+
+@dataclass(frozen=True)
+class CIMWeightResidency:
+    reserved: int = 0
+    pinned_per_domain: int = 0
+    warm: bool = False
 
 
 def _waves(spec, M, K, N, tm, order):
@@ -43,7 +51,7 @@ def _waves(spec, M, K, N, tm, order):
 
 
 def simulate_hemisphere(spec, M, K, N, order, *, mode, hemisphere, tile_m,
-                        mem_slices, streams, reserved_bytes, load_overlap):
+                        mem_slices, streams, reserved_bytes, load_overlap, weight_residency=None):
     if order not in LOOP_ORDERS:
         raise ValueError("loop_order must be a permutation of MKN")
     if type(hemisphere) is not int or not 0 <= hemisphere < spec.values["hemispheres"]:
@@ -67,12 +75,20 @@ def simulate_hemisphere(spec, M, K, N, order, *, mode, hemisphere, tile_m,
     if mode == "timing" and missing:
         raise ValueError("Missing CIM hemisphere timing parameters: " + ", ".join(missing))
     domains = spec.values["planes_per_hemisphere"] * spec.plane.clusters_per_superlane
+    residency = CIMWeightResidency() if weight_residency is None else weight_residency
+    if (not isinstance(residency, CIMWeightResidency) or type(residency.reserved) is not int
+            or type(residency.pinned_per_domain) is not int or type(residency.warm) is not bool
+            or not 0 <= residency.pinned_per_domain <= residency.reserved <= spec.macro_spec.values["weight_contexts"] - 2
+            or (residency.warm and not residency.pinned_per_domain)):
+        raise ValueError("Pinned CIM tiles must fit in the reserved contexts")
+    n_tiles = ceil(N / spec.cluster.n)
     contexts, caches = [{} for _ in range(domains)], [{} for _ in range(domains)]
     counts = Counter({name: 0 for name in (
         "tiles", "program_bytes", "context_programs", "context_switches", "program_wordlines",
         "cross_macro_k_adds", "cross_tile_k_adds", "mem_read_weight_bytes",
         "mem_read_activation_bytes", "mem_read_psum_bytes", "mem_write_psum_bytes",
-        "mem_write_final_bytes", "activation_stream_bytes", "psum_stream_bytes", "write_stream_bytes")})
+        "mem_write_final_bytes", "activation_stream_bytes", "psum_stream_bytes", "write_stream_bytes",
+        "result_buffer_write_bytes", "result_buffer_read_bytes")})
     switch_away, schedules, per_domain = {}, [], [Counter() for _ in range(domains)]
     psum_progress = {}
     timing = HemisphereTiming(spec, plan, need, load_overlap) if mode == "timing" else None
@@ -90,9 +106,13 @@ def simulate_hemisphere(spec, M, K, N, order, *, mode, hemisphere, tile_m,
                                            "k_stop": task["ks"] + task["k"]}
             before = counts.copy()
             counts["tiles"] += 1
+            # K/N placement is independent of M and of Decode step length.
+            tile_index = task["ks"] // spec.plane.domain_k * n_tiles + task["ns"] // spec.cluster.n
+            pin = tile_index // domains
             programs, changed = account_macro_tile(spec.macro_spec, contexts[domain], caches[domain], counts,
                 **{key: task[key] for key in ("ks", "ns", "m", "k", "n")},
-                pn=spec.cluster.n // spec.macro_spec.block_n_dim)
+                pn=spec.cluster.n // spec.macro_spec.block_n_dim, reserved=residency.reserved,
+                pinned_slot=pin if pin < residency.pinned_per_domain else None, warm=residency.warm)
             for slot, context in programs:
                 key = (domain, slot, context)
                 if key in switch_away:
@@ -103,10 +123,15 @@ def simulate_hemisphere(spec, M, K, N, order, *, mode, hemisphere, tile_m,
                     switch_away[domain, slot, old] = index
             switches += len(changed)
             m, k, n, ks = (task[key] for key in ("m", "k", "n", "ks"))
+            output_bytes = 4 * m * n
+            # The Core buffer receives one result per valid column after the
+            # within-tile K reduction, before cross-tile accumulation.
+            counts["result_buffer_write_bytes"] += output_bytes
+            counts["result_buffer_read_bytes"] += output_bytes
             counts["mem_read_weight_bytes"] += len(programs) * spec.macro_spec.context_bytes
             counts["mem_read_activation_bytes"] += m * align_up(k, spec.core.k)
-            counts["mem_read_psum_bytes"] += 4*m*n if ks else 0
-            counts["mem_write_final_bytes" if ks+k == K else "mem_write_psum_bytes"] += 4*m*n
+            counts["mem_read_psum_bytes"] += output_bytes if ks else 0
+            counts["mem_write_final_bytes" if ks+k == K else "mem_write_psum_bytes"] += output_bytes
             counts["activation_stream_bytes"] += m * align_up(k, native.stream_width_bytes)
             counts["psum_stream_bytes"] += m * align_up(4*n, native.stream_width_bytes) if ks else 0
             counts["write_stream_bytes"] += m * align_up(4*n, native.n_lanes_per_superlane)
@@ -123,13 +148,17 @@ def simulate_hemisphere(spec, M, K, N, order, *, mode, hemisphere, tile_m,
         logical_inter_superlane_adds=counts["cross_macro_k_adds"],
         logical_inter_k_tile_adds=counts["cross_tile_k_adds"],
         logical_cluster_partial_bytes=counts["mem_write_psum_bytes"]+counts["mem_write_final_bytes"])
-    # Keep physical Macro endpoint actions distinct from shared MEM/stream payloads.
+    # Keep Macro actions, reduced Core results and shared MEM/stream payloads distinct.
     actions = {}
     units = {"launches": "launch", "context_programs": "context", "context_switches": "switch",
              "program_wordlines": "wordline", "bit_serial_cycles": "macro_cycle",
              "weight_word_bit_products": "word_bit_product", "shift_accumulates": "shift_accumulate"}
     for name, count in counts.items():
         if name in {"tiles", "useful_ops", "executed_padded_ops", "logical_output_bytes"}:
+            continue
+        if name.startswith("result_buffer_"):
+            actions[name] = {"count": count, "unit": "byte", "scope": "single_hem",
+                             "basis": "INT32 output payload after within-tile K reduction"}
             continue
         shared = name.startswith(("mem_", "activation_stream", "psum_stream", "write_stream"))
         logical = name == "useful_mac" or name.startswith(("logical_", "cross_"))
@@ -194,6 +223,10 @@ def simulate_hemisphere(spec, M, K, N, order, *, mode, hemisphere, tile_m,
             "MEM resident capacity is checked; collector capacity and exact rolling per-Core IW timing are not validated.",
             "Known MEM plus Macro SRAM is a subtotal; energy, area and FP/BFP conversion are not evaluated."]}
 
+    if residency.reserved:
+        result["policy"].update(weight_residency=asdict(residency),
+                                context_initial_state="pinned_preloaded" if residency.warm else "empty_per_simulate",
+                                context_replacement="round_robin_inactive_transient")
     return attach_contract(result, {**execution, "default_tile_mkn": [tm,320,640],
                                     "weight_load_overlap": load_overlap})
 

@@ -1,6 +1,7 @@
+from collections import Counter
+from math import fsum, isclose
 import tempfile
 import unittest
-from collections import Counter
 from pathlib import Path
 
 from scripts.verify_issue4 import invoke
@@ -13,9 +14,13 @@ from src.models.deepseek_model import run_deepseek_model
 class BackboneTest(unittest.TestCase):
     def test_cli_boundaries_placement_and_accounting(self):
         cases = [
+            ("ascend", "llama3_70b", range(80), 3, 3, 163840),
             ("tsp", "llama3_70b", range(80), 320, 80, 163840),
             ("tpu", "llama3_70b", range(80), 3, 3, 163840),
+            ("tsp_cim", "llama3_70b", range(80), 320, 80, 163840),
             ("ascend", "deepseek_r1", range(30, 34), 2, 2, 2304),
+            ("tpu", "deepseek_r1", range(30, 34), 2, 2, 2304),
+            ("tsp", "deepseek_r1", range(30, 34), 216, 4, 2304),
             ("tsp_cim", "deepseek_r1", range(30, 34), 216, 4, 2304),
         ]
         for arch, model, layers, chips, pp, kv_bytes in cases:
@@ -66,6 +71,31 @@ class BackboneTest(unittest.TestCase):
                         else:
                             self.assertEqual(report["chips"][0]["resident_routed_experts_per_layer"], 256)
                 self.assertGreater(report["critical_path_cycles"], 0)
+                power = report["energy"]["average_modeled_dynamic_power"]
+                self.assertEqual(report["critical_path_seconds"], power["elapsed_seconds"])
+                self.assertEqual(report["critical_path_seconds"], report["critical_path_cycles"] / power["clock_hz"])
+                operators = report["by_operator"]
+                self.assertEqual(set(operators), {"attention", "ffn", "residual", "rmsnorm"})
+                profile_nodes = {
+                    (ref, node["id"]): node for ref, profile in report["profiles"].items() for node in profile["nodes"]
+                }
+                path_cycles = Counter()
+                for entry in report["critical_path"]:
+                    node = profile_nodes[entry["profile"], entry["profile_node"]]
+                    group = node["operator_group"]
+                    self.assertEqual(entry["operator_group"], group)
+                    self.assertEqual(entry["cycles"], node["local_compute_cycles"])
+                    self.assertEqual(nodes[entry["schedule_node"]]["profile_node"], node["id"])
+                    path_cycles[group] += entry["cycles"]
+                self.assertEqual(sum(path_cycles.values()), report["critical_path_cycles"])
+                for group, row in operators.items():
+                    self.assertEqual(row["critical_path_cycles"], path_cycles[group])
+                    self.assertEqual(row["critical_path_seconds"], path_cycles[group] / power["clock_hz"])
+                self.assertTrue(isclose(fsum(row["modeled_dynamic_energy_pj"] for row in operators.values()),
+                                        report["energy"]["modeled_dynamic_energy_pj"], rel_tol=1e-13))
+                self.assertTrue(isclose(fsum(row["energy_fraction"] for row in operators.values()), 1.0))
+                self.assertTrue(isclose(fsum(row["latency_fraction"] for row in operators.values()), 1.0))
+                self.assertEqual({row["energy_status"] for row in operators.values()}, {"available"})
 
     def test_r1_plan_routing_and_capacity_use_the_selected_layers(self):
         request = DecodeRequest.for_model("deepseek_r1", 1, None, 2)

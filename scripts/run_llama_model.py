@@ -27,6 +27,7 @@ def main(argv=None):
     parser.add_argument("--decode-steps", type=int, default=2)
     parser.add_argument("--mode", choices=("timing", "count"), default="timing")
     add_auto_tile_argument(parser)
+    parser.add_argument("--coefficient-profile", type=Path, help="Override the architecture's Decode energy coefficient table")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--communication-output", type=Path)
     args = parser.parse_args(argv)
@@ -47,7 +48,7 @@ def main(argv=None):
         request = DecodeRequest(args.batch, args.sequence_length, args.decode_steps)
         report = run_llama_model(request, args.architecture, load_hardware(args.architecture),
                                  stages=stages, pp=args.pp, tp=args.tp, mode=args.mode, auto_tile=args.auto_tile,
-                                 backbone=args.backbone)
+                                 backbone=args.backbone, energy_profile=args.coefficient_profile)
         write_model_reports(report, output, network, communication_kind="llama_communication")
     except BlockCapacityError as exc:
         parser.exit(2, json.dumps(dict(status="insufficient_capacity", **exc.to_dict())) + "\n")

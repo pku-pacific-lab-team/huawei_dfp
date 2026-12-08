@@ -52,11 +52,27 @@ class LayeringTest(unittest.TestCase):
     def test_complete_api_reports_match_pre_refactor_baseline(self):
         cases = json.loads(BASELINE.read_text(encoding="utf-8"))["api_cases"]
         self.assertEqual(len(cases), 64)
+        later_counts = {
+            "tsp": {"mxm_psum_add_ops", "lw_register_write_bytes"},
+            "tsp_cim": {"result_buffer_read_bytes", "result_buffer_write_bytes"},
+        }
         for case in cases:
             arch, operation, mode = case["architecture"], case["operation"], case["mode"]
             with self.subTest(architecture=arch, operation=operation, mode=mode):
                 op, simulate = baseline_operator(operation)
                 report = inspect_result(simulate(op, arch, self.specs[arch], mode=mode, **case["policy"], include_details=True))
+                if arch in later_counts and operation == "gemm":
+                    # Project onto the historical fields for the pre-refactor hashes.
+                    added = later_counts[arch]
+                    native = report["native_report"]
+                    for counts in (native["counts"], native["action_counts"],
+                                   *(domain["counts"] for domain in native.get("schedule", {}).get("domains", []))):
+                        for key in added:
+                            counts.pop(key, None)
+                    ledger = report["action_ledger"]
+                    ledger["entries"] = [row for row in ledger["entries"] if row["id"] not in added]
+                    ledger["grouped_counts"] = [row for row in ledger["grouped_counts"]
+                                                if row["attributes"]["native_action"] not in added]
                 self.assertEqual(canonical_hash(report["native_report"]), case["native_sha256"])
                 self.assertEqual(canonical_hash(report["operator"]), case["operator_sha256"])
                 self.assertEqual(canonical_hash(report["action_ledger"]), case["ledger_sha256"])

@@ -1,4 +1,5 @@
 """Materialized tensor backings and serial operator dependencies on one TP rank."""
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 
 from ..core.capacity import CapacityExceeded
@@ -29,11 +30,21 @@ def widths(n, units):
 
 
 class BlockGraph:
-    def __init__(self, kernels, rank):
+    def __init__(self, kernels, rank, *, operator_group="other"):
         self.k, self.rank = kernels, rank
         self.tensors, self.producers, self.nodes = {}, {}, []
         self.program = []
         self.reserved = [0] * kernels.units  # Other model tensors resident on this chip.
+        self.operator_group = operator_group
+
+    @contextmanager
+    def in_operator_group(self, group):
+        previous = self.operator_group
+        self.operator_group = group
+        try:
+            yield
+        finally:
+            self.operator_group = previous
 
     def tensor(self, name, shape, dtype, per_unit, role="activation"):
         spec = TensorSpec(name, tuple(shape), dtype)
@@ -54,6 +65,7 @@ class BlockGraph:
         if not all(t in self.producers for t in inputs) or any(t in self.producers for t in outputs):
             raise ValueError(f"Invalid block dependency at {name}")
         deps = list(dict.fromkeys(self.producers[t] for t in inputs if self.producers[t] is not None))
+        details.setdefault("operator_group", self.operator_group)
         self.nodes.append(dict(id=name, inputs=list(inputs), outputs=list(outputs), updates=list(updates),
                                depends_on=deps, scratch_per_unit=[0]*self.k.units, **details))
         self.program.append(phases)

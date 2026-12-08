@@ -12,14 +12,16 @@ class TSPCIMSimulator:
         self.tsp_spec = tsp_spec
 
     def simulate(self, M, K, N, loop_order="KNM", *, mode="count", hemisphere=0,
-                 tile_m=None, mem_slices=None, streams=None, reserved_bytes=0, load_overlap=None):
+                 tile_m=None, mem_slices=None, streams=None, reserved_bytes=0, load_overlap=None,
+                 weight_residency=None):
         if mode not in {"count", "timing"}:
             raise ValueError("mode must be count or timing")
         for name, value in (("M", M), ("K", K), ("N", N)):
             positive_integer(value, name)
         return simulate_hemisphere(self.tsp_spec, M, K, N, loop_order, mode=mode,
             hemisphere=hemisphere, tile_m=tile_m, mem_slices=mem_slices,
-            streams=streams, reserved_bytes=reserved_bytes, load_overlap=load_overlap)
+            streams=streams, reserved_bytes=reserved_bytes, load_overlap=load_overlap,
+            weight_residency=weight_residency)
 
     def compare_mxm(self, M, K, N, loop_order="KNM", workload=None, *, result=None, **policy):
         # 使用与独立 tsp.py 相同的原生内核，半片对比传递实际模式和分配。
