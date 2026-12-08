@@ -193,17 +193,17 @@
       "target_evidence": "source_operating_point"
     },
     {
-      "component": "macro",
-      "action": "local_readout",
+      "component": "cim_result_buffer",
+      "action": "read",
       "attributes": {},
       "unit": "pJ/byte",
       "boundary": "cim_readout",
-      "value": 0.4138588264281674,
+      "value": 0.031050721012846283,
       "status": "available",
       "input_bases": [
         "modeled_internal"
       ],
-      "derivation_ref": "target-conversions.json#/rows/46",
+      "derivation_ref": "target-conversions.json#/rows/52",
       "origin": "estimator_backed",
       "target_evidence": "scaled_estimate"
     },
@@ -310,12 +310,27 @@
       "attributes": {},
       "unit": "pJ/byte",
       "boundary": "cim_program",
-      "value": 0.350876757103136,
+      "value": 0.019491827271473878,
       "status": "available",
       "input_bases": [
         "modeled_internal"
       ],
       "derivation_ref": "target-conversions.json#/rows/69",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "cim_result_buffer",
+      "action": "write",
+      "attributes": {},
+      "unit": "pJ/byte",
+      "boundary": "cim_readout",
+      "value": 0.05858982642528867,
+      "status": "available",
+      "input_bases": [
+        "modeled_internal"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/76",
       "origin": "estimator_backed",
       "target_evidence": "scaled_estimate"
     },
@@ -331,7 +346,7 @@
         "logical",
         "padded"
       ],
-      "derivation_ref": "target-conversions.json#/rows/76",
+      "derivation_ref": "target-conversions.json#/rows/77",
       "origin": "estimator_backed",
       "target_evidence": "scaled_estimate"
     },
@@ -341,12 +356,12 @@
       "attributes": {},
       "unit": "pJ/switch",
       "boundary": "cim_context_switch",
-      "value": 6.6217412228506785,
+      "value": 0.023335813588542857,
       "status": "available",
       "input_bases": [
         "modeled_internal"
       ],
-      "derivation_ref": "target-conversions.json#/rows/77",
+      "derivation_ref": "target-conversions.json#/rows/78",
       "origin": "estimator_backed",
       "target_evidence": "scaled_estimate"
     },
@@ -361,7 +376,7 @@
       "input_bases": [
         "modeled_internal"
       ],
-      "derivation_ref": "target-conversions.json#/rows/78",
+      "derivation_ref": "target-conversions.json#/rows/79",
       "origin": "estimator_backed",
       "target_evidence": "scaled_estimate"
     }

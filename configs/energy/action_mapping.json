@@ -32,19 +32,23 @@
       "excludes": "Source/destination storage, physical wire/routing energy, internal weight installation, and C2C. This is not a bit-hop count."
     },
     "weight_install": {
-      "includes": "An MXM-local weight-register write proxy per modeled byte installed from the pending weight buffer.",
-      "excludes": "Pending-buffer reads, MEM reads, the incoming stream, MXM compute, and static power."
+      "includes": "One MXM destination weight-register write per modeled word loaded by LW.",
+      "excludes": "MEM reads, incoming streams, IW bank selection and MXM compute."
+    },
+    "mxm_psum_registers": {
+      "includes": "Two register reads and one write per cross-SuperLane INT32 PSUM add in the native MXM.",
+      "excludes": "The INT32 adder, already covered by digital_mac, and separately modeled cross-K-tile VXM adds."
     },
     "cim_mac": {
       "includes": "One issued INT8 Macro MAC, including local bit products, tree reduction and shift accumulation.",
       "excludes": "Separate activation capture, result readout, weight programming, context state/support, host SRAM, stream and cross-Macro reduction. Reject a source that already includes separate charges under this policy."
     },
     "cim_readout": {
-      "includes": "One SRAM read energy proxy per modeled Macro result byte.",
-      "excludes": "Array compute, downstream reduction/writeback, host SRAM and links. Not a physical readout-activation count."
+      "includes": "One write and one read per byte of valid INT32 results at the Core buffer after within-tile K reduction.",
+      "excludes": "Array compute, pre-reduction Macro outputs, both reduction stages, downstream MEM writeback and transport."
     },
     "cim_program": {
-      "includes": "One SRAM write energy proxy per modeled Macro weight programming byte, without separately charging program wordlines or context programs.",
+      "includes": "One geometry-specific context-bank SRAM write proxy per modeled Macro weight programming byte, covering the banks selected by each LW wordline.",
       "excludes": "MEM reads, streams, context switches and Macro compute."
     },
     "cim_activation_capture": {
@@ -52,8 +56,8 @@
       "excludes": "MEM reads, stream transfers, and array computation."
     },
     "cim_context_switch": {
-      "includes": "One full-width CIM-TSP MEM SRAM read as the energy proxy for each weight context selection change.",
-      "excludes": "Weight programming and accesses to the resident weight data."
+      "includes": "One local context SRAM bank read as the energy proxy for each modeled Macro context selection change.",
+      "excludes": "Weight data reads, programming writes, and shared MEM access."
     }
   },
   "rules": [
@@ -67,6 +71,7 @@
     {"match": {"category": "nonlinear", "component": ["vector", "vxm"], "name": ["fp32_exp", "fp32_rcp", "fp32_rsqrt"], "dtype": "FP32", "unit": "op", "basis": "logical"}, "boundary": "vector_op", "target": {}},
     {"match": {"category": "vector", "component": ["vector", "vxm"], "name": ["boundary_to_fp32", "boundary_to_int8"], "dtype": ["mixed_storage", "mixed_storage_boundary"], "unit": "element", "basis": "modeled_internal"}, "boundary": "conversion", "target": {"attributes": {"precision_policy": "mixed_source_proxy"}}},
     {"match": {"architecture": "tsp", "category": "vector", "component": "vxm", "native_action": "vxm_add_ops", "name": "add", "dtype": "INT32", "unit": "op", "basis": "padded"}, "boundary": "vector_op", "target": {"action": "int32_add"}},
+    {"match": {"architecture": "tsp", "category": "vector", "component": "inter_superlane_reduction", "native_action": "mxm_psum_add_ops", "name": "add", "dtype": "INT32", "unit": "op", "basis": "padded"}, "boundary": "mxm_psum_registers", "target": {"action": "register_access"}},
     {"match": {"architecture": "tsp_cim", "category": "vector", "component": ["vxm", "inter_superlane_reduction"], "native_action": ["cross_tile_k_adds", "cross_macro_k_adds"], "name": "add", "dtype": "INT32", "unit": "add", "basis": "logical"}, "boundary": "vector_op", "target": {"action": "int32_add", "count_unit": "op"}},
     {"match": {"architecture": "tpu", "category": "onchip_memory", "component": ["cmem", "vmem"], "name": ["read", "write"], "unit": "byte", "basis": "logical"}, "boundary": "sram", "target": {"component": "shared_sram"}},
     {"match": {"architecture": "tpu", "category": "onchip_memory", "component": "vmem", "native_action": ["vmem_dma_read_bytes", "vmem_dma_write_bytes"], "name": ["read", "write"], "unit": "byte", "basis": "padded"}, "boundary": "sram", "target": {"component": "shared_sram"}},
@@ -78,8 +83,10 @@
     {"match": {"architecture": "ascend", "category": "onchip_transfer", "component": ["l1_to_l0a", "l1_to_l0b", "l0c_to_ub"], "name": "transfer", "unit": "byte", "basis": "padded"}, "boundary": "ascend_route", "target": {}},
     {"match": {"architecture": ["tsp", "tsp_cim"], "category": "interconnect", "component": "stream", "native_action": ["activation_stream_bytes", "psum_stream_bytes", "result_stream_bytes", "weight_stream_bytes", "write_stream_bytes"], "name": "transfer", "unit": "byte", "basis": "padded"}, "boundary": "stream", "target": {"count_unit": "bit", "route_from": "native_action"}},
     {"match": {"architecture": ["tsp", "tsp_cim"], "category": "interconnect", "component": ["stream_to_vxm", "stream_from_vxm"], "name": "transfer", "unit": "byte", "basis": "padded"}, "boundary": "stream", "target": {"count_unit": "bit"}},
-    {"match": {"architecture": "tsp", "category": "onchip_transfer", "component": "weight_buffer_to_mxm", "name": "transfer", "unit": "byte", "basis": "padded"}, "boundary": "weight_install", "target": {"action": "install"}},
-    {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": "result_bytes", "unit": "byte", "basis": "modeled_internal"}, "boundary": "cim_readout", "target": {"action": "local_readout"}},
+    {"match": {"architecture": "tsp", "category": "onchip_transfer", "component": "weight_buffer_to_mxm", "native_action": "weight_install_bytes", "name": "transfer", "unit": "byte", "basis": "padded"}, "boundary": "weight_install", "disposition": "diagnostic", "reason": "IW selects the active weight register bank. LW destination writes are recorded independently."},
+    {"match": {"architecture": "tsp", "category": "onchip_memory", "component": "mxm_weight_register", "native_action": "lw_register_write_bytes", "name": "write", "unit": "byte", "basis": "padded"}, "boundary": "weight_install", "target": {"component": "weight_buffer_to_mxm", "action": "install"}},
+    {"match": {"architecture": "tsp_cim", "category": "onchip_memory", "component": "cim_result_buffer", "name": ["read", "write"], "unit": "byte", "basis": "modeled_internal"}, "boundary": "cim_readout", "target": {}},
+    {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": "result_bytes", "unit": "byte", "basis": "modeled_internal"}, "boundary": "cim_readout", "disposition": "diagnostic", "reason": "Pre-reduction Macro payload is a diagnostic count. The Core buffer handles reduced results."},
     {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": "program_bytes", "unit": "byte", "basis": "modeled_internal"}, "boundary": "cim_program", "target": {"action": "weight_program"}},
     {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": ["context_programs", "program_wordlines"], "basis": "modeled_internal"}, "disposition": "diagnostic", "boundary": "cim_program", "reason": "Alternative views of the programming operations already mapped by program_bytes."},
     {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": ["launches", "bit_serial_cycles", "weight_word_bit_products", "local_tree_adds", "shift_accumulates"], "basis": "modeled_internal"}, "disposition": "diagnostic", "boundary": "cim_mac", "reason": "Launch and internal work metrics are not additive to this array MAC policy."},

@@ -94,7 +94,8 @@ class TSPSimulator:
         counts = Counter({k: 0 for k in ("mxm_mac", "weight_install_count", "weight_plane_installs",
             "mem_read_activation_bytes", "mem_read_weight_bytes", "weight_install_bytes", "weight_stream_bytes",
             "mem_read_psum_bytes", "mem_write_psum_bytes", "mem_write_final_bytes", "vxm_add_ops",
-            "activation_stream_bytes", "result_stream_bytes", "psum_stream_bytes", "write_stream_bytes", "tiles")})
+            "activation_stream_bytes", "result_stream_bytes", "psum_stream_bytes", "write_stream_bytes",
+            "mxm_psum_add_ops", "lw_register_write_bytes", "tiles")})
         # plane_tags 跟踪各计算平面当前保留的 B；psum_progress 跟踪各输出块已完成的 K。
         plane_tags = {}
         psum_progress = {}
@@ -113,6 +114,9 @@ class TSPSimulator:
             psum_progress[tag] = ks+k
             counts["tiles"] += 1
             counts["mxm_mac"] += m*kp*np
+            # The first active SuperLane starts the chain. Each later lane
+            # merges its K slice into the incoming partial sum.
+            counts["mxm_psum_add_ops"] += m * np * (kp // spec.supercell_dim - 1)
             changed_bytes = 0
             for plane in range(math.ceil(np / spec.mxm_plane_dim)):
                 cols = min(spec.mxm_plane_dim, np-plane*spec.mxm_plane_dim)
@@ -129,6 +133,7 @@ class TSPSimulator:
                                        "weight_buffer", changed_bytes, v["weight_buffer_bytes"])
             peak_pending_weight_bytes = max(peak_pending_weight_bytes, changed_bytes)
             counts["mem_read_weight_bytes"] += changed_bytes
+            counts["lw_register_write_bytes"] += changed_bytes
             # Keep the transfer counter for report compatibility. IW_BUFFER carries zero bytes.
             weight_groups = math.ceil(changed_bytes/width)
             counts["weight_stream_bytes"] += weight_groups*width
@@ -223,10 +228,11 @@ class TSPSimulator:
             max_row_ii = max(t["row_interval_cycles"] for t in scheduled["schedule"]["tiles"])
         cycles = scheduled["total_cycles"] if timed else None
         time_ns = cycles/spec.clock_freq_ghz if timed and spec.clock_freq_ghz is not None else None
-        actions = {key: {"count": count, "unit": "MAC" if key=="mxm_mac" else "op" if key=="vxm_add_ops" else "byte",
+        arithmetic_units = {"mxm_mac": "MAC", "vxm_add_ops": "op", "mxm_psum_add_ops": "op"}
+        actions = {key: {"count": count, "unit": arithmetic_units.get(key, "byte"),
                          "scope": "single_hem"}
                    for key,count in counts.items()
-                   if (key.endswith("_bytes") and key!="logical_output_bytes") or key in {"mxm_mac","vxm_add_ops"}}
+                   if (key.endswith("_bytes") and key!="logical_output_bytes") or key in arithmetic_units}
         result = {"schema_version": 10, "model": "tsp_analytical_reference", "reference_id": spec.reference_id,
             "profile_id": spec.profile_id, "mode": mode,
             "workload": {"operation":"gemm","M":M,"K":K,"N":N,"data_format":"INT8","accumulation_dtype":"INT32","output_dtype":"INT32"},

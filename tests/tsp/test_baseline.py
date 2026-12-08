@@ -108,9 +108,12 @@ class TSPReferenceTest(unittest.TestCase):
                 r=TSPSimulator(self.spec).simulate(1,k,n)
                 self.assertEqual(r["counts"]["useful_ops"],2*k*n)
                 self.assertEqual(r["counts"]["mxm_mac"],math.ceil(k/16)*16*math.ceil(n/16)*16)
+                self.assertEqual(r["counts"]["mxm_psum_add_ops"], 19 * math.ceil(n / 16) * 16)
         sim=TSPSimulator(self.spec)
-        self.assertEqual(sim.simulate(640,640,640,loop_order="KNM")["counts"]["weight_install_count"],2)
-        self.assertEqual(sim.simulate(640,640,640,loop_order="MKN")["counts"]["weight_install_count"],4)
+        for order, loads in (("KNM", 2), ("MKN", 4)):
+            counts = sim.simulate(640, 640, 640, loop_order=order)["counts"]
+            self.assertEqual(counts["weight_install_count"], loads)
+            self.assertEqual(counts["lw_register_write_bytes"], loads * 320 * 640)
 
     def test_hand_computed_timing_and_no_hemisphere_division(self):
         cfg=config_with_timing()
@@ -169,6 +172,7 @@ class TSPReferenceTest(unittest.TestCase):
                 t = r["timing"]
                 self.assertEqual(r["counts"]["weight_install_count"], 156)
                 self.assertEqual(r["counts"]["mem_read_weight_bytes"], 29360128)
+                self.assertEqual(r["action_counts"]["lw_register_write_bytes"]["count"], 29360128)
                 self.assertEqual(r["action_counts"]["weight_install_bytes"]["count"], 0)
                 self.assertEqual(t["elapsed_cycles"]["by_stage"],
                                  dict(weight_load_stall=20, install=156, row_service=3888, output_interlock=0, writeback_drain=35))

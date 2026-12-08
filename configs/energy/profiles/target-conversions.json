@@ -1083,23 +1083,6 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
-      "component": "macro",
-      "action": "local_readout",
-      "attributes": {},
-      "unit": "pJ/byte",
-      "source_ref": "source-estimates.json#/sram/tsp_mem/read",
-      "source_value": 0.5603675,
-      "source_use": "cim_macro_sram_access_proxy",
-      "assumption": "Use CIM-TSP MEM read energy per byte as a proxy for the modeled Macro local_readout byte. Host MEM is charged separately.",
-      "scaling_rule": "ordinary_sram",
-      "scaling_factor": 0.7385489458759964,
-      "scaling_source": "https://github.com/Accelergy-Project/accelergy-cacti-plug-in/blob/291018b12cc9cd467168973fc47528670e1480ce/cacti_wrapper.py#L222-L255",
-      "scaled_estimate": 0.4138588264281674,
-      "target_value": 0.4138588264281674,
-      "status": "available"
-    },
-    {
       "architecture": "ascend",
       "component": "hbm",
       "action": "read",
@@ -1223,6 +1206,29 @@
       "scaling_source": "https://github.com/Accelergy-Project/accelergy-cacti-plug-in/blob/291018b12cc9cd467168973fc47528670e1480ce/cacti_wrapper.py#L222-L255",
       "scaled_estimate": 0.4138588264281674,
       "target_value": 0.4138588264281674,
+      "status": "available"
+    },
+    {
+      "architecture": "tsp_cim",
+      "component": "cim_result_buffer",
+      "action": "read",
+      "attributes": {},
+      "unit": "pJ/byte",
+      "source_ref": "source-estimates.json#/sram/cim_result_buffer/read",
+      "source_value": 0.042042875,
+      "unit_conversion": "nJ/access * 1000 / (reference width in bits / 8)",
+      "source_use": "full_width_sram_endpoint_proxy",
+      "scaling_rule": "ordinary_sram",
+      "timing": {
+        "target_period_ns": 1.0,
+        "proxy_random_cycle_ns": 0.316359,
+        "basis": "The CACTI plug-in carries forward the 22 nm random cycle time.",
+        "fits_proxy_period": true
+      },
+      "scaling_factor": 0.7385489458759964,
+      "scaling_source": "https://github.com/Accelergy-Project/accelergy-cacti-plug-in/blob/291018b12cc9cd467168973fc47528670e1480ce/cacti_wrapper.py#L222-L255",
+      "scaled_estimate": 0.031050721012846283,
+      "target_value": 0.031050721012846283,
       "status": "available"
     },
     {
@@ -1522,15 +1528,16 @@
       "action": "weight_program",
       "attributes": {},
       "unit": "pJ/byte",
-      "source_ref": "source-estimates.json#/sram/tsp_mem/write",
-      "source_value": 0.47508937500000004,
-      "source_use": "cim_macro_sram_access_proxy",
-      "assumption": "Use CIM-TSP MEM write energy per byte as a proxy for the modeled Macro weight_program byte. Host MEM is charged separately.",
+      "source_ref": "source-estimates.json#/sram/cim_weight_bank/write",
+      "source_value": 0.026392058888330724,
+      "unit_conversion": "pJ/reference write * width factor * depth factor / bytes per target bank write",
+      "source_use": "cim_context_bank_write_proxy",
+      "assumption": "Sum one write at each N bank of the selected context. The coefficient is normalized by the bytes written across those banks. Host MEM and transport are outside this proxy.",
       "scaling_rule": "ordinary_sram",
       "scaling_factor": 0.7385489458759964,
       "scaling_source": "https://github.com/Accelergy-Project/accelergy-cacti-plug-in/blob/291018b12cc9cd467168973fc47528670e1480ce/cacti_wrapper.py#L222-L255",
-      "scaled_estimate": 0.350876757103136,
-      "target_value": 0.350876757103136,
+      "scaled_estimate": 0.019491827271473878,
+      "target_value": 0.019491827271473878,
       "status": "available"
     },
     {
@@ -1661,6 +1668,29 @@
     },
     {
       "architecture": "tsp_cim",
+      "component": "cim_result_buffer",
+      "action": "write",
+      "attributes": {},
+      "unit": "pJ/byte",
+      "source_ref": "source-estimates.json#/sram/cim_result_buffer/write",
+      "source_value": 0.079331,
+      "unit_conversion": "nJ/access * 1000 / (reference width in bits / 8)",
+      "source_use": "full_width_sram_endpoint_proxy",
+      "scaling_rule": "ordinary_sram",
+      "timing": {
+        "target_period_ns": 1.0,
+        "proxy_random_cycle_ns": 0.316359,
+        "basis": "The CACTI plug-in carries forward the 22 nm random cycle time.",
+        "fits_proxy_period": true
+      },
+      "scaling_factor": 0.7385489458759964,
+      "scaling_source": "https://github.com/Accelergy-Project/accelergy-cacti-plug-in/blob/291018b12cc9cd467168973fc47528670e1480ce/cacti_wrapper.py#L222-L255",
+      "scaled_estimate": 0.05858982642528867,
+      "target_value": 0.05858982642528867,
+      "status": "available"
+    },
+    {
+      "architecture": "tsp_cim",
       "component": "mem",
       "action": "write",
       "attributes": {},
@@ -1688,16 +1718,16 @@
       "action": "context_switch",
       "attributes": {},
       "unit": "pJ/switch",
-      "source_ref": "source-estimates.json#/sram/tsp_mem/read",
-      "source_value": 8.96588,
-      "unit_conversion": "One full-width SRAM read per context switch",
+      "source_ref": "source-estimates.json#/sram/cim_weight_bank/read",
+      "source_value": 0.03159684096612465,
+      "unit_conversion": "pJ/reference read * width factor * depth factor; one local bank read per context switch",
       "source_use": "cim_context_selection_sram_read_proxy",
-      "assumption": "Use one 128-bit CIM-TSP MEM bank read as the energy proxy for a change in the active weight context. Weight programming is charged separately.",
+      "assumption": "Use one full-width read of a single bank of the selected weight context as the proxy for a Macro context switch. This proxy charges the selector event, not a read of weight data or a shared MEM access.",
       "scaling_rule": "ordinary_sram",
       "scaling_factor": 0.7385489458759964,
       "scaling_source": "https://github.com/Accelergy-Project/accelergy-cacti-plug-in/blob/291018b12cc9cd467168973fc47528670e1480ce/cacti_wrapper.py#L222-L255",
-      "scaled_estimate": 6.6217412228506785,
-      "target_value": 6.6217412228506785,
+      "scaled_estimate": 0.023335813588542857,
+      "target_value": 0.023335813588542857,
       "status": "available"
     },
     {
@@ -1716,6 +1746,23 @@
       "scaling_source": "https://github.com/Accelergy-Project/hwcomponents/blob/e67d7f10ee7210d265300d092d25e1b5f82dafba/hwcomponents/scaling/techscaling.py",
       "scaled_estimate": 0.010630853102119859,
       "target_value": 0.010630853102119859,
+      "status": "available"
+    },
+    {
+      "architecture": "tsp",
+      "component": "inter_superlane_reduction",
+      "action": "register_access",
+      "attributes": {},
+      "unit": "pJ/op",
+      "source_ref": "source-estimates.json#/mxm_psum_registers",
+      "source_value": 0.8639999999999999,
+      "unit_conversion": "3 register accesses per modeled INT32 PSUM add",
+      "source_use": "mxm_psum_register_proxy",
+      "scaling_rule": "digital_logic",
+      "scaling_factor": 0.1476507375294425,
+      "scaling_source": "https://github.com/Accelergy-Project/hwcomponents/blob/e67d7f10ee7210d265300d092d25e1b5f82dafba/hwcomponents/scaling/techscaling.py",
+      "scaled_estimate": 0.1275702372254383,
+      "target_value": 0.1275702372254383,
       "status": "available"
     }
   ]

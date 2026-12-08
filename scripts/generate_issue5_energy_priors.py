@@ -11,6 +11,7 @@ import yaml
 
 from check_issue5_energy_mapping import MAPPING, RESULTS, check_mapping
 from smoke_issue5_energy_toolchain import FIXTURE, ROOT, evaluate_fixture
+from src.hardware.macro import CIMMacroSpec
 
 
 HARDWARE = ROOT / "configs/hardware"
@@ -214,6 +215,53 @@ def representative_srams():
                 "n_banks": 1, "n_rw_ports": 1,
             },
         }
+    queries["cim_result_buffer"] = {
+        "coefficient_components": [("tsp_cim", "cim_result_buffer")],
+        "configured_capacity_scope": "one_core_result_buffer_slot",
+        "configured_capacity_bytes": 768,
+        "reference_bank_count": 1,
+        "geometry_source": "https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/"
+                           "7383ae43cefcddc04d01c189794356ca62eb7101/"
+                           "docs/legacy/patent-idea-review.md#L530-L539",
+        "access_width_source": "https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/"
+                               "0478d7c2512abb6f7e82ef58383089b2b4d2da25/"
+                               "tools/qwen3_ffn_cim_eval/cacti_direct.py#L64-L65",
+        "geometry_evidence": "Use one 768-byte Core result buffer slot and the Qwen3 FFN "
+                             "64-bit reference access. Each reduced result is written and "
+                             "read once in one slot of the ping-pong buffer.",
+        "query": {
+            "technology": CACTI_NODE_NM, "width": 64, "depth": 96,
+            "n_banks": 1, "n_rw_ports": 1,
+        },
+    }
+    macro_file = cim["macro_reference"]
+    macro = CIMMacroSpec.from_dict(read_json(HARDWARE / macro_file))
+    bank_depth = macro.block_k_dim
+    bank_width = macro.values["columns_per_subarray"]
+    banks = macro.values["banks_per_context"]
+    query_width, query_depth = max(bank_width, 32), max(bank_depth, 64)
+    queries["cim_weight_bank"] = {
+        "coefficient_components": [],
+        "hardware_config": f"configs/hardware/{macro_file}",
+        "hardware_fields": ["parameters.banks_per_context", "parameters.subarrays_per_bank",
+                            "parameters.columns_per_subarray", "parameters.write_wordline_bytes"],
+        "context_bytes": macro.context_bytes,
+        "banks_per_context": banks,
+        "wordline_bytes": macro.values["write_wordline_bytes"],
+        "bank_geometry": {"width": bank_width, "depth": bank_depth},
+        "geometry_evidence": "One LW wordline writes every N bank of the selected weight context. "
+                             "Each bank writes one row at its full local width.",
+        "query": {
+            "technology": CACTI_NODE_NM, "width": query_width, "depth": query_depth,
+            "n_banks": 1, "n_rw_ports": 1,
+        },
+        "size_interpolation": {
+            "source": "https://github.com/Accelergy-Project/accelergy-cacti-plug-in/blob/"
+                      "291018b12cc9cd467168973fc47528670e1480ce/cacti_wrapper.py#L175-L209",
+            "width_factor": 0.7 * (bank_width / query_width) + 0.3,
+            "depth_factor": (bank_depth / query_depth) ** 0.78,
+        },
+    }
     return queries
 
 
@@ -269,22 +317,30 @@ def source_links(records, srams, target_period_ns):
         "origin": "project_reference",
         "target_evidence": "source_operating_point",
     }
-    for action, direction in (("local_readout", "read"), ("weight_program", "write")):
-        links[coefficient_key("tsp_cim", "macro", action)] = {
-            "source_ref": f"source-estimates.json#/sram/tsp_mem/{direction}",
-            "source_value": energies["tsp_mem", direction]["energy_pj_per_byte"],
-            "source_use": "cim_macro_sram_access_proxy",
-            "assumption": f"Use CIM-TSP MEM {direction} energy per byte as a proxy for "
-                          f"the modeled Macro {action} byte. Host MEM is charged separately.",
-            "scaling_rule": "ordinary_sram",
-        }
+    weight_bank = srams["cim_weight_bank"]
+    interpolation = weight_bank["size_interpolation"]
+    bank_access_pj = {
+        action: (energies["cim_weight_bank", action]["energy_pj_per_access"]
+                 * interpolation["width_factor"] * interpolation["depth_factor"])
+        for action in ("read", "write")
+    }
+    links[coefficient_key("tsp_cim", "macro", "weight_program")] = {
+        "source_ref": "source-estimates.json#/sram/cim_weight_bank/write",
+        "source_value": bank_access_pj["write"] / (weight_bank["bank_geometry"]["width"] / 8),
+        "unit_conversion": "pJ/reference write * width factor * depth factor / bytes per target bank write",
+        "source_use": "cim_context_bank_write_proxy",
+        "assumption": "Sum one write at each N bank of the selected context. The coefficient is normalized "
+                      "by the bytes written across those banks. Host MEM and transport are outside this proxy.",
+        "scaling_rule": "ordinary_sram",
+    }
     links[coefficient_key("tsp_cim", "macro", "context_switch")] = {
-        "source_ref": "source-estimates.json#/sram/tsp_mem/read",
-        "source_value": energies["tsp_mem", "read"]["energy_pj_per_access"],
-        "unit_conversion": "One full-width SRAM read per context switch",
+        "source_ref": "source-estimates.json#/sram/cim_weight_bank/read",
+        "source_value": bank_access_pj["read"],
+        "unit_conversion": "pJ/reference read * width factor * depth factor; one local bank read per context switch",
         "source_use": "cim_context_selection_sram_read_proxy",
-        "assumption": "Use one 128-bit CIM-TSP MEM bank read as the energy proxy for a change in "
-                      "the active weight context. Weight programming is charged separately.",
+        "assumption": "Use one full-width read of a single bank of the selected weight context "
+                      "as the proxy for a Macro context switch. This proxy charges the selector "
+                      "event, not a read of weight data or a shared MEM access.",
         "scaling_rule": "ordinary_sram",
     }
     for architecture in ("ascend", "tpu"):
@@ -383,10 +439,27 @@ def register_transfer_models(audit, register):
         "writes_per_word": 1,
         "energy_pj_per_access": energy_per_access,
         "energy_pj_per_byte": energy_per_bit * 8,
-        "assumption": "Count each installed weight word as one MXM-local register write. "
-                      "Pending-buffer reads, MEM reads and stream transfers are outside this estimate.",
+        "assumption": "Count one MXM-local destination register write per word loaded by LW. "
+                      "MEM reads, stream transfers and IW bank selection are separate.",
+    }
+    psum_register_accesses = VECTOR_STEPS["int32_add"]["register"]
+    psum_registers = {
+        "source_ref": "#/digital_primitives/register",
+        "word_bits": word_bits,
+        "register_accesses_per_add": psum_register_accesses,
+        "energy_pj_per_op": psum_register_accesses * energy_per_access,
+        "assumption": "Use the register portion of the same INT32 ADD proxy as CIM-TSP, "
+                      "covering two operand reads and one result write. The native MXM MAC "
+                      "arithmetic budget already includes the adder.",
     }
     links = {
+        coefficient_key("tsp", "inter_superlane_reduction", "register_access"): {
+            "source_ref": "source-estimates.json#/mxm_psum_registers",
+            "source_value": psum_registers["energy_pj_per_op"],
+            "unit_conversion": "3 register accesses per modeled INT32 PSUM add",
+            "source_use": "mxm_psum_register_proxy",
+            "scaling_rule": "digital_logic",
+        },
         coefficient_key("tsp", "weight_buffer_to_mxm", "install"): {
             "source_ref": "source-estimates.json#/mxm_weight_install",
             "source_value": weight_install["energy_pj_per_byte"],
@@ -418,7 +491,8 @@ def register_transfer_models(audit, register):
             "source_use": "single_stage_stream_register_proxy",
             "scaling_rule": "digital_logic",
         }
-    return {"stream_register_transfer": stream, "mxm_weight_install": weight_install}, links
+    return {"stream_register_transfer": stream, "mxm_weight_install": weight_install,
+            "mxm_psum_registers": psum_registers}, links
 
 
 def ascend_sram_route_model(ub):
@@ -452,9 +526,10 @@ def ascend_sram_route_model(ub):
 def write_target_drafts(output, audit, links, rules, digital_primitives):
     profiles = {}
     conversions = []
-    # Append the peripheral proxies to keep the existing derivation references stable.
+    # Append new estimates in introduction order to preserve derivation references.
+    appended_boundaries = {"cim_activation_capture": 1, "cim_context_switch": 1, "mxm_psum_registers": 2}
     requirements = sorted(audit["coefficient_requirements"],
-                          key=lambda entry: entry["boundary"] in {"cim_activation_capture", "cim_context_switch"})
+                          key=lambda entry: appended_boundaries.get(entry["boundary"], 0))
     for entry in requirements:
         coefficient = dict(entry)
         architecture = coefficient.pop("architecture")
@@ -597,8 +672,9 @@ def main():
             "fp32_sub": "Use the FP32 adder estimate for subtraction.",
             "fp32_max": "Use one FP32 ADD including its local register accesses "
                         "as the energy proxy for compare and select.",
-            "inter_superlane_reduction": "Reuse VXM INT32 ADD including its local register "
-                                         "accesses. Links are outside the arithmetic boundary.",
+            "inter_superlane_reduction": "CIM-TSP reuses VXM INT32 ADD including local register "
+                                         "accesses. TSP adds the same register accesses to its "
+                                         "existing digital MAC arithmetic budget.",
             "boundary_to_fp32": "Use one FP32 ADD as the mixed-source conversion proxy.",
             "boundary_to_int8": "Use one FP32 MUL for scale, the EXP rounding proxy, "
                                 "and two FP32 MAX proxies for the lower and upper bounds.",

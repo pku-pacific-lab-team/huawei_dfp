@@ -1,4 +1,5 @@
 import json
+from math import sqrt
 from pathlib import Path
 import tempfile
 import unittest
@@ -19,6 +20,26 @@ def one_profile(arch, actions, chips, *, mode="count"):
 
 
 class DecodeEnergyTest(unittest.TestCase):
+    def test_tsp_separates_mxm_psum_registers_and_lw_destination_writes(self):
+        actions = {
+            "mxm_mac": action("mxm", "mac", "matrix", 320, "MAC", basis="padded", dtype="INT8xINT8->INT32"),
+            "mxm_psum_add_ops": action("inter_superlane_reduction", "add", "vector", 19, "op",
+                                      basis="padded", dtype="INT32"),
+            "lw_register_write_bytes": action("mxm_weight_register", "write", "onchip_memory", 64, "byte",
+                                             basis="padded"),
+            "weight_install_bytes": action("weight_buffer_to_mxm", "transfer", "onchip_transfer", 0, "byte",
+                                          basis="padded"),
+        }
+        report = one_profile("tsp", actions, [dict(chip_id=0, layers=[0, 1], steps=[{"block": "p"}])])
+        energy = summarize_decode_energy(report, None)
+        rows = {row["native_action"]: row for row in energy["by_action"]}
+        register = 0.042523412408479434
+        self.assertAlmostEqual(rows["mxm_mac"]["energy_pj"], 320 * 0.09229278476121627)
+        self.assertAlmostEqual(rows["mxm_psum_add_ops"]["energy_pj"], 19 * (3 * register))
+        self.assertAlmostEqual(rows["lw_register_write_bytes"]["energy_pj"], 64 * register / 4)
+        self.assertNotIn("weight_install_bytes", rows)
+        self.assertEqual(energy["status"], "available")
+
     def test_shared_llama_profiles_and_hbm_units(self):
         read = action("hbm", "read", "offchip_memory", 16, "byte", attributes={"native_action": "hbm_read"})
         chips = [
@@ -45,7 +66,11 @@ class DecodeEnergyTest(unittest.TestCase):
         inner = dict(component="macro", category="cim_internal", basis="modeled_internal")
         actions = {
             "issued_mac": issued,
-            "result_bytes": action(name="result_bytes", count=4, unit="byte", **inner),
+            "result_bytes": action(name="result_bytes", count=80, unit="byte", **inner),
+            "result_buffer_read_bytes": action("cim_result_buffer", "read", "onchip_memory", 4, "byte",
+                                               basis="modeled_internal", dtype="INT32"),
+            "result_buffer_write_bytes": action("cim_result_buffer", "write", "onchip_memory", 4, "byte",
+                                                basis="modeled_internal", dtype="INT32"),
             "program_bytes": action(name="program_bytes", count=12, unit="byte", **inner),
             "launches": action(name="launches", count=2, unit="launch", **inner),
             "activation_capture_bytes": action(name="activation_capture_bytes", count=16, unit="byte", **inner),
@@ -57,15 +82,22 @@ class DecodeEnergyTest(unittest.TestCase):
         energy = summarize_decode_energy(report, None)
         rows = {row["native_action"]: row for row in energy["by_action"]}
         self.assertEqual({name: row["billed_count"] for name, row in rows.items()},
-                         {"issued_mac": 200, "result_bytes": 8, "program_bytes": 24,
+                         {"issued_mac": 200, "result_buffer_read_bytes": 8, "result_buffer_write_bytes": 8,
+                          "program_bytes": 24,
                           "activation_capture_bytes": 32, "context_switches": 6})
         register_read = 32 * 0.042523412408479434 / 4
-        sram_reads = 6 * 16 * 0.4138588264281674
-        subtotal = 200 * (2 / 30.3) + 8 * 0.4138588264 + 24 * 0.3508767571
+        switch_energy = 6 * 0.14333 * (0.7 * 16 / 32 + 0.3) * (16 / 64) ** 0.78 * sqrt(12 / 22)
+        weight_program = 24 * 0.019491827271473878
+        result_read = 0.336343 * sqrt(12 / 22)
+        result_write = 0.634648 * sqrt(12 / 22)
+        subtotal = 200 * (2 / 30.3) + result_read + result_write + weight_program
+        self.assertAlmostEqual(rows["result_buffer_read_bytes"]["energy_pj"], result_read)
+        self.assertAlmostEqual(rows["result_buffer_write_bytes"]["energy_pj"], result_write)
+        self.assertAlmostEqual(rows["program_bytes"]["energy_pj"], weight_program)
         self.assertAlmostEqual(rows["activation_capture_bytes"]["energy_pj"], register_read)
-        self.assertAlmostEqual(rows["context_switches"]["energy_pj"], sram_reads)
+        self.assertAlmostEqual(rows["context_switches"]["energy_pj"], switch_energy)
         self.assertAlmostEqual(energy["by_category_pj"]["on_chip_storage"], register_read)
-        self.assertAlmostEqual(energy["modeled_dynamic_energy_pj"], subtotal + register_read + sram_reads)
+        self.assertAlmostEqual(energy["modeled_dynamic_energy_pj"], subtotal + register_read + switch_energy)
         self.assertEqual(energy["status"], "available")
         self.assertEqual(energy["unavailable_actions"], [])
         self.assertIsNone(energy["average_modeled_dynamic_power"])

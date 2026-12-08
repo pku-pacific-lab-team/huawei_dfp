@@ -205,7 +205,7 @@
         "logical",
         "padded"
       ],
-      "derivation_ref": "target-conversions.json#/rows/52",
+      "derivation_ref": "target-conversions.json#/rows/51",
       "origin": "estimator_backed",
       "target_evidence": "scaled_estimate"
     },
@@ -337,6 +337,21 @@
         "padded"
       ],
       "derivation_ref": "target-conversions.json#/rows/75",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "inter_superlane_reduction",
+      "action": "register_access",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "mxm_psum_registers",
+      "value": 0.1275702372254383,
+      "status": "available",
+      "input_bases": [
+        "padded"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/80",
       "origin": "estimator_backed",
       "target_evidence": "scaled_estimate"
     }

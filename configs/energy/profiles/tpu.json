@@ -189,7 +189,7 @@
         "logical",
         "padded"
       ],
-      "derivation_ref": "target-conversions.json#/rows/50",
+      "derivation_ref": "target-conversions.json#/rows/49",
       "origin": "literature_proxy",
       "target_evidence": "source_operating_point"
     },
@@ -205,7 +205,7 @@
         "logical",
         "padded"
       ],
-      "derivation_ref": "target-conversions.json#/rows/51",
+      "derivation_ref": "target-conversions.json#/rows/50",
       "origin": "estimator_backed",
       "target_evidence": "scaled_estimate"
     },

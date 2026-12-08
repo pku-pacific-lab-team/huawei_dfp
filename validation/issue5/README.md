@@ -1,6 +1,6 @@
 # Issue #5 · Action-based 能耗模型工作计划
 
-已完成[动作盘点](action-coverage.md)、[计费映射](energy-mapping.md)和 [79 条离线系数的冻结](../../configs/energy/profiles/)。Ascend 910、TPU v4、TSP、CIM-TSP 的 LLaMA3-70B / DeepSeek-R1 Decode 报告均包含已建模动态能耗。现有仿真器负责切分、调度、周期和动作计数。能耗层读取实际执行后的动作和系数。[Issue #5](https://github.com/pku-pacific-lab-team/huawei_dfp/issues/5)
+已完成[动作盘点](action-coverage.md)、[计费映射](energy-mapping.md)和 [81 条离线系数的冻结](../../configs/energy/profiles/)。Ascend 910、TPU v4、TSP、CIM-TSP 的 LLaMA3-70B / DeepSeek-R1 Decode 报告均包含已建模动态能耗。现有仿真器负责切分、调度、周期和动作计数。能耗层读取实际执行后的动作和系数。[Issue #5](https://github.com/pku-pacific-lab-team/huawei_dfp/issues/5)
 
 ## 1. 盘点整模动作，确定覆盖范围
 
@@ -24,7 +24,7 @@ python scripts/inventory_issue5_actions.py
 
 - [x] 在 WSL Ubuntu 20.04 用固定 submodule 版本运行工具链 smoke。Accelergy 从 Aladdin 生成三个数字逻辑 primitive 的 ERT，并通过 CACTI 插件查询 SRAM read/write。五项均与原始数据逐项对账。
 - [x] 已生成[片内计算和普通 SRAM 的 12 nm 能耗草案](representative-energy.md)，涵盖数字乘加、普通 SRAM、Vector/VXM 算术、非线性、类型转换及跨 SuperLane 加法，并核对 TPUv4i Table 2。数字 MAC 按每次发出的乘加计费。TPU CMEM／VMEM 共用读写系数，代理周期单独记录。
-- [x] Ascend 和 TPU 的 [HBM2 读写先验](representative-energy.md#hbm2-读写)沿用外置存储器源条件。TSP/CIM-TSP 的 stream 采用单级寄存器代理，TSP MXM 权重安装按本地寄存器写入估计，Ascend 核内搬运采用源 SRAM 读加目的 SRAM 写。CIM Macro 的读出和编程复用普通 SRAM 读写能耗，阵列 MAC 沿用 Qwen3 FFN 项目的 7 nm 参考值。向项目固定目标 **12 nm / 1 GHz** 转换的系数标为 `scaled_estimate/model_derived`，沿用源条件的系数单独标注。仿真器时钟独立于能耗系数的目标点。
+- [x] Ascend 和 TPU 的 [HBM2 读写先验](representative-energy.md#hbm2-读写)沿用外置存储器源条件。TSP/CIM-TSP 的 stream 采用单级寄存器代理。TSP LW 按实际装载字节计目标权重寄存器写入，两种架构对跨 SuperLane 归约采用相同的寄存器访问代理。Ascend 核内搬运采用源 SRAM 读加目的 SRAM 写。CIM-TSP 的每个 K tile 在归约后向 768 B Core 结果缓冲写一次并读一次。CIM LW 按权重槽 bank 几何估算写能耗，阵列 MAC 沿用 Qwen3 FFN 项目的 7 nm 参考值。向项目固定目标 **12 nm / 1 GHz** 转换的系数标为 `scaled_estimate/model_derived`，沿用源条件的系数单独标注。仿真器时钟独立于能耗系数的目标点。
 - [x] 固定工具版本、primitive 查询记录及四架构运行时 profile。ERT 和原始工具输出通过离线命令重生成，四份 profile 和两份来源文件已逐字节复核。普通仿真只读取 JSON。
 
 ### 复现工具链验证
@@ -59,7 +59,7 @@ SRAM CIM 的交叉检查采用 DFP 系统评估 §4.2 的 7 nm 假设。按 36 T
 - `average_modeled_dynamic_power` 使用仿真器实际时钟，将计算关键路径周期换算为秒，再用动态能耗除以该时间。该路径将跨片通信和外部 token 选择视为零耗时。无可用时钟或采用 `count` 模式时，该字段为 `null`。`coefficient_operating_point` 记录系数表的目标点，HBM2 和 CIM 阵列 MAC 保留各自源条件。
 - `status: partial` 表示存在已执行但未计费的动作，例如缺少必要计数或系数，具体条目列在 `unavailable_actions`。所有报告均只覆盖建模的动态子集，`coverage_gaps` 记录跨片通信、漏电和未观察到的活动等缺口。
 
-四架构 × 两模型均通过默认整模 `count` 和 `timing` 核验。每组能耗与展开后的动作审计对账，两种模式下的已计费动作和总量一致。CIM-TSP 分别计阵列 MAC、读出、编程、外围激活捕获和权重槽位切换，后两项使用寄存器读和 SRAM 读代理。回归覆盖共享 profile、单位转换、缺失计数和系数、来源追溯，以及替换系数对仿真执行的隔离。[CIM-TSP 代理口径](representative-energy.md#cim-tsp-激活捕获与权重槽位切换)
+四架构 × 两模型均通过默认整模 `count` 和 `timing` 核验。每组能耗与展开后的动作审计对账，两种模式下的已计费动作和总量一致。CIM-TSP 分别计阵列 MAC、读出、编程、外围激活捕获和权重槽位切换，后两项分别使用寄存器读和 context 本地 SRAM 单 bank 读代理。回归覆盖共享 profile、单位转换、缺失计数和系数、来源追溯，以及替换系数对仿真执行的隔离。[CIM-TSP 代理口径](representative-energy.md#cim-tsp-激活捕获与权重槽位切换)
 
 ## 5. 交付模型切片的时延与能耗报告
 
@@ -94,6 +94,9 @@ python -m unittest tests.models.test_backbone tests.models.test_software_tiles t
 ## 系统能耗评估
 
 `python scripts/run_models.py --system --backbone --output-dir results/issue5/system-energy` 对四种架构和两种模型的预设切片输出系统时延与能耗。去掉 `--backbone` 可运行整模。计算部分使用同一请求的计算报告，通信部分按 Issue #6 的物理回放计费。[Issue #6 合并记录](https://github.com/pku-pacific-lab-team/huawei_dfp/pull/10)
+
+- DeepSeek 的四种架构都将每个 batch 项在同一计算单元上的 query heads 作为一个 GEMM 的 M 行，共享该项的 latent/position KV 装载。这应用于 content score、position score 和 PV。TPU 按 TensorCore 的 CMEM/VMEM 调度，Ascend 按 AI Core 的 L2/L1/L0 调度，TSP/CIM-TSP 按半片调度。各 batch 项的 KV、各 head 的专用投影权重及跨半片的部分和归约按各自数据计数。
+- 对多步 LLaMA 请求，两种架构均保留活动与预取两套权重 bank。CIM 的剩余 context 平均分给同片各层，每层固定 `ffn.gate` 在各 Cluster domain 最先访问的 K/N tile。首步的 LW 填充这些槽，后续 step 可从驻留槽启动，其他 GEMM 的替换范围限定在未保留的槽。TSP 的两套 bank 用于活动和预取；如果同片层数超出 CIM 余量，当前规则无法为每层分配固定槽。报告的 `ffn.gate.weight_residency` 记录保留槽数、每域固定 tile 数和冷启动状态。
 
 - `system.json` 的 `energy` 记录整次请求的芯片计算与通信小计、总 J、J/token 和平均建模功率。token 数为 `batch × decode_steps`，功率用本次系统时延归一化。缺少时延时仍可输出能耗小计，功率为 `null`。`summary.csv` 汇总同一组数值和覆盖状态。
 - `energy.communication` 分列逐链路类型能耗、通信端点、转发存储和归约。端点按发送端读、接收端写各一次，归约按每次 INT32 ADD 读两个操作数和写一个结果。Ascend/TPU 采用 HBM、TSP/CIM-TSP 采用 MEM 作为端点和归约存储的代理。TSP/CIM-TSP 的每个中转点另计一次 MEM 写和读，归约计算复用 Vector/VXM 系数。存储和归约使用仓库冻结的架构系数，按有效载荷计费。`action_counts.energy_joules` 对应通信小计。

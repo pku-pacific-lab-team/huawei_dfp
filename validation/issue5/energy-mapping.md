@@ -11,9 +11,10 @@
 | 数据类型转换 | `boundary_to_fp32`、`boundary_to_int8` | `pJ/element`，按转换方向分开。现有计数未可靠区分所有输入精度，先要求显式的混合来源精度代理。 |
 | SRAM 端点读 / 写 | Ascend L2、UB；TPU CMEM、VMEM；TSP / CIM-TSP MEM | `pJ/byte`，读写分开。**TPU 的 CMEM 和 VMEM 共用 `tpu/shared_sram/read`、`tpu/shared_sram/write` 两个系数键**；两层的计数和来源不合并丢弃。这是第一版简化，不等于实际 SRAM 能耗相同。 |
 | HBM 读 / 写 | Ascend、TPU 的 HBM 端点字节 | `pJ/bit`，字节乘 8，仍是建模载荷口径，不是物理总线传输位数。系数需要说明是否包含 HBM 控制器和 I/O，不能与相同开销重复计费。 |
-| 片内搬运 | Ascend L1→L0A、L1→L0B、L0C→UB；TSP/CIM 的 stream；TSP 的 MXM 权重安装 | Ascend 每个路径字节计源 SRAM 读和目的 SRAM 写，两端统一复用 UB 系数。端点活动只在路径里计费，物理连线和路由能耗留作未覆盖项。Stream 按已补齐字节 × 8 计费，每 32 bit 用一次寄存器更新作单级代理。TSP MXM 权重安装按每 4 个已安装字节一次本地寄存器写计费。MEM 读和 stream 由各自动作计费，待用缓冲区读取留作未覆盖项。 |
-| CIM 阵列 / 读出 / 编程 | `issued_mac`、`result_bytes`、`program_bytes` | 分别为 `pJ/MAC`、`pJ/byte`、`pJ/byte`。首版按各自的建模字节量，用 CIM-TSP MEM 的读系数代理 Macro 读出、写系数代理 Macro 编程。阵列 MAC 需有独立边界，避免覆盖已经单列的读出和编程活动。 |
-| CIM 输入捕获 / 权重槽位切换 | `activation_capture_bytes`、`context_switches` | 每 4 B 捕获数据按一次外围 32 位寄存器读计费。每次槽位切换按一次 128 位 SRAM 满宽读计费，单位分别为 `pJ/byte` 和 `pJ/switch`。 |
+| 片内搬运 | Ascend L1→L0A、L1→L0B、L0C→UB；TSP/CIM 的 stream；TSP 的 `lw_register_write_bytes` | Ascend 每个路径字节计源 SRAM 读和目的 SRAM 写，两端统一复用 UB 系数。Stream 按已补齐字节 × 8 计费，每 32 bit 用一次寄存器更新作单级代理。TSP 每装载 4 B 权重计一次 LW 目的寄存器写入。源 MEM 读和 stream 由各自动作计费。 |
+| TSP MXM 跨 SuperLane 归约寄存器 | `mxm_psum_add_ops` | 每次块内 INT32 部分和加法计两次寄存器读和一次写，单位 `pJ/op`。加法算术由 `mxm_mac` 的乘加系数覆盖，跨 K tile 的 VXM 加法另计。 |
+| CIM 阵列 / 结果缓冲 / 编程 | `issued_mac`、`result_buffer_read_bytes`、`result_buffer_write_bytes`、`program_bytes` | 阵列采用 `pJ/MAC`，其余采用 `pJ/byte`。每个 K tile 归约后的有效 INT32 结果在 768 B Core 缓冲中写、读各一次。LW 编程使用选中权重槽的 bank 写入先验。 |
+| CIM 输入捕获 / 权重槽位切换 | `activation_capture_bytes`、`context_switches` | 每 4 B 捕获数据按一次外围 32 位寄存器读计费。每个 Macro 槽位选择事件按一次 context 本地 16 位单 bank 读估算，单位分别为 `pJ/byte` 和 `pJ/switch`。 |
 
 **SRAM 的单位换算。** CACTI 若给出 `E_read_pj_per_access` 和 `E_write_pj_per_access`，用各自声明的参考访问宽度换算：`pJ/byte = pJ/access ÷ (access_width_bits / 8)`。近似假设每个参考访问为满宽，把系数应用于报告的建模载荷字节；这不等价于逐 SRAM bank/access 计费。TPU 共用代理仍要记录代表 SRAM 的容量、位宽、bank、端口和满宽假设。不要平均两个来源不一致的估计，也不要因总线宽度补算未建模事务。
 
@@ -21,7 +22,7 @@ Issue #6 的分组注意力新增 HBM 布局转换。已计数的逻辑与补齐
 
 ## 排除项与缺口
 
-- `reference` 和 `summary` 只对账。CIM 的 bit products、本地树加法、移位累加、launch 和 bit-serial 计数归入阵列口径，编程 wordline 和 context program 归入权重编程口径。若将来选用覆盖读出、控制或 SRAM 的复合数据，需要核对已有计费边界。
+- `reference` 和 `summary` 只对账。CIM 的 bit products、本地树加法、移位累加、launch 和 bit-serial 计数归入阵列口径，编程 wordline 和 context program 归入权重编程口径。归约前的 `result_bytes` 保留作诊断，跨 SuperLane 加法及下游 MEM 读写各有独立计费动作。
 - Vector 系数包含局部寄存器访问的代理，CIM 输入捕获按外围寄存器读单列。其余未观测的寄存器活动、静态/漏电活动、未观察到的 SRAM 端点、跨半片搬运和 TSP 片外供给仍是缺口。
 - 系统通信按 Issue #6 回放得到的逐跳载荷或帧字节计费。PP / TP / EP 的逻辑张量清单用于核对通信覆盖。缺少适用系数的正计数动作会记录为未覆盖，系统能耗汇总标为 `partial`。[系统能耗口径](README.md#系统能耗评估)
 
@@ -46,7 +47,7 @@ SRAM CIM 阵列 MAC 沿用 Qwen3 FFN 项目的 7 nm 参考值。此系数记为 
 | 旧字段 | 新计费行为或处置 |
 | --- | --- |
 | `cube_compute_power`、`mxm_int8_op_power` | 数字 `int8_mac`；旧项可能按 OPS 计，必须逐来源核对 `1 MAC = 2 OPS`，不能直接复用旧值。 |
-| `tpu_flop_power`、`cim_local_read_power`、`weight_prog_power` | 历史 CIM 字段，分别对应 `macro.int8_mac`、`macro.local_readout`、`macro.weight_program`；第一个不是 Google TPU MXU 系数。 |
+| `tpu_flop_power`、`cim_local_read_power`、`weight_prog_power` | 历史 CIM 字段。阵列和编程对应 `macro.int8_mac` 与 `macro.weight_program`，旧的 Macro 读出代理由 `cim_result_buffer.read` 和 `cim_result_buffer.write` 取代。 |
 | `vect_flop_power`、`vxm_op_power` | 对应明确精度和操作的 Vector/VXM 系数；不能作为全部非线性和转换的通用乘数。 |
 | `sram_read_power`、`sram_write_power`、`l0_sram_*`、`l1_sram_*` | 对应 SRAM 端点读/写。Ascend 已落在复合搬运边界里的 L0/L1 访问不再单收；未计数的独立访问保持缺口。 |
 | `dram_read_power`、`dram_write_power` | HBM 端点读/写，按建模载荷 bit；来源须重新核对具体 DRAM 类型和 I/O 边界。 |
@@ -62,4 +63,4 @@ python scripts/inventory_issue5_actions.py
 python scripts/check_issue5_energy_mapping.py
 ```
 
-审计输出在 Git 忽略的 `results/issue5/action-inventory/energy_mapping_audit.json`。审计检查每条记录是否恰好匹配一条规则，保留原始字段和代表报告，并输出去重后的系数需求。当前 302 条记录中，**290 条映射到 79 个系数键**（Ascend 20、TPU 15、TSP 21、CIM-TSP 23），12 条仅供对账。[运行时 profile](../../configs/energy/profiles/)
+审计输出在 Git 忽略的 `results/issue5/action-inventory/energy_mapping_audit.json`。审计检查每条记录是否恰好匹配一条规则，保留原始字段和代表报告，并输出去重后的系数需求。当前 306 条记录中，**292 条映射到 81 个系数键**（Ascend 20、TPU 15、TSP 22、CIM-TSP 24），14 条仅供对账。[运行时 profile](../../configs/energy/profiles/)

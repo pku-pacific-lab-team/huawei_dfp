@@ -122,6 +122,30 @@ class GemmAdapterTest(unittest.TestCase):
         out["native_report"]["counts"]["useful_ops"] = 0
         self.assertEqual(inspect_result(result)["native_report"], original)
 
+    def test_adapter_recovers_result_buffer_payload_from_earlier_cim_report(self):
+        report = native("tsp_cim", self.specs["tsp_cim"], Gemm(1, 321, 33), "count")
+        for direction in ("read", "write"):
+            key = f"result_buffer_{direction}_bytes"
+            report["counts"].pop(key)
+            report["action_counts"].pop(key)
+        result = inspect_result(adapt_gemm_report("tsp_cim", report, include_details=True))
+        for direction in ("read", "write"):
+            key = f"result_buffer_{direction}_bytes"
+            self.assertEqual(result["action_counts"][key]["count"], 2 * 33 * 4)
+            self.assertEqual(result["native_report"]["action_counts"][key]["count"], 2 * 33 * 4)
+            self.assertNotIn(key, report["action_counts"])
+
+    def test_adapter_recovers_mxm_energy_counts_from_earlier_tsp_report(self):
+        report = native("tsp", self.specs["tsp"], Gemm(2, 321, 33), "count")
+        keys = ("mxm_psum_add_ops", "lw_register_write_bytes")
+        expected = {key: report["action_counts"].pop(key) for key in keys}
+        for key in keys:
+            report["counts"].pop(key)
+        result = inspect_result(adapt_gemm_report("tsp", report, include_details=True))
+        for key, action in expected.items():
+            self.assertEqual(result["native_report"]["action_counts"][key], action)
+            self.assertNotIn(key, report["action_counts"])
+
     def test_tpu_matrix_action_is_unavailable_without_mxu_geometry(self):
         from src.hardware.tpu import TPUSpec
         from tests.tpu.support import hardware_config

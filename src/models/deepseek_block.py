@@ -27,10 +27,12 @@ class MLARank(RankBlock):
         # Per-head matrices have different weights. Cache matrices, in contrast,
         # share one backing across the heads of each batch item.
         rows = self.q * self.b
+        group_heads = cache is not None
+        m, repeats = (self.q, self.b) if group_heads else (1, rows)
         ns = widths(n, self.u)
-        storage = [self.k.gemm_bytes(1, k, w) if w else (0, 0, 0) for w in ns]
+        storage = [self.k.gemm_bytes(m, k, w) if w else (0, 0, 0) for w in ns]
         a, weights, out = zip(*storage)
-        self.reserve(x, [rows * v for v in a])
+        self.reserve(x, [repeats * v for v in a])
         if cache is None:
             rhs = self.tensor(name + ".weight", (self.q, k, n), "INT8", [self.q * v for v in weights], "weight")
         else:
@@ -38,12 +40,13 @@ class MLARank(RankBlock):
             if "token_stride" not in self.tensors[rhs]:
                 self.reserve(rhs, [self.b * v for v in weights])
         shape = (self.b, self.q * n) if flatten else (self.b, self.q, n)
-        result = self.tensor(name, shape, "INT32", [rows * v for v in out])
+        result = self.tensor(name, shape, "INT32", [repeats * v for v in out])
         if cache is not None and "token_stride" in self.tensors[cache]:
             # Output columns are local token slots of *each head*, including odd tails.
             self.tensors[result]["unit_row_widths"] = ns
-        runs = [self.k.kernel("gemm", 1, k, w) if w else None for w in ns]
-        self.emit(name, [x, rhs], [result], [("head_gemm", runs, rows)], unit_output_columns=ns)
+        runs = [self.k.kernel("gemm", m, k, w) if w else None for w in ns]
+        self.emit(name, [x, rhs], [result], [("grouped_head_gemm" if group_heads else "head_gemm", runs, repeats)],
+                  unit_output_columns=ns)
         return result
 
     def cache(self, latent, pos):
@@ -149,14 +152,14 @@ class TokenShardedMLARank(MLARank):
     def pv(self, prob, latent_cache):
         lengths = self.tensors[prob]["unit_row_widths"]
         rows = self.b * self.q
-        storage = [self.k.gemm_bytes(1, length, self.latent) if length else (0, 0, 0) for length in lengths]
-        self.reserve(prob, [rows * a for a, _, _ in storage])
+        storage = [self.k.gemm_bytes(self.q, length, self.latent) if length else (0, 0, 0) for length in lengths]
+        self.reserve(prob, [self.b * a for a, _, _ in storage])
         shape = (self.b, self.q, self.latent)
         active = [i for i, length in enumerate(lengths) if length]
         name = "pv.partial" if len(active) > 1 else "pv"
-        partial = self.tensor(name, shape, "INT32", [rows * c for _, _, c in storage])
-        runs = [self.k.kernel("gemm", 1, length, self.latent) if length else None for length in lengths]
-        self.emit(name, [prob, latent_cache], [partial], [("local_token_gemm", runs, rows)], unit_k=lengths)
+        partial = self.tensor(name, shape, "INT32", [self.b * c for _, _, c in storage])
+        runs = [self.k.kernel("gemm", self.q, length, self.latent) if length else None for length in lengths]
+        self.emit(name, [prob, latent_cache], [partial], [("local_token_gemm", runs, self.b)], unit_k=lengths)
         leader_widths = [self.latent] + [0] * (self.u - 1)
         if len(active) == 1:
             self.tensors[partial]["unit_row_widths"] = leader_widths

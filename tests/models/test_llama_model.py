@@ -21,6 +21,26 @@ REQUEST = DecodeRequest(1, 3, 2)
 
 
 class LlamaModelTest(unittest.TestCase):
+    def test_ffn_residency_fills_once_with_spare_contexts_per_layer(self):
+        for arch in ("tsp", "tsp_cim"):
+            with self.subTest(arch=arch):
+                report = _run_model(TINY, REQUEST, arch, load_hardware(arch), PLAN, "count", backbone=True)
+                for chip in report["chips"]:
+                    cold, warm = [
+                        {node["id"]: node for node in report["profiles"][step["block"]]["nodes"]}
+                        for step in chip["steps"]
+                    ]
+                    gate = [nodes["ffn.gate"] for nodes in (cold, warm)]
+                    counts = [node["action_counts"]["mem_read_weight_bytes"]["count"] for node in gate]
+                    self.assertGreater(counts[0], 0)
+                    self.assertEqual(counts[1], 0 if arch == "tsp_cim" else counts[0])
+                    self.assertEqual(gate[0]["useful_macs"], gate[1]["useful_macs"])
+                    self.assertEqual(cold["ffn.up"]["action_counts"], warm["ffn.up"]["action_counts"])
+                    if arch == "tsp_cim":
+                        layers = chip["layers"][1] - chip["layers"][0]
+                        self.assertEqual(gate[1]["weight_residency"],
+                                         {"reserved": 2, "pinned_per_domain": 2 // layers, "warm": True})
+
     def test_ascend_split_gqa_groups_and_physical_backings(self):
         config = dict(TINY, num_hidden_layers=1, hidden_size=128, num_attention_heads=64,
                       num_key_value_heads=8, intermediate_size=90)

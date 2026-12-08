@@ -53,11 +53,20 @@ MEM = {f"mem_{direction}_{phase}_bytes": ("mem", direction, "onchip_memory", dty
 STREAMS = {f"{phase}_stream_bytes": ("stream", "transfer", "interconnect", dtype)
            for phase, dtype in (("weight", "INT8"), ("activation", "INT8"),
                                 ("result", "INT32"), ("psum", "INT32"), ("write", "INT32"))}
-TSP = {**MEM, **STREAMS,
+TSP_MXM_ACTIONS = {
+    "mxm_psum_add_ops": ("inter_superlane_reduction", "add", "vector", "INT32"),
+    "lw_register_write_bytes": ("mxm_weight_register", "write", "onchip_memory", "INT8"),
+}
+TSP = {**MEM, **STREAMS, **TSP_MXM_ACTIONS,
        "mxm_mac": ("mxm", "mac", "matrix", "INT8xINT8->INT32"),
        "weight_install_bytes": ("weight_buffer_to_mxm", "transfer", "onchip_transfer", "INT8"),
        "vxm_add_ops": ("vxm", "add", "vector", "INT32")}
+CIM_RESULT_BUFFER = {
+    f"result_buffer_{direction}_bytes": ("cim_result_buffer", direction, "onchip_memory", "INT32")
+    for direction in ("read", "write")
+}
 CIM = {**MEM, **{k: v for k, v in STREAMS.items() if k not in {"weight_stream_bytes", "result_stream_bytes"}},
+       **CIM_RESULT_BUFFER,
        "useful_mac": ("macro", "mac", "matrix", "INT8xINT8->INT32"),
        "issued_mac": ("macro", "mac", "matrix", "INT8xINT8->INT32"),
        "cross_macro_k_adds": ("inter_superlane_reduction", "add", "vector", "INT32"),
@@ -101,7 +110,31 @@ def adapt_gemm_report(architecture, report, *, operator=None, include_details=Fa
     if report["counts"]["useful_ops"] != 2 * op.useful_macs or report["counts"]["logical_output_bytes"] != op.spec.outputs[0].nbytes:
         raise ValueError("GEMM logical work does not match tensor shapes")
     aliases = ALIASES if architecture == "tsp_cim" else {}
-    if set(report["action_counts"]) != set(mapping) | set(aliases):
+    actions = report["action_counts"]
+    expected_actions = set(mapping) | set(aliases)
+    added_actions = {}
+    if architecture == "tsp" and set(actions) == expected_actions - TSP_MXM_ACTIONS.keys():
+        # Earlier TSP schema-10 reports expose the active Supercells via their
+        # padded MACs and the per-tile outputs via their MEM writes.
+        output_bytes = actions["mem_write_psum_bytes"]["count"] + actions["mem_write_final_bytes"]["count"]
+        k_per_superlane = report["parameter_provenance"]["supercell_dim"]["value"]
+        added_actions = {
+            "mxm_psum_add_ops": {"count": actions["mxm_mac"]["count"] // k_per_superlane - output_bytes // 4,
+                                 "unit": "op", "scope": "single_hem"},
+            "lw_register_write_bytes": actions["mem_read_weight_bytes"].copy(),
+        }
+    elif architecture == "tsp_cim" and set(actions) == expected_actions - CIM_RESULT_BUFFER.keys():
+        # Earlier schema-10 ledgers tracked the same valid payload at MEM
+        # writeback, once per tile, but did not expose the Core buffer accesses.
+        payload = actions["logical_cluster_partial_bytes"]
+        buffer_access = {**payload, "scope": "single_hem",
+                         "basis": "INT32 output payload after within-tile K reduction"}
+        added_actions = {key: buffer_access.copy() for key in CIM_RESULT_BUFFER}
+    if added_actions:
+        actions = {**actions, **added_actions}
+        counts = {**report["counts"], **{key: action["count"] for key, action in added_actions.items()}}
+        report = {**report, "counts": counts, "action_counts": actions}
+    if set(actions) != expected_actions:
         raise ValueError("Unmapped or missing native actions; review the action mapping")
     if report["mode"] not in {"count", "timing"}:
         raise ValueError("Unsupported native run mode")
@@ -110,7 +143,7 @@ def adapt_gemm_report(architecture, report, *, operator=None, include_details=Fa
         if report["mode"] == "count" and value is not None:
             raise ValueError("Count mode must not contain timing results")
     entries = []
-    for key, native in report["action_counts"].items():
+    for key, native in actions.items():
         target = aliases.get(key, (key,))[0]
         component, name, category, dtype = mapping[target]
         role = "summary" if key in aliases else "reference" if architecture == "tsp_cim" and key == "useful_mac" else "action"

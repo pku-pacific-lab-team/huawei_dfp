@@ -8,9 +8,9 @@
 | --- | ---: | ---: | --- |
 | Ascend 910 | 50 | 77 | Cube MAC；Vector 算术、归约、转换与非线性；HBM、L2、UB 读写；L1→L0A、L1→L0B、L0C→UB 搬运 |
 | TPU v4 | 51 | 77 | MXU 补齐 MAC；Vector 算术、归约、转换与非线性；HBM、CMEM、VMEM 读写，含 VMEM 部分和、最终写入与导出 |
-| TSP | 53 | 67 | MXM 补齐 MAC；VXM 算术、归约、转换、非线性及跨 K 加法；MEM 读写和各方向 stream；保留权重安装动作字段 |
-| CIM-TSP | 62 | 76 | CIM Macro 补齐 MAC 和内部动作；VXM 算术、归约、转换、非线性及跨 K 加法；跨 SuperLane 归约；MEM 读写与方向 stream |
-| 合计 | 216 | 297 | 不含 CIM 的 4 条 `summary` 和 1 条 `reference` 记录种类 |
+| TSP | 55 | 69 | MXM 补齐 MAC、跨 SuperLane 归约和 LW 目标寄存器写入；VXM 算术、归约、转换、非线性及跨 K 加法；MEM 读写和各方向 stream |
+| CIM-TSP | 64 | 78 | CIM Macro 补齐 MAC 和内部动作；VXM 算术、归约、转换、非线性及跨 K 加法；跨 SuperLane 归约；Core 结果缓冲和 MEM 读写、各方向 stream |
+| 合计 | 220 | 301 | 不含 CIM 的 4 条 `summary` 和 1 条 `reference` 记录种类 |
 
 同一组件的不同原生计数项（如 VMEM 部分和读与导出读）、精度、单位和计数口径分别保留。补充用例覆盖独立 KV 读写阶段、向量输入输出搬运、跨 K、CMEM bypass 和 CIM 串行装载等路径。合入 Issue #6 后，重新盘点了分组注意力中的布局转换和片内访存动作。
 
@@ -19,7 +19,9 @@
 | 矩阵 | `cube_mac`、`matrix_mac`、`mxm_mac`、`issued_mac` | 单位为 MAC，均按各架构的原生规则记录补齐后发出量。有效工作量和发出量是两个视图，不能相加。 |
 | 向量和非线性 | `int32_add`、`fp32_add`、`fp32_sub`、`fp32_mul`、`fp32_max`、`fp32_exp`、`fp32_rcp`、`fp32_rsqrt`、`boundary_to_fp32`、`boundary_to_int8` | 前八项单位 `op`；转换以 `element` 计。不是硬件指令数或切换次数。跨 K / 跨 SuperLane 的加法保留原字段及单位。 |
 | 存储和片内搬运 | `hbm_read_bytes`、`l2_fill_bytes`、`ub_dma_write_bytes`、`cmem_read_bytes`、`vmem_psum_read_bytes`、`mem_read_weight_bytes`、`activation_stream_bytes` | 单位 `byte`，区分逻辑载荷和补齐载荷；端点和搬运计费边界见[动作映射](energy-mapping.md)。 |
-| CIM 内部 | `program_bytes`、`program_wordlines`、`context_programs`、`context_switches`、`launches`、`bit_serial_cycles`、`activation_capture_bytes`、`result_bytes`、`weight_word_bit_products`、`local_tree_adds`、`shift_accumulates` | 保留各自单位及计数来源；`result_bytes` 是结果流量，不等于读出电路激活数；`bit_serial_cycles` 是 Macro 逐位动作，不是整片活动时钟。已包含在其他系数边界的子项和当前缺口见[动作映射](energy-mapping.md)。 |
+| TSP MXM 局部动作 | `mxm_psum_add_ops`、`lw_register_write_bytes` | 每个 K tile 按活跃 SuperLane 数减一计每个补齐输出的部分和加法。LW 对新装载的补齐权重计目标寄存器写入字节。 |
+| CIM 内部 | `program_bytes`、`program_wordlines`、`context_programs`、`context_switches`、`launches`、`bit_serial_cycles`、`activation_capture_bytes`、`result_bytes`、`weight_word_bit_products`、`local_tree_adds`、`shift_accumulates` | `result_bytes` 记录归约前的 Macro 输出流量，用于诊断。`bit_serial_cycles` 记录各 Macro 的逐位动作。计费归属见[动作映射](energy-mapping.md)。 |
+| CIM Core 结果缓冲 | `result_buffer_write_bytes`、`result_buffer_read_bytes` | 每个 K tile 在块内 K 归约后，按有效 INT32 输出计一次写和一次读。 |
 
 ## 补齐后才能计费的边界
 

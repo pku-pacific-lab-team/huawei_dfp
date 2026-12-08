@@ -61,12 +61,15 @@ class MacroContexts:
     Replacement is round-robin over inactive contexts. Programming an active
     context is forbidden. Numerical SRAM data and in-flight work are not modeled.
     """
-    def __init__(self, spec: CIMMacroSpec):
+    def __init__(self, spec: CIMMacroSpec, *, reserved=0):
         # tags 保存各槽的权重身份，active 指当前选中槽，next_victim 指下次替换起点。
         # 这里只存标签，不保存 SRAM 数值，也不追踪仍在执行中的任务。
         self.tags = [None] * spec.values["weight_contexts"]
+        if not 0 <= reserved <= len(self.tags) - 2:
+            raise ValueError("Keep two transient CIM contexts for compute and prefetch")
+        self.reserved = reserved
         self.active = None
-        self.next_victim = 0
+        self.next_victim = reserved
 
     def _index(self, index):
         if type(index) is not int or not 0 <= index < len(self.tags):
@@ -96,19 +99,28 @@ class MacroContexts:
         self.active = index
         return changed
 
-    def ensure(self, tag):
+    def _next_transient(self, index):
+        return self.reserved if index + 1 == len(self.tags) else index + 1
+
+    def ensure(self, tag, *, pinned_slot=None, warm=False):
         self._tag(tag)
         # 命中只需选择已有槽；“无需编程”与“无需切换”是两个不同判断。
         if tag in self.tags:
             index = self.tags.index(tag)
             loaded = False
+        elif pinned_slot is not None:
+            if not 0 <= pinned_slot < self.reserved or self.tags[pinned_slot] is not None:
+                raise ValueError("Pinned CIM weight context is not available")
+            index = pinned_slot
+            self.load(index, tag)
+            loaded = not warm
         else:
             index = self.next_victim
             # 按轮转顺序找可写槽，跳过当前 active，避免覆盖正在选用的权重。
             if index == self.active:
-                index = (index + 1) % len(self.tags)
+                index = self._next_transient(index)
             self.load(index, tag)
-            self.next_victim = (index + 1) % len(self.tags)
+            self.next_victim = self._next_transient(index)
             loaded = True
         # 两个返回值分别驱动上层的编程计数与 context 切换计数。
         return loaded, self.activate(index)

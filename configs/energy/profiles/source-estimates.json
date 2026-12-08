@@ -454,7 +454,14 @@
     "writes_per_word": 1,
     "energy_pj_per_access": 0.288,
     "energy_pj_per_byte": 0.072,
-    "assumption": "Count each installed weight word as one MXM-local register write. Pending-buffer reads, MEM reads and stream transfers are outside this estimate."
+    "assumption": "Count one MXM-local destination register write per word loaded by LW. MEM reads, stream transfers and IW bank selection are separate."
+  },
+  "mxm_psum_registers": {
+    "source_ref": "#/digital_primitives/register",
+    "word_bits": 32,
+    "register_accesses_per_add": 3,
+    "energy_pj_per_op": 0.8639999999999999,
+    "assumption": "Use the register portion of the same INT32 ADD proxy as CIM-TSP, covering two operand reads and one result write. The native MXM MAC arithmetic budget already includes the adder."
   },
   "vector_model": {
     "scope": "Shared scalar datapath energy proxy for the four Vector/VXM paths.",
@@ -507,7 +514,7 @@
     "register_policy": "Materialize each modeled primitive result and read operands from datapath-local registers. Binary arithmetic uses two reads and one write; fixed-constant bit/seed stages use one read and one write. Pipeline-internal activity belongs to the primitive.",
     "fp32_sub": "Use the FP32 adder estimate for subtraction.",
     "fp32_max": "Use one FP32 ADD including its local register accesses as the energy proxy for compare and select.",
-    "inter_superlane_reduction": "Reuse VXM INT32 ADD including its local register accesses. Links are outside the arithmetic boundary.",
+    "inter_superlane_reduction": "CIM-TSP reuses VXM INT32 ADD including local register accesses. TSP adds the same register accesses to its existing digital MAC arithmetic budget.",
     "boundary_to_fp32": "Use one FP32 ADD as the mixed-source conversion proxy.",
     "boundary_to_int8": "Use one FP32 MUL for scale, the EXP rounding proxy, and two FP32 MAX proxies for the lower and upper bounds.",
     "round_to_int": "Proxy an FP32-to-integer rounding step with one integer add, one shift and one 32-bit mask.",
@@ -802,6 +809,145 @@
         "energy_pj_per_access": 7.601430000000001,
         "energy_pj_per_byte": 0.47508937500000004,
         "ert_energy_pj_per_access": 7.60143
+      }
+    },
+    "cim_result_buffer": {
+      "coefficient_components": [
+        [
+          "tsp_cim",
+          "cim_result_buffer"
+        ]
+      ],
+      "configured_capacity_scope": "one_core_result_buffer_slot",
+      "configured_capacity_bytes": 768,
+      "reference_bank_count": 1,
+      "geometry_source": "https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md#L530-L539",
+      "access_width_source": "https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/0478d7c2512abb6f7e82ef58383089b2b4d2da25/tools/qwen3_ffn_cim_eval/cacti_direct.py#L64-L65",
+      "geometry_evidence": "Use one 768-byte Core result buffer slot and the Qwen3 FFN 64-bit reference access. Each reduced result is written and read once in one slot of the ping-pong buffer.",
+      "query": {
+        "technology": 22,
+        "width": 64,
+        "depth": 96,
+        "n_banks": 1,
+        "n_rw_ports": 1
+      },
+      "read": {
+        "component": "cim_result_buffer",
+        "action": "read",
+        "estimator": "CactiSRAM",
+        "query": {
+          "technology": 22,
+          "width": 64,
+          "depth": 96,
+          "n_banks": 1,
+          "n_rw_ports": 1
+        },
+        "arguments": {
+          "address_delta": 1,
+          "data_delta": 1
+        },
+        "source_table": "cim_result_buffer/sram.cfg.out",
+        "random_cycle_ns": 0.316359,
+        "energy_nj_per_access": 0.000336343,
+        "energy_pj_per_access": 0.336343,
+        "energy_pj_per_byte": 0.042042875,
+        "ert_energy_pj_per_access": 0.336343
+      },
+      "write": {
+        "component": "cim_result_buffer",
+        "action": "write",
+        "estimator": "CactiSRAM",
+        "query": {
+          "technology": 22,
+          "width": 64,
+          "depth": 96,
+          "n_banks": 1,
+          "n_rw_ports": 1
+        },
+        "arguments": {
+          "address_delta": 1,
+          "data_delta": 1
+        },
+        "source_table": "cim_result_buffer/sram.cfg.out",
+        "random_cycle_ns": 0.316359,
+        "energy_nj_per_access": 0.000634648,
+        "energy_pj_per_access": 0.634648,
+        "energy_pj_per_byte": 0.079331,
+        "ert_energy_pj_per_access": 0.634648
+      }
+    },
+    "cim_weight_bank": {
+      "coefficient_components": [],
+      "hardware_config": "configs/hardware/cim_macro.json",
+      "hardware_fields": [
+        "parameters.banks_per_context",
+        "parameters.subarrays_per_bank",
+        "parameters.columns_per_subarray",
+        "parameters.write_wordline_bytes"
+      ],
+      "context_bytes": 512,
+      "banks_per_context": 16,
+      "wordline_bytes": 32,
+      "bank_geometry": {
+        "width": 16,
+        "depth": 16
+      },
+      "geometry_evidence": "One LW wordline writes every N bank of the selected weight context. Each bank writes one row at its full local width.",
+      "query": {
+        "technology": 22,
+        "width": 32,
+        "depth": 64,
+        "n_banks": 1,
+        "n_rw_ports": 1
+      },
+      "size_interpolation": {
+        "source": "https://github.com/Accelergy-Project/accelergy-cacti-plug-in/blob/291018b12cc9cd467168973fc47528670e1480ce/cacti_wrapper.py#L175-L209",
+        "width_factor": 0.6499999999999999,
+        "depth_factor": 0.33915108186191795
+      },
+      "read": {
+        "component": "cim_weight_bank",
+        "action": "read",
+        "estimator": "CactiSRAM",
+        "query": {
+          "technology": 22,
+          "width": 32,
+          "depth": 64,
+          "n_banks": 1,
+          "n_rw_ports": 1
+        },
+        "arguments": {
+          "address_delta": 1,
+          "data_delta": 1
+        },
+        "source_table": "cim_weight_bank/sram.cfg.out",
+        "random_cycle_ns": 0.255735,
+        "energy_nj_per_access": 0.00014333,
+        "energy_pj_per_access": 0.14332999999999999,
+        "energy_pj_per_byte": 0.035832499999999996,
+        "ert_energy_pj_per_access": 0.14333
+      },
+      "write": {
+        "component": "cim_weight_bank",
+        "action": "write",
+        "estimator": "CactiSRAM",
+        "query": {
+          "technology": 22,
+          "width": 32,
+          "depth": 64,
+          "n_banks": 1,
+          "n_rw_ports": 1
+        },
+        "arguments": {
+          "address_delta": 1,
+          "data_delta": 1
+        },
+        "source_table": "cim_weight_bank/sram.cfg.out",
+        "random_cycle_ns": 0.255735,
+        "energy_nj_per_access": 0.00023944,
+        "energy_pj_per_access": 0.23944,
+        "energy_pj_per_byte": 0.05986,
+        "ert_energy_pj_per_access": 0.23944
       }
     }
   },

@@ -15,6 +15,7 @@ PROFILE_DIR = ENERGY_CONFIG / "profiles"
 BOUNDARY_CATEGORIES = {
     "digital_mac": "compute", "vector_op": "compute", "conversion": "compute",
     "sram": "on_chip_storage", "ascend_route": "on_chip_storage", "weight_install": "on_chip_storage",
+    "mxm_psum_registers": "on_chip_storage",
     "hbm": "off_chip_storage", "stream": "on_chip_interconnect",
     "cim_mac": "cim", "cim_readout": "cim", "cim_program": "cim",
     "cim_activation_capture": "on_chip_storage", "cim_context_switch": "cim",

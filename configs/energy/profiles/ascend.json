@@ -189,7 +189,7 @@
         "logical",
         "padded"
       ],
-      "derivation_ref": "target-conversions.json#/rows/47",
+      "derivation_ref": "target-conversions.json#/rows/46",
       "origin": "literature_proxy",
       "target_evidence": "source_operating_point"
     },
@@ -204,7 +204,7 @@
       "input_bases": [
         "padded"
       ],
-      "derivation_ref": "target-conversions.json#/rows/48",
+      "derivation_ref": "target-conversions.json#/rows/47",
       "origin": "estimator_backed",
       "target_evidence": "scaled_estimate"
     },
@@ -220,7 +220,7 @@
         "logical",
         "padded"
       ],
-      "derivation_ref": "target-conversions.json#/rows/49",
+      "derivation_ref": "target-conversions.json#/rows/48",
       "origin": "estimator_backed",
       "target_evidence": "scaled_estimate"
     },

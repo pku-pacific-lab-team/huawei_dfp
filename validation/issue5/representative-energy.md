@@ -82,7 +82,9 @@ Ascend 和 TPU 的 `hbm.read`、`hbm.write` 均采用 AttAcc 的 GPU HBM 访问�
 
 该代理覆盖传输中的一次寄存器更新。源和目的 MEM、Vector/VXM 本地寄存器活动及 MXM 权重安装属于各自的动作。物理 hop 数、连线驱动和路由选择仍未建模。
 
-TSP `weight_buffer_to_mxm.install` 对每 4 个已安装字节计一次 MXM 本地权重寄存器写，使用同一寄存器 primitive，得到 **0.0106309 pJ/B**。它乘以 `weight_install_bytes`，反映发生安装的权重数据。待用权重缓冲区的读取留作未覆盖项。前序 MEM 读和 stream 由各自动作计费。
+TSP `weight_buffer_to_mxm.install` 对每 4 个 LW 装载字节计一次 MXM 目的权重寄存器写，使用同一寄存器 primitive，得到 **0.0106309 pJ/B**。计数 `lw_register_write_bytes` 按实际装载的补齐权重记录，复用驻留权重时无需再次写入。源 MEM 读和 stream 分别计费，IW 只切换寄存器 bank。
+
+TSP 在一个完整 K320 tile 中，每个输出跨 20 条 SuperLane 合并，计 19 次归约加法。各次加法的算术能耗归入现有数字 MAC 预算。额外用两次 32 位寄存器读和一次写代理归约端点，得到 **0.127570 pJ/次**，应用于 `mxm_psum_add_ops`。CIM-TSP 的跨 Macro 归约采用同一套寄存器访问，加法算术在 CIM 阵列外单列。[TSP 架构 §6.7](https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md#L397-L411)
 
 ## TPUv4i 与 SRAM CIM 的独立参考
 
@@ -95,13 +97,15 @@ CIM-TSP 的 `macro.int8_mac` 采用 Qwen3 FFN 的 **30.3 TOPS/W** 项目参考�
 
 ### SRAM CIM 读出与权重编程
 
-复用 CIM-TSP MEM 的 12 nm 读写系数作为 Macro 访问代理。结果读出按 **0.413859 pJ/B × `result_bytes`**，权重编程按 **0.350877 pJ/B × `program_bytes`**。这里的字节量来自 Macro 计数。Host MEM 的读写、stream 和阵列 MAC 使用各自的动作。
+每个 K tile 在块内归约后，将有效 INT32 结果写入 768 B Core 缓冲，再读取一次。固定版本的 CACTI 按单份缓冲查询，几何为 96 行 × 64 bit，单 bank、单读写端口。22 nm 的读写原值分别为 **0.336343 和 0.634648 pJ/次**。除以满宽 8 B，再乘 `√(12/22)`，得到 **0.031051 pJ/B（读）**和 **0.058590 pJ/B（写）**，分别应用于 `result_buffer_read_bytes` 和 `result_buffer_write_bytes`。归约前的 `result_bytes` 用于诊断。跨 SuperLane 的加法、跨 K tile 累加和对 MEM 的写回各自计费。[CIM Core 设计](https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md#L530-L539) · [Qwen3 FFN 参考查询](https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/0478d7c2512abb6f7e82ef58383089b2b4d2da25/tools/qwen3_ffn_cim_eval/cacti_direct.py#L64-L65)
+
+LW 编程选中一套 512 B 权重槽，每条 32 B wordline 同时写入 16 个 bank，每个 bank 写 2 B。目标 bank 为 16 行 × 16 bit。固定版本的 CACTI 使用 22 nm、64 行 × 32 bit 的单 bank 参考查询，写能耗为 **0.23944 pJ/次**。按插件规则乘位宽因子 `0.7 × (16/32) + 0.3`、深度因子 `(16/64)^0.78` 及工艺因子 `√(12/22)`，得到 **0.0194918 pJ/B**，约 **0.62374 pJ/条 wordline**。计数采用 `program_bytes`。源 MEM 的读写、搬运与阵列 MAC 按各自动作计费。[原始查询、几何与缩放](../../configs/energy/profiles/source-estimates.json)
 
 ### CIM-TSP 激活捕获与权重槽位切换
 
 `activation_capture_bytes` 使用 Macro 外围寄存器读代理。复用 Aladdin 单次 32 位寄存器访问的 **0.0425234 pJ**，每 4 B 计一次读，得到 **0.0106309 pJ/B**。一次 16 B 的激活捕获计 **0.170094 pJ**，归入片上存储。
 
-`context_switches` 的每次切换等效一次 CIM-TSP MEM 的 128 位满宽读，得到 **6.62174 pJ/switch**。该数值来自同一个 CACTI 读访问估计和 12 nm 缩放。切换和权重编程分别计费。
+`context_switches` 当前按 Macro 记录槽位选择。每次选择用被选中 context 的单个本地 bank 读作为能耗代理。沿用 LW 的 **16 行 × 16 bit** bank 几何，固定 CACTI 的 22 nm、64 行 × 32 bit 参考查询得到 **0.14333 pJ/read**。乘位宽因子 `0.65`、深度因子 `(16/64)^0.78` 和工艺因子 `√(12/22)`，得到 **0.0233358 pJ/switch**。这是 Core 级 active 指针切换的能耗代理，作用于仿真器已记录的 Macro 事件。权重数据读取、共享 MEM 访问和 LW 编程属于各自的计费边界。[CIM IW 设计](https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md#L649-L669) · [CACTI 原始读值](../../configs/energy/profiles/source-estimates.json)
 
 ## 生成和目标点草案
 
@@ -112,9 +116,9 @@ python scripts/inventory_issue5_actions.py
 python scripts/generate_issue5_energy_priors.py --freeze-profiles results/issue5/frozen
 ```
 
-输出在 Git 忽略的 `results/issue5/energy-priors/`。主要产物为源节点 ERT、各 SRAM 的 CACTI 配置与原始输出、`source-estimates.json`、`target-conversions.json` 和四份 `*.draft-profile.json`。79 条草案对应动作审计里的精确键，包括 4 条 MAC、10 条 SRAM 读写、33 条 Vector/VXM 算术、8 条类型转换、4 条 HBM 读写、12 条 stream、1 条 MXM 权重安装、3 条 Ascend SRAM 端点搬运及 4 条 CIM 读出、编程、捕获和切换。
+输出在 Git 忽略的 `results/issue5/energy-priors/`。主要产物为源节点 ERT、各 SRAM 的 CACTI 配置与原始输出、`source-estimates.json`、`target-conversions.json` 和四份 `*.draft-profile.json`。81 条草案对应动作审计里的精确键，包括 4 条 MAC、10 条普通 SRAM 读写、33 条 Vector/VXM 算术、8 条类型转换、4 条 HBM 读写、12 条 stream、2 条 TSP MXM 寄存器动作、3 条 Ascend SRAM 端点搬运及 5 条 CIM 结果缓冲读写、编程、捕获和切换。
 
-转换记录附有源值、适用工艺、电压假设和时序依据。其中 74 个片内键标为 `scaled_estimate`，4 个 HBM 读写键沿用文献值，1 个 SRAM CIM 阵列 MAC 键沿用 Qwen3 FFN 项目参考值。
+转换记录附有源值、适用工艺、电压假设和时序依据。其中 76 个片内键标为 `scaled_estimate`，4 个 HBM 读写键沿用文献值，1 个 SRAM CIM 阵列 MAC 键沿用 Qwen3 FFN 项目参考值。
 
 四份草案均已通过系数 schema 校验。数字逻辑因子与固定 revision 的 hwcomponents 函数一致。四组 SRAM 的读写与固定 CACTI 插件直接查询 22 nm 和 12 nm 的结果一致。两次独立生成的查询配置、ERT、CACTI 原始输出和 JSON 逐字节一致。
 
