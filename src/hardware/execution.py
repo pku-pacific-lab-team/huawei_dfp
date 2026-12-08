@@ -62,13 +62,22 @@ def read_execution(raw, architecture):
     }[architecture]
     if not isinstance(rules, dict) or set(rules) != expected:
         raise ValueError("execution.rules: unsupported rule fields")
+    if architecture == "tpu" and (
+        rules["fill_drain"] not in ("rows_plus_columns_minus_two", "once_per_single_wave_output")
+        or rules["output_blocks"] != "serial" or rules["input_sharing"] != "ideal_within_block"
+    ):
+        raise ValueError("execution.rules: unsupported analytical policy")
     fixed = {
-        "tpu": {"fill_drain": "rows_plus_columns_minus_two", "output_blocks": "serial",
-                "input_sharing": "ideal_within_block"},
-        "tsp": {"inter_tile_overlap": "weight_prefetch", "mem_read_write": "independent_assumed_conflict_free"},
+        "tsp": {"inter_tile_overlap": "weight_prefetch_and_writeback", "mem_read_write": "independent_assumed_conflict_free"},
         "tsp_cim": {"mapping": "kn_round_robin_no_m_replication", "wave_barrier": "drain",
                     "mem_read_write": "independent_assumed_conflict_free"},
     }
+    if architecture == "tsp" and rules["inter_tile_overlap"] == "weight_prefetch":
+        # Schema 9 callers can still supply their own capacities and latencies.
+        # Describe the effective timing policy in their emitted contract.
+        rules = {**rules, "inter_tile_overlap": "weight_prefetch_and_writeback"}
+        raw = {**raw, "rules": rules, "version": raw["version"] + " (migrated to rolling IW v3)",
+               "conditions": "One pending LW, ordered local IW/ACC and overlapped, in-order MEM writeback; see timing assumptions."}
     if architecture in fixed and rules != fixed[architecture]:
         raise ValueError("execution.rules: unsupported analytical policy")
     if architecture == "ascend":

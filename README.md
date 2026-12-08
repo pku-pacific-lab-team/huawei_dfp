@@ -1,5 +1,42 @@
 # 多架构算子仿真工程
 
+## 系统级 Decode（Issue #6）
+
+在工程根目录执行以下三条命令，可生成自动分块的两组八案验收报告。系统时延有三张图：[整模](results/issue6/model_latency_full.svg)、[backbone](results/issue6/model_latency_backbone.svg)、[按层外推与整模回放](results/issue6/model_latency_extrapolated_vs_full.svg)。参数扫描使用的基线表与配套图见[单序列 Decode 自动分块基线](validation/issue6/decode-coverage.md#自动分块基线)。
+
+```powershell
+python scripts/verify_issue6.py --scope backbone
+python scripts/verify_issue6.py --scope full
+python scripts/run_models.py --plot-system
+```
+
+Issue #6 验收使用 batch=1、两步 Decode。通用模型入口支持正整数 `--batch`。LLaMA backbone 运行全部 80 个 decoder 层，DeepSeek backbone 运行第 30–33 层 MoE，两者均输入和输出隐藏状态。在 `results/issue6/<scope>/<run_id>/` 中，`summary.csv` 按步报告平均时延，按整次请求累计字节，`latency.svg` 绘制该范围的系统时延。每案的 `<架构>/<模型>/` 下有 `system.json` 和逐跳账本 `actions.jsonl`。只跑单案可用 `python scripts/run_models.py --system --backbone --arch tsp --model llama3_70b`。
+
+`--plot-system` 从两个 scope 各自最近的完整自动分块八案矩阵读取含互联的系统时延，在 `results/issue6/` 输出 `model_latency_backbone.svg`、`model_latency_full.svg` 和 `model_latency_extrapolated_vs_full.svg`。三张图共用毫秒/步对数纵轴。比较图的空心柱为按层外推，实心柱为整模回放。LLaMA 的倍率为 80/80，DeepSeek 为 61/4。绘制跨范围对照图时，两个矩阵须来自同一模拟器源码指纹。目录中已有验收报告时，绘图还核对通过状态及逐案文件哈希。可用 `--plot-system <backbone运行目录> <整模运行目录> --output-dir <图表目录>` 指定数据来源和输出位置。
+
+DeepSeek 默认在 TSP 紧凑放置上划分四种合成情景，分别组合物理专家组集中或分散、分派与返回的跨架字节较低或较高。每类四个固定种子，每个 Decode 步、每个 MoE 层分别抽取 8 个专家。四架构回放相同的专家轨迹，backbone 使用整模对应层的轨迹。三张图的 DeepSeek 回放柱只展示 16 条轨迹的等权平均每步时延，外推柱按 backbone 均值乘以 61/4。LLaMA 回放柱取单次回放值。四种情景在业务流量中的占比未知。
+
+默认生成的 DeepSeek 案例在 `system.json` 的 `route_scenarios` 中保存每条轨迹的情景名、种子、逐层逐步的专家编号、参考放置上命中的物理专家组数累计值、跨架载荷字节和系统时延。`summary.csv` 按情景给出均值及范围。`route_scenario_comparison.json` 给出逐种子的外推误差、四情景各自的 TSP/TSP-CIM 平均时延之比及 16 对整模样本中的最低加速比。DeepSeek 的 `summary.system_us_per_step` 和 `actions.jsonl` 对应输入报告的基线路由，默认取固定 `spread` 路由。通过 `--input-dir` 复用外部输入时，直接回放输入报告指定的路由。旧版偏移矩阵可按原统计口径重新绘图。[情景生成与核对](src/system/spread.py)
+
+默认请求、权重与 KV 全驻留、当前分片规则下，整模和 backbone 最少需要的活跃计算片数如下。每个数均有容量下界和含通信缓冲的可行放置。
+
+| 模型 | 范围 | Ascend 910 | TPU v4 | TSP | TSP-CIM |
+| --- | --- | ---: | ---: | ---: | ---: |
+| LLaMA3-70B | 整模 | 3 | 3 | 330 | 330 |
+| LLaMA3-70B | Backbone，80 个 Decoder 层 | 3 | 3 | 320 | 320 |
+| DeepSeek-R1 | 整模 | 22 | 20 | 3,173 | 3,173 |
+| DeepSeek-R1 | Backbone，第 30–33 层 | 2 | 2 | 216 | 216 |
+
+各模型在不同架构上的 PP、TP、专家归属及选择理由见[分片策略表](ARCHITECTURE.md#partition-choice)。
+
+两种范围的 `summary.csv` 和 `acceptance.json` 逐案给出 `minimum_active_chips`。每份 `system.json` 在 `capacity.minimum` 中给出容量下界 `lower`、可行片数 `upper` 和已证明的最少片数 `global_minimum`。验收要求三者相等。热备和仅做转发的芯片另计。DeepSeek 整模在两种 TSP 上均有 400 个热备槽、27 个可用但未分配模型的槽位。其四层 backbone 沿用整模第 30–33 层的专家组、专家归属、物理槽位和整模网络。[整模下界](ARCHITECTURE.md#full-resident-minimum) · [Backbone 下界](ARCHITECTURE.md#backbone-resident-minimum)
+
+系统时延按配置中的服务参数估算。`timing_status`、实际可用容量余量与论文基准的含义见[结果核对说明](ARCHITECTURE.md#system-results-evidence)。
+
+要查看一次传输经过哪些芯片，可按 `actions.jsonl` 中的 `event_id` 找到发送和逐跳记录。各架构的槽位、链路编号和端口口径见[物理互联与账本读法](ARCHITECTURE.md#system-interconnect)。`system.json` 的 `timing_sensitivity` 给出两组服务参数下的默认路由时延和容量，`acceptance.json` 的 `groq_reference` 给出八片全互联 All-Reduce 的参考结果。
+
+默认从当前源码生成配套的计算和通信报告并存于本次运行的 `inputs/`。用 `--input-dir <目录>` 可回放已有 timing 报告，报告内会记录输入哈希和来源状态。`--config-dir` 选择三份物理配置所在目录，`--mapping` 可在单案中指定 rank 到物理槽的映射，`--chip-budget` 限制活跃片数，`--search-budget` 控制另行评估的容量候选数。外部评估自定义 PP、TP、EP 或路由时，将模型 CLI 的成对输出按该案例的默认输入文件名存入输入目录。[互联模型与参数口径](ARCHITECTURE.md#system-interconnect)
+
 本工程提供 Ascend 910、TPU v4、原生 TSP、CIM-TSP 四个独立分析入口，支持 INT8 GEMM、独立 INT32/FP32 Vector/Nonlinear、FP32 RMSNorm/Softmax，以及 Residual、SwiGLU/FFN、Decode Attention/GQA 和 KV Cache 复合块，以及 INT8 RMSNorm、Q/K/V、Attention 输出投影、RoPE、Embedding 和 FP32 词表输出投影、absorbed MLA 以及路由/专家/加权合并的完整粗粒度 MoE 块。在这些算子之上，四个入口支持 LLaMA3-70B 和 DeepSeek-R1 的整模 Decode，报告逐片容量、动作计数、计算关键路径和跨片通信清单。
 
 技术说明见 [ARCHITECTURE.md](ARCHITECTURE.md)：[四套执行路径字符框图](ARCHITECTURE.md#execution-diagrams)、[四个仿真器结构](ARCHITECTURE.md#simulator-structure)、[公共口径](ARCHITECTURE.md#conventions)、[整模 Decode](ARCHITECTURE.md#decode-models)、[Ascend](ARCHITECTURE.md#ascend)、[TPU](ARCHITECTURE.md#tpu)、[TSP](ARCHITECTURE.md#tsp)、[CIM Macro](ARCHITECTURE.md#cim-macro)、[CIM-TSP](ARCHITECTURE.md#cim-tsp)、[验证状态](ARCHITECTURE.md#validation)。
@@ -20,22 +57,39 @@ python tsp_cim.py --compare-mxm --compare-load-policies
 python tsp_cim.py --load-overlap serialized
 ```
 
+<a id="llama-single-request"></a>
+
+## LLaMA3-70B 整模单请求 Decode
+
+固定 batch=1，初始 KV 长度为 4,096，连续生成两个 token。下表取开启 auto-tiling 后两步含片间通信的平均时延，单序列生成速率等于 1,000 除以未舍入的平均时延。
+
+| 架构 | 活跃片数 | 平均时延（ms/步） | 单序列生成速率（token/s） |
+| --- | ---: | ---: | ---: |
+| Ascend 910 | 3 | 117.82 | 8.49 |
+| TPU v4 | 3 | 106.68 | 9.37 |
+| TSP | 330 | 4.20 | 237.89 |
+| TSP-CIM | 330 | 3.99 | 250.43 |
+
+四项均使用同一源码指纹 `4f419fbaf0ca` 和自动分块。可用 `python scripts/run_models.py --system --arch tpu --model llama3_70b --auto-tile` 回放 TPU 单案。[容量定义与放置](ARCHITECTURE.md#full-resident-minimum) · [TPU 逐步时延与 FFN 分块](validation/issue6/tpu-joint-decode.md)
+
 ## 当前能力
 
-整模计时可加 `--auto-tile`。例如 `python tpu.py --model deepseek_r1 --auto-tile` 会在同一请求、放置和路由下比较软件分块，输出默认与选中方案的计算关键路径时延、容量峰值和逐算子候选。[软件分块搜索与报告字段](validation/issue4/README.md#整模软件分块搜索)
+整模和 backbone 的命令行计时默认启用自动分块。例如 `python tpu.py --model deepseek_r1` 会在同一请求、放置和路由下比较软件分块，输出默认与选中方案的计算关键路径时延、容量峰值和逐算子候选。[软件分块搜索与报告字段](validation/issue4/README.md#整模软件分块搜索)
 
 Issue #4 的四个架构入口均支持 `--model llama3_70b` 和 `--model deepseek_r1`。默认运行单请求的两步 Decode，LLaMA3-70B 从 4,096 个已有 KV 位置开始，DeepSeek-R1 从 131,072 个开始。Ascend 和 TPU 的 DeepSeek-R1 使用相同的 PP31、TP1、EP1 放置。TSP 和 TSP-CIM 均按片均分注意力头，LLaMA 使用 PP78、336 片，DeepSeek-R1 使用 PP61、EP52、4,942 片，共享专家与路由器同片。运行 `python scripts/verify_issue4.py` 可复现四架构、两模型的独立验收。[默认分片表、路由文件和报告字段](validation/issue4/README.md)
 
-在上述命令中加 `--backbone` 可直接输入隐藏状态，仿真 LLaMA 第 0–63 层或 DeepSeek 第 30–33 层（四个连续 MoE 层）。TSP 和 TSP-CIM 默认各用 256 片：LLaMA 每层 4 片，DeepSeek 每层 64 片。Ascend 和 TPU 对相同的层各用 2 片。[放置与计算周期](validation/issue4/README.md#主体层仿真)
+在四个架构入口的 `--model` 命令中加 `--backbone` 可直接输入隐藏状态，仿真 LLaMA 全部 80 个 Decoder 层（第 0–79 层）或 DeepSeek 的四个连续 MoE 层（第 30–33 层），输出最后一层的隐藏状态。Ascend 和 TPU 默认用 3 片运行 LLaMA、2 片运行 DeepSeek。TSP 和 TSP-CIM 的 LLaMA 每层用 4 片，共 320 片。DeepSeek 每层用 54 片，共 216 片。[放置与计算周期](validation/issue4/README.md#主体层仿真)
 
-在工程根目录运行以下命令，每条命令都会仿真四个架构上的两个模型，并在 `results/issue4/` 生成一张分组柱状图。横轴依次为 Ascend、TPU、TSP、TSP-CIM，蓝色为 LLaMA3-70B，橙色为 DeepSeek-R1。纵轴按对数刻度显示两步 Decode 的关键路径总周期，每根柱标有准确周期数。
+以下命令分别在四个架构上回放两个模型，将计算报告与通信清单写入 `results/issue4/`。模型的计算关键路径总周期见 `critical_path_cycles`，逐步及逐算子耗时见报告明细。
 
 ```powershell
-python scripts/run_models.py             # 整模，生成 model_cycles_full.svg
-python scripts/run_models.py --backbone  # 主体层，生成 model_cycles_backbone.svg
+python scripts/run_models.py             # 整模计算报告
+python scripts/run_models.py --backbone  # 主体层计算报告
 ```
 
-逐个运行架构入口时，同一目录下本模式的八份标准命名 timing 报告齐全、请求配置一致后，也会自动更新对应图。`--mode count` 只生成计数报告，`--auto-tile` 的图另存为带 `_auto_tile` 后缀的文件。
+这两条命令在八案齐全后同时生成纯计算周期图 `model_cycles_full_auto_tile.svg` 或 `model_cycles_backbone_auto_tile.svg`。
+
+自动分块将固定配置作为候选，比较同一放置下的计算关键路径。需要单独复现固定配置对照时，计时命令可传 `--no-auto-tile`。`--mode count` 用于动作计数。
 
 | 入口 | 原生 GEMM 执行范围 | 原生模型能力 |
 | --- | --- | --- |
@@ -81,7 +135,7 @@ Linux/macOS 对应使用 `python3 -m venv .venv` 和 `source .venv/bin/activate`
 | --- | --- | --- |
 | `issue2` | 4 份原生 GEMM，`results/<架构>.json` | 原生测试及 17 项 CLI 检查，`validation/issue2/run/` |
 | `issue3` | 104 份：统一 GEMM 报告及 25 个 Vector/复合块样例 | 算子/验证工具测试及 216 项 count/timing/负例 CLI 检查，`validation/issue3/run/` |
-| `all` | 两组共 108 份，分别保存 | 运行 Issue #2、#3 的验收和 Issue #4 模型单测，核对全仓库单测覆盖 |
+| `all` | 两组共 108 份，分别保存 | 运行 Issue #2、#3 的专项验收、Issue #4 模型单测和 Issue #6 系统单测，核对全仓库单测覆盖 |
 
 运行 `python scripts/verify_issue4.py` 可单独验收四架构、两模型的默认放置。八组整模结果、源码版本和通过状态写入 `results/issue4/acceptance/acceptance.json`。[整模验收字段](validation/issue4/README.md#实现与验收入口)
 
@@ -244,8 +298,8 @@ python tsp_cim.py --workload operators/decode_attention.json --hemisphere 1
 from src.operators import TensorSpec, KVCacheSpec, KVCacheAccess, DecodeAttention, simulate_attention
 from src.utils.tpu_config import TPUConfigLoader
 
-cache = KVCacheSpec(batch=2, kv_heads=2, head_dim=7, length=5, capacity=9)
-op = DecodeAttention(TensorSpec("query", (2, 4, 1, 7), "INT8"), cache)
+cache = KVCacheSpec(batch=1, kv_heads=2, head_dim=7, length=5, capacity=9)
+op = DecodeAttention(TensorSpec("query", (1, 4, 1, 7), "INT8"), cache)
 result = simulate_attention(op, "tpu", TPUConfigLoader().load_hardware(), mode="timing")
 next_cache = op.cache_access.cache_after  # length=6；只推进不可变描述，不保存真实 K/V 值
 ```
@@ -300,7 +354,7 @@ RoPE 只处理单 token、整条 head 的相邻通道对，D 必须为偶数，�
 
 Embedding 的 token 值保持符号描述，假设索引合法，不执行真实查表；同一行重复出现时按重复读取计算。完整词表、索引和输出都参加容量检查，访问量只计算本次索引与选中行。词表投影保留原生 INT32 累加，显式转换为 FP32 logits，不含最终 Softmax 或采样。这两种块使用可选 `output_name`。
 
-这些模型仍是单核/单半片的局部执行。TSP/CIM 无法驻留完整词表时明确拒绝，后续分片/片外供给不能靠缩小 tile 替代。当前 [覆盖矩阵](validation/issue3/model_coverage.json) 的 LLaMA 独立块已覆盖，MoE 已由第八批 B 补齐；整模入口按每个 PP 段的实际放置拆分权重并检查逐片容量。详细公式、容量与假设见 [第六批 B 说明](ARCHITECTURE.md#position-vocabulary)。
+这些模型仍是单核/单半片的局部执行。TSP/CIM 无法驻留完整词表时明确拒绝，整模部署按 PP 段和 TP 分片驻留词表，独立算子的 tile 只控制临时空间。当前 [覆盖矩阵](validation/issue3/model_coverage.json) 的 LLaMA 独立块已覆盖，MoE 已由第八批 B 补齐；整模入口按每个 PP 段的实际放置拆分权重并检查逐片容量。详细公式、容量与假设见 [第六批 B 说明](ARCHITECTURE.md#position-vocabulary)。
 
 ### MLA 前处理与压缩缓存（第七批 A）
 
@@ -437,7 +491,7 @@ python tpu.py --cmem-mode bypass --output results/tpu_bypass.json
 
 CMEM 容量按核均分，不借用闲置份额。先保证一份面板可放下，再决定是否分配第二槽；不为双缓冲强制缩小面板。单槽也可以在最后一次读取后提前复用。`--buffers` 控制 VMEM，`--cmem-buffers` 控制 CMEM；`--schedule serial` 关闭全部重叠。报告 `memory.cmem` 给出请求/有效槽数、单槽/总分配及回退原因；`timing.cmem_outer_overlap_saved_cycles` 单独比较本次外层重叠与原串行外层装入。`input_transfer_bytes` 是送入 VMEM 的载荷，HBM 读取使用 `hbm_input_read_bytes`。
 
-默认 tiny 仅有一个外层面板，仍需首次装入：tiled 为 9244 cycle，bypass 为 8936；输入读取分别为 256/512 KiB。2048×4096×2048 使用相同分块和当前带宽代理，从关闭外层重叠的 2,044,600 降至 1,995,454 cycle；这是模型结果，非硬件实测。schema 7 自定义配置增加 `execution.cmem_buffer_slots=1` 或 `2` 后完成历史 schema 8，再显式添加 `vector_fp32_exp_cost`、`vector_fp32_rsqrt_cost` 的完整元数据完成 schema 9，最后移除 `scalar_units_per_tensorcore` 完成 schema 10，再移出五项规格参数及 interconnect 完成 schema 11，最后按[归档清单](configs/archive/README.md)移出标称 TOPS 和三项 VPU 几何参数，升级到当前 schema 12；schema 6 还需先补外层分组和模式。其他可能重叠的位置及保留的串行边界见 [CMEM 模型](ARCHITECTURE.md#tpu-cmem-proxy)。
+默认 tiny 仅有一个外层面板，仍需首次装入：tiled 为 8228 cycle，bypass 为 7920；输入读取分别为 256/512 KiB。2048×4096×2048 使用相同分块和当前带宽代理，从关闭外层重叠的 1,540,664 降至 1,491,518 cycle；这是模型结果，非硬件实测。schema 7 自定义配置增加 `execution.cmem_buffer_slots=1` 或 `2` 后完成历史 schema 8，再显式添加 `vector_fp32_exp_cost`、`vector_fp32_rsqrt_cost` 的完整元数据完成 schema 9，最后移除 `scalar_units_per_tensorcore` 完成 schema 10，再移出五项规格参数及 interconnect 完成 schema 11，最后按[归档清单](configs/archive/README.md)移出标称 TOPS 和三项 VPU 几何参数，升级到当前 schema 12；schema 6 还需先补外层分组和模式。其他可能重叠的位置及保留的串行边界见 [CMEM 模型](ARCHITECTURE.md#tpu-cmem-proxy)。
 
 Vector/Nonlinear 参考 TSP 的共享工作量模型：`vector_base_ops_per_cycle=2048`、`vector_int32_add_cost=1`、`vector_fp32_basic_op_cost=1`、`vector_fp32_exp_cost=15`、`vector_fp32_rsqrt_cost=12`，均为 assumed。`TPUSpec.vector_service_cycles()` 支持 INT32 ADD、FP32 ADD/MUL/EXP/RSQRT，按总等价工作量统一取整；2048 次 EXP 对应 15 cycle。EXP/RSQRT 是算法工作量代理，该 Spec API 不执行数值运算或独立模拟完整 Softmax/RMSNorm；第三批复合层负责搬运与归约调度，服务推导见 [Vector 服务](ARCHITECTURE.md#tpu-vector-service)。各操作共用同一预算；FMA、DIV、归约仍拒绝。TPU GEMM 跨 K 累加在 MXU 内，Vector API 不参与 GEMM 计时。SMEM 已移除；寄存器容量、ICI 两项、工艺和面积共五项规格及拓扑说明单独保存在 [TPU 归档 JSON](configs/archive/tpu_v4_reference.json)，运行时不加载该文件。Scalar 数量及两级库存已移除，旧执行字段不再接受；历史证据存于 `retired_parameters`。标称 TOPS 和三项 VPU 几何参数也已移入该归档，仅供参考，不再进入活动配置和报告；归档与迁移规则见 [参数检查](ARCHITECTURE.md#tpu-parameter-usage)。
 
@@ -450,7 +504,7 @@ python ascend.py
 python tsp.py
 ```
 
-该任务默认分块下，Ascend 为 **43588 cycle，43.588 μs**；原生 TSP 为 **601 cycle，约 0.668 μs**。二者执行范围、数据起止位置和服务近似不同，这些数字不能直接作为芯片速度排名。Ascend 采用分形服务、L2 输入块缓存、HBM/L2 均分代理及有缓冲生命周期约束的任务调度；TSP 采用理想计算 II、命令波传播和单任务加法服务代理，保留原有 MEM/stream 约束。
+该任务默认分块下，Ascend 为 **43588 cycle，43.588 μs**；原生 TSP 为 **588 cycle，约 0.653 μs**。二者执行范围、数据起止位置和服务近似不同，这些数字不能直接作为芯片速度排名。Ascend 采用分形服务、L2 输入块缓存、HBM/L2 均分代理及有缓冲生命周期约束的任务调度；TSP 采用理想计算 II、命令波传播和单任务加法服务代理，保留原有 MEM/stream 约束。
 
 ```powershell
 python ascend.py --buffers 2
@@ -460,7 +514,7 @@ python ascend.py --trace
 
 Ascend 仅保留流水调度，旧 `--timing-policy`/API `timing_policy` 参数已移除。`--buffers 2` 保持原分块，在每类缓冲能容纳两份时使用两个槽，否则该缓冲退回一个槽。HBM 读写共享服务，L1→L0A/B 共用 MTE1；计算和独立搬运资源可以重叠，L0C 保留完整 K 归约后才导出。`timing.total_cycles` 是最后任务完成时间；`service_cycles.by_stage` 是服务工作量，不能相加当作总耗时。`service_cycles.total_cycles` 统计服务周期之和，`overlapped_service_cycles` 为其与总耗时的差，另报资源利用率及实际存活数据峰值。`memory.*.peak_bytes` 表示固定槽的预留容量，`peak_payload_bytes` 是单次载荷峰值。`--trace` 仅用于 timing，增加任务起止、依赖和缓冲生命周期；未打开时不输出完整轨迹。
 
-Ascend/TSP 的 `timing.parameters` 保留实际读取的固定配置值，`selection=configured`；Ascend 的 `timing.derived_services.hbm` 报告均分后的 HBM 速率；TSP 的 `timing.derived_services` 单独报告本次分配带宽、LW 空闲峰值、内部 IW 带宽、权重缓冲容量，以及实际尾块的 VXM 行计算/首行时间范围。`proxy_parameters` 列出已配置的 assumed 服务，`missing_parameters` 仅列本任务必需但仍为空的时间参数。修改服务直接改 JSON 的 value，不再使用 derivation。TSP 当前硬件 schema 9、报告 schema 10；此前 schema 3 将 install_first_cycles/vxm_add_first_cycles 分别拆为固定传播/额外流水延迟，不能直接复制旧值。迁移及公式见 [显式模型参数](ARCHITECTURE.md#explicit-model-parameters)。
+Ascend/TSP 的 `timing.parameters` 保留实际读取的固定配置值，`selection=configured`；Ascend 的 `timing.derived_services.hbm` 报告均分后的 HBM 速率；TSP 的 `timing.derived_services` 单独报告本次分配带宽、LW 空闲峰值、权重缓冲容量，以及实际尾块的 VXM 行计算/首行时间范围。`proxy_parameters` 列出已配置的 assumed 服务，`missing_parameters` 仅列本任务必需但仍为空的时间参数。修改服务直接改 JSON 的 value，不再使用 derivation。TSP 当前硬件 schema 9、报告 schema 10；此前 schema 3 将 install_first_cycles/vxm_add_first_cycles 分别拆为固定传播/额外流水延迟，不能直接复制旧值。迁移及公式见 [显式模型参数](ARCHITECTURE.md#explicit-model-parameters)。
 
 TSP schema 4 移除 6 项无执行用途的参数：`spare_superlanes`、`physical_sram_bytes`、`local_sram_bytes`、`offchip_capacity_bytes`、`offchip_bandwidth_bpc`、`interchip_bandwidth_bpc`。schema 6 替换旧 add/nonlinear 速率，schema 7 再删除 `mem_shared_bpc`，schema 8 增加有限待用权重缓冲；当前共 30 项且无 null，18 项 documented、12 项 assumed。中央 VXM 整片峰值为 5120 op/cycle；按两半片固定均分假设，默认半片任务预算为 2560 op/cycle，不借用另一半空闲配额，INT32 add/FP32 add/mul 代价为 1，exp 为 15、rsqrt 为 12。`TSPSpec.vxm_service_cycles()` 支持独立计算占用估算；原生/CIM GEMM 只消费 INT32 add。特殊函数值是算法工作量代理，不是原生指令时序。迁移及 API 示例见 [共享 VXM 服务](ARCHITECTURE.md#tsp-vxm-service)。自定义 schema 3 配置先删除上述 6 项完成历史 schema 4，再按[迁移说明](ARCHITECTURE.md#tsp-parameters)逐步迁移到当前 schema 9；更早版本还需先迁移固定服务字段。原生库存同步移除备用数量和物理/局部 SRAM 汇总，该次六项精简保持 MEM 容量与 GEMM 公式不变；当前读写并发公式见下文。CIM 共享来源不再转录三项外部系统参数，CIM 自身库存的后续精简见下文；历史配置和来源保存在台账 `retired_parameters`。具体迁移见 [TSP 参数说明](ARCHITECTURE.md#tsp-parameters)。
 
@@ -474,7 +528,7 @@ TPU 可直接用现有参考配置运行单 TensorCore 时间模型：
 python tpu.py
 ```
 
-报告中的 `timing.total_cycles` 是总周期，`time_ns` 是纳秒，`service_cycles.by_stage` 记录输入搬运、部分和读取、矩阵计算、阵列填充/排空及输出写回的服务周期；流水的 `elapsed_cycles` 保留总耗时并标记 `not_decomposed`。该命令默认启用 CMEM，为 **9244 cycle，约 8.80 μs**；`--cmem-mode bypass` 为 8936 cycle，约 8.51 μs。模型采用 1.05 GHz 参考时钟，单核 HBM 带宽暂按整片均分；VMEM 服务率已在硬件 JSON 中显式配置为 1075200000000 B/s、status=assumed；填充/排空等阶段假设继续列在 `timing.parameters`、`assumptions`。
+报告中的 `timing.total_cycles` 是总周期，`time_ns` 是纳秒，`service_cycles.by_stage` 记录输入搬运、部分和读取、矩阵计算、阵列填充/排空及输出写回的服务周期；流水的 `elapsed_cycles` 保留总耗时并标记 `not_decomposed`。该命令默认启用 CMEM，为 **8228 cycle，约 7.84 μs**，`--cmem-mode bypass` 为 7920 cycle，约 7.54 μs。默认假设同一单 wave 输出只在首个 K 块计填充排空，每个后续 K 边界免收完整阵列开销。模型采用 1.05 GHz 参考时钟，单核 HBM 带宽暂按整片均分；VMEM 服务率已在硬件 JSON 中显式配置为 1075200000000 B/s、status=assumed；填充/排空等阶段假设继续列在 `timing.parameters`、`assumptions`。
 
 默认逻辑块上界为 256/128/256，完整块使用四个 MXU；容量允许时使用两个输入槽，使下一段 K 的 DMA 与当前计算重叠。输出块之间仍串行，未模拟 XLA 调度或整片执行。这是可解释的近似时间，不是实测性能或可靠的上下界。公式与手算例见 [TPU 说明](ARCHITECTURE.md#tpu-timing)。
 
@@ -492,7 +546,7 @@ CIM 参数精简历史：Macro profile 升至 **schema 2**，删除 `compute_fir
 
 CIM 当前硬件为 **schema 7**、报告为 **schema 10**，Macro profile 仍为 2。自定义硬件需添加 `execution`，将 `nim_output_bpc` 改名为 `int32_writer_bpc` 并标 assumed，scope 使用 `writer_superlane_plane`；数值仍为 256。该口径依据详稿 §3.4.6 的分布式 writer，不扩大 FP 转换 lane 库存，聚合吞吐仍受共享带宽限制。这些是早期迁移步骤；迁移到当前 schema 7 还须采用独立 MEM 读写规则，并按[归档清单](configs/archive/README.md)移出四项 NIM 库存字段。旧 schema 明确拒绝。
 
-TSP 和 CIM 当前采用**简化 MEM 读写并发模型**：每 slice 读、写分别为 320 B/cycle，假设 bank 布局无冲突；同方向动作仍共享预算，后台 LW 与激活/旧部分和读取竞争读带宽。删除合计上限 `mem_shared_bpc`，不新增 640 B/cycle 单向服务。原生 schema 6→7、CIM schema 5→6 的配置必须显式增加 `execution.rules.mem_read_write="independent_assumed_conflict_free"`，报告分别升至 7/8；旧配置拒绝。计数和容量不变，MEM 受限场景的周期可能减少；该次迁移时 tiny 为原生 588、CIM 4307 cycle；后续权重预取拆分后原生为 601 cycle。公式和边界见 [MEM 并发模型](ARCHITECTURE.md#tsp-mem-concurrency)。
+TSP 和 CIM 当前采用**简化 MEM 读写并发模型**：每 slice 读、写分别为 320 B/cycle，假设 bank 布局无冲突；同方向动作仍共享预算，后台 LW 与激活/旧部分和读取竞争读带宽。删除合计上限 `mem_shared_bpc`，不新增 640 B/cycle 单向服务。原生 schema 6→7、CIM schema 5→6 的配置必须显式增加 `execution.rules.mem_read_write="independent_assumed_conflict_free"`，报告分别升至 7/8；旧配置拒绝。计数和容量不变，MEM 受限场景的周期可能减少；该次迁移时 tiny 为原生 588、CIM 4307 cycle；旧版拆分 LW/IW 时曾给出 601 cycle，当前采用 IW_BUFFER 后为 588 cycle。公式和边界见 [MEM 并发模型](ARCHITECTURE.md#tsp-mem-concurrency)。
 
 
 ## 检查与维护
@@ -536,10 +590,12 @@ huawei_dfp/
 ├── configs/workload/operators/      # Vector、归一化及 Decode 复合块任务
 ├── configs/execution/               # 算子执行策略与代理参数
 ├── configs/models/                  # 锁定的 LLaMA3-70B 和 DeepSeek-R1 上游配置
+├── configs/system/                  # Ascend、TPU 和两种 TSP 使用的互联配置
 ├── src/hardware/                    # 规格、校验与派生库存
 ├── src/operators/                   # 算子描述、公共 API、结果适配
 ├── src/runtime/                     # 后端选择、执行编排、CLI 选项与输出
 ├── src/models/                      # 模型计算图、逐片放置、路由、关键路径和分块搜索
+├── src/system/                      # 物理拓扑、容量下界、通信回放与系统报告
 ├── src/core/                        # 按架构组织执行内核
 │   ├── ascend/                     # 分块、L2 缓存与流水调度
 │   ├── tpu/                        # 分块、CMEM 与两级预取流水
@@ -555,10 +611,13 @@ huawei_dfp/
 │   ├── common/                     # 任务、输出路径、库存和参数来源
 │   ├── operators/                  # Issue #3 算子与兼容性测试
 │   ├── models/                     # Issue #4 模型、分片、容量和整模入口测试
+│   ├── system/                     # Issue #6 网络与通信回放测试
 │   └── validation/                 # 验证工具范围和目录隔离
 ├── scripts/verify_issue2.py          # Issue #2 原生模型验收
 ├── scripts/verify_issue3.py          # Issue #3 已实现算子独立验证
 ├── scripts/verify_issue4.py          # 四架构 × 两模型的 Decode 专项验收
+├── scripts/verify_issue6.py          # 系统级 backbone 或整模八案验收
+├── scripts/run_models.py             # Issue #4 计算报告、Issue #6 系统时延及绘图
 ├── scripts/run_projection.py        # 逐片投影入口
 ├── scripts/run_llama_block.py       # 单个 LLaMA Decoder 层入口
 ├── scripts/run_llama_model.py       # LLaMA 整模入口
@@ -576,8 +635,8 @@ huawei_dfp/
 
 算子调用按 `CLI / operators.simulate_* → runtime → core → 结果适配` 分层。Vector/归一化内核返回原生结果，外层统一生成 `OpResult`；`utils/operator_workload.py` 只解析任务。调用入口、仿真公式和报告路径保持兼容；结果 JSON 已迁移为 schema 2，具体职责见[算子执行分层](ARCHITECTURE.md#operator-layering)。
 
-通用实验入口 `main.py` 及其 `default_core.json` 场景已移除；当前只保留四个架构入口。硬件/workload JSON 和报告内容保持不变，`--output` 现在默认写入工程 `results/`。旧的内部模块路径与新位置见 [目录迁移表](ARCHITECTURE.md#directory-migration)。
+通用实验入口 `main.py` 及其 `default_core.json` 场景已移除；根目录保留四个架构入口。硬件/workload JSON 和报告内容保持不变，`--output` 现在默认写入工程 `results/`。旧的内部模块路径与新位置见 [目录迁移表](ARCHITECTURE.md#directory-migration)。
 
-原生 TSP 现使用 [有限权重预取模型](ARCHITECTURE.md#tsp-weight-prefetch)：LW 利用当前行流水剩余的 MEM 读和同方向 stream 带宽，IW 在旧 tile 排空后通过内部端口安装权重。仅保留一个待用块，假设缓冲容量为 204800 byte（200 KiB）；超过容量明确拒绝。30 项参考参数全部有值，18 documented、12 assumed。缓冲容量和保守 IW 时序均为建模假设，公开论文仅支持机制；没有保留旧串行运行选项。
+原生 TSP 的 LW 利用当前行流水剩余的 MEM 读和输入 stream 带宽，最多预取一个 200 KiB 权重块。IW_BUFFER 在链首占 1 个发射槽，默认经 19 拍到达最后一个 SuperLane。独立块可以在前一块写回期间发射，同一输出行的下一段 K 须等旧部分和写入本地 MEM 后才能读回。[权重预取和写回时序](ARCHITECTURE.md#tsp-weight-prefetch)
 
-报告以 `timing.elapsed_cycles.by_stage` 中的 `weight_load_stall + install + row_service` 分解总周期，另列已隐藏的 `weight_load_overlap_cycles` 和各 tile/LW 段。首次装载不会隐藏，内部 IW 不再次读取 MEM。默认 tiny 为 **601 cycle**，原有动作计数和 MEM 驻留容量保持不变。自定义 schema 7 配置先补全权重缓冲参数及预取策略完成 schema 8，再移出 `nominal_int8_tops`，升级到当前 schema 9。
+报告将总周期分为等待 LW、链首 IW、行发射窗口、跨块发射等待（输出依赖、端口及 MXM 间隔）、最后写回五项。默认 tiny 为 **588 拍**。独立半片 gate（M=1、K=8192、N=3584）发射窗口在第 4,064 拍结束，最后一行在第 **4,099** 拍写回。该估算使用西半片参考路径及条带覆盖的最远 MEM quad。[gate 周期分解与复现方法](validation/README.md#native-tsp-gate)

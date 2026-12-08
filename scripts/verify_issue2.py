@@ -44,7 +44,7 @@ TESTS = {
         "tests.tsp.test_weight_prefetch.WeightPrefetchTest.test_reads_and_input_stream_contend_writes_are_independent",
         "tests.tsp.test_weight_prefetch.WeightPrefetchTest.test_partial_prefetch_and_exact_fractional_tail",
         "tests.tsp.test_weight_prefetch.WeightPrefetchTest.test_one_pending_buffer_spans_reused_m_tiles",
-        "tests.tsp.test_weight_prefetch.WeightPrefetchTest.test_vector_padding_and_lw_do_not_depend_on_iw_port",
+        "tests.tsp.test_weight_prefetch.WeightPrefetchTest.test_vector_padding_and_lw_do_not_depend_on_switch_propagation",
         "tests.tsp.test_weight_prefetch.WeightPrefetchTest.test_native_resource_dependencies_and_byte_conservation",
         "tests.ascend.test_vector_service.VectorServiceTest.test_shared_budget_and_hand_computed_work",
         "tests.ascend.test_vector_service.VectorServiceTest.test_configured_budget_costs_and_exact_rounding",
@@ -70,7 +70,7 @@ TESTS = {
         "tests.tsp.test_baseline.TSPReferenceTest.test_proxy_full_plane_loading_and_weight_reuse",
         "tests.tsp.test_baseline.TSPReferenceTest.test_proxy_cross_k_stream_budget_and_configured_precedence",
         "tests.tsp.test_baseline.TSPReferenceTest.test_fixed_parameters_and_separate_allocated_services",
-        "tests.tsp.test_baseline.TSPReferenceTest.test_fixed_install_ceiling_and_propagation_are_independent",
+        "tests.tsp.test_baseline.TSPReferenceTest.test_bank_switch_ignores_legacy_install_bandwidth",
         "tests.tsp.test_baseline.TSPReferenceTest.test_vxm_tail_service_and_fixed_pipeline_latency",
         "tests.tpu.test_config.TPUConfigTest.test_peak_units_and_physical_inventory",
         "tests.tpu.test_config.TPUConfigTest.test_hierarchy_peaks_and_local_inventory",
@@ -423,10 +423,13 @@ def main(argv=None):
                               bounded_overlap=t["total_cycles"] <= t["service_cycles"]["total_cycles"])
             if scope == "single_hem":
                 checks.update(
-                    fixed_service_schema=r["schema_version"] == 10 and t["model"] == "single_hem_weight_prefetch_v1",
-                    fixed_install_parameters=t["parameters"]["install_bpc"]["value"] == 10240
-                        and t["parameters"]["install_propagation_cycles"]["value"] == 19,
-                    separate_derived_service=t["derived_services"]["install_bytes_per_cycle"] == 10240
+                    fixed_service_schema=r["schema_version"] == 10 and t["model"] == "single_hem_rolling_iw_writeback_v4",
+                    fixed_install_parameters=r["counts"]["weight_install_bytes"] == 0
+                        and t["parameters"]["install_propagation_cycles"]["value"] == 19
+                        and t["install_cycles"] == r["counts"]["weight_install_count"],
+                    committed_output=t["total_cycles"] == r["schedule"]["tiles"][-1]["pipeline_end"]
+                        and t["elapsed_cycles"]["by_stage"]["writeback_drain"] > 0,
+                    separate_derived_service="install_bpc" not in t["parameters"]
                         and t["derived_services"]["weight_buffer_bytes"] == 204800,
                     no_dynamic_parameters=all(p["selection"] == "configured" and "derivation" not in p
                                               for p in t["parameters"].values()))
@@ -436,7 +439,7 @@ def main(argv=None):
     invoke("ascend_system_timing", "ascend.py", [],
            check=proxy_timing_check("single_core", 83, 1, "cube.macs_per_cycle"))
     invoke("tsp_system_timing", "tsp.py", [],
-           check=proxy_timing_check("single_hem", 59, 0.9, "mxm_row_ii"))
+           check=proxy_timing_check("single_hem", 57, 0.9, "mxm_row_ii"))
     tpu_missing = json.loads((ROOT / "configs/hardware/tpu_v4_reference.json").read_text(encoding="utf-8"))
     tpu_missing["parameters"]["hbm_usable_bytes"].update(value=None, status="unknown")
     save(out / "tpu_missing_capacity.hardware.json", tpu_missing)

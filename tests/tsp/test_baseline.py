@@ -76,7 +76,7 @@ class TSPReferenceTest(unittest.TestCase):
         self.assertIsNone(r["energy"]["total_pj"])
         self.assertIsNone(r["area"]["total_mm2"])
         self.assertEqual(r["boundary"]["scope"],"single_hem")
-        self.assertEqual(TSPSimulator(self.spec).simulate(1,16,16,mode="timing")["timing"]["total_cycles"],44)
+        self.assertEqual(TSPSimulator(self.spec).simulate(1,16,16,mode="timing")["timing"]["total_cycles"],42)
 
     def test_invalid_shapes_scopes_allocations_and_capacity(self):
         sim=TSPSimulator(self.spec)
@@ -115,17 +115,17 @@ class TSPReferenceTest(unittest.TestCase):
     def test_hand_computed_timing_and_no_hemisphere_division(self):
         cfg=config_with_timing()
         sim=TSPSimulator(TSPSpec(cfg))
-        # Cold LW=1, IW=3; first row=10; outward stream II=2.
-        self.assertEqual(sim.simulate(1,16,16,mode="timing",mem_slices=[0],streams=1)["timing"]["total_cycles"],14)
-        self.assertEqual(sim.simulate(3,16,16,mode="timing",mem_slices=[0],streams=1)["timing"]["total_cycles"],18)
-        # Outward stream is full: each K pays LW=1 and IW=3; rows=10+13.
+        # Cold LW=1, local IW=1, row window=10, direct-route drain=7; II=2.
+        self.assertEqual(sim.simulate(1,16,16,mode="timing",mem_slices=[0],streams=1)["timing"]["total_cycles"],19)
+        self.assertEqual(sim.simulate(3,16,16,mode="timing",mem_slices=[0],streams=1)["timing"]["total_cycles"],23)
+        # The second weight fits in the gap between activation and writeback.
         r=sim.simulate(1,32,16,mode="timing",mem_slices=[0],streams=1,tile=(320,16,640))
-        self.assertEqual(r["timing"]["total_cycles"],31)
+        self.assertEqual(r["timing"]["total_cycles"],61)
         self.assertEqual(r["counts"]["vxm_add_ops"],16)
         cfg["parameters"]["hemispheres"]["value"]=1
         cfg["parameters"]["usable_mem_bytes"]["value"]=110*2**20
         other=TSPSimulator(TSPSpec(cfg)).simulate(1,16,16,mode="timing",mem_slices=[0],streams=1)
-        self.assertEqual(other["timing"]["total_cycles"],14)
+        self.assertEqual(other["timing"]["total_cycles"],19)
         self.assertIsNone(other["timing"]["chip_cycles"])
 
     def test_shared_supply_and_only_used_parameters_required(self):
@@ -146,38 +146,35 @@ class TSPReferenceTest(unittest.TestCase):
         limited=sim.simulate(3,321,640,mode="timing",streams=1,mem_slices=[0])
         self.assertEqual(full["timing"]["parameters"],limited["timing"]["parameters"])
         p=limited["timing"]["parameters"]
-        self.assertEqual(p["install_bpc"]["value"],10240)
+        self.assertEqual(p["install_propagation_cycles"]["value"],19)
         self.assertEqual(p["vxm_base_ops_per_cycle"]["value"],2560)
         d=limited["timing"]["derived_services"]
-        self.assertEqual(d["install_bytes_per_cycle"],10240)
+        self.assertNotIn("install_bytes_per_cycle",d)
         self.assertEqual(d["stream_bytes_per_cycle"],320)
         self.assertEqual(d["vxm_row_compute_cycles"],{"min":1,"max":1})
         self.assertEqual(full["counts"],limited["counts"])
         self.assertGreater(limited["timing"]["total_cycles"],full["timing"]["total_cycles"])
-        self.assertEqual(self.spec.values["install_bpc"],10240)
-        # Full outward stream blocks prefetch: LW=640+32; internal IW=39+20.
-        # N640 cross-K add rounds from 2 to 1 cycle; row windows cost 55+78.
-        self.assertEqual(limited["timing"]["elapsed_cycles"]["by_stage"],{"weight_load_stall":672,"install":59,"row_service":133})
-        self.assertEqual(limited["timing"]["total_cycles"],864)
+        # Cold weight takes 640 cycles. The first tile hides the next load.
+        # Actual endpoint conflicts delay issue and constrain the row train.
+        self.assertEqual(limited["timing"]["elapsed_cycles"]["by_stage"],{"weight_load_stall":640,"install":2,"row_service":147,"output_interlock":7,"writeback_drain":35})
+        self.assertEqual(limited["timing"]["total_cycles"],831)
 
-    def test_fixed_install_ceiling_and_propagation_are_independent(self):
-        cfg=copy.deepcopy(self.cfg)
-        param=cfg["parameters"]["install_bpc"]
-        param["value"]=160
-        sim=TSPSimulator(TSPSpec(cfg))
-        r=sim.simulate(1,320,640,mode="timing")
-        self.assertEqual(r["timing"]["parameters"]["install_bpc"]["value"],160)
-        self.assertEqual(r["timing"]["install_cycles"],19+640*2)
-        self.assertEqual(r["timing"]["derived_services"]["install_bytes_per_cycle"],160)
-        cfg["parameters"]["install_propagation_cycles"]["value"]=0
-        no_delay=TSPSimulator(TSPSpec(cfg)).simulate(1,320,640,mode="timing")
-        self.assertEqual(no_delay["timing"]["total_cycles"],r["timing"]["total_cycles"]-19)
-        self.assertEqual(no_delay["counts"],r["counts"])
-        param.update(value=None,status="unknown")
-        sim=TSPSimulator(TSPSpec(cfg))
-        self.assertIsNone(sim.simulate(1,16,16)["timing"]["total_cycles"])
-        with self.assertRaisesRegex(ValueError,"Missing timing parameters: install_bpc"):
-            sim.simulate(1,16,16,mode="timing")
+    def test_bank_switch_ignores_legacy_install_bandwidth(self):
+        cfg = copy.deepcopy(self.cfg)
+        task = (1, 8192, 3584)
+        for value, status in ((160, "assumed"), (None, "unknown")):
+            with self.subTest(value=value):
+                cfg["parameters"]["install_bpc"].update(value=value, status=status)
+                r = TSPSimulator(TSPSpec(cfg)).simulate(*task, mode="timing")
+                t = r["timing"]
+                self.assertEqual(r["counts"]["weight_install_count"], 156)
+                self.assertEqual(r["counts"]["mem_read_weight_bytes"], 29360128)
+                self.assertEqual(r["action_counts"]["weight_install_bytes"]["count"], 0)
+                self.assertEqual(t["elapsed_cycles"]["by_stage"],
+                                 dict(weight_load_stall=20, install=156, row_service=3888, output_interlock=0, writeback_drain=35))
+                self.assertEqual(t["total_cycles"], 4099)
+                self.assertNotIn("install_bpc", t["parameters"])
+                self.assertNotIn("install_bytes_per_cycle", t["derived_services"])
 
     def test_legacy_dynamic_fields_and_invalid_fixed_latencies_fail(self):
         for version in (2, 3, 4, 5, 6, 7):
@@ -227,8 +224,8 @@ class TSPReferenceTest(unittest.TestCase):
         for key in ("counts", "action_counts", "memory", "timing"):
             self.assertEqual(baseline[key], other[key])
         self.assertEqual(baseline["schema_version"], 10)
-        # Two N640 cross-K first-row adds each save one cycle at the new budget.
-        self.assertEqual(baseline["timing"]["total_cycles"], 219)
+        # Unrelated FP32 costs leave the INT8 gate schedule intact.
+        self.assertEqual(baseline["timing"]["total_cycles"], 159)
 
     def test_vxm_tail_service_and_fixed_pipeline_latency(self):
         cfg=copy.deepcopy(self.cfg)
@@ -278,7 +275,7 @@ class TSPReferenceTest(unittest.TestCase):
             self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["mode"],"count")
             r=subprocess.run(common+["--output",str(output)],cwd=ROOT,capture_output=True,text=True,encoding="utf-8")
             self.assertEqual(r.returncode,0,r.stderr)
-            self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["timing"]["total_cycles"],601)
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["timing"]["total_cycles"],588)
             before=output.read_bytes()
             cfg=copy.deepcopy(self.cfg)
             cfg["parameters"]["mem_read_bpc"].update(value=None,status="unknown")
@@ -293,31 +290,31 @@ class TSPReferenceTest(unittest.TestCase):
         sim=TSPSimulator(self.spec)
         count=sim.simulate(16,32,16)
         timed=sim.simulate(16,32,16,mode="timing")
-        self.assertEqual(timed["timing"]["elapsed_cycles"]["by_stage"],{"weight_load_stall":1,"install":20,"row_service":38})
-        self.assertEqual(timed["timing"]["total_cycles"],59)
-        self.assertAlmostEqual(timed["timing"]["time_ns"],59/0.9)
-        self.assertEqual(len(timed["timing"]["proxy_parameters"]),6)
+        self.assertEqual(timed["timing"]["elapsed_cycles"]["by_stage"],{"weight_load_stall":1,"install":1,"row_service":38,"output_interlock":0,"writeback_drain":17})
+        self.assertEqual(timed["timing"]["total_cycles"],57)
+        self.assertAlmostEqual(timed["timing"]["time_ns"],57/0.9)
+        self.assertEqual(len(timed["timing"]["proxy_parameters"]),5)
         for key in ("counts","action_counts","memory","hardware_inventory","hardware_derived","parameter_provenance"):
             self.assertEqual(timed[key],count[key])
         self.assertEqual(timed["timing"]["missing_parameters"],count["timing"]["missing_parameters"])
         self.assertEqual(timed["parameter_provenance"]["mxm_row_ii"]["value"],1)
         self.assertEqual(timed["timing"]["missing_parameters"],[])
-        self.assertEqual(timed["timing"]["parameters"]["install_bpc"]["selection"],"configured")
+        self.assertEqual(timed["timing"]["parameters"]["install_propagation_cycles"]["selection"],"configured")
 
     def test_proxy_full_plane_loading_and_weight_reuse(self):
         sim=TSPSimulator(self.spec)
         r=sim.simulate(1,320,640,mode="timing")
-        self.assertEqual(r["timing"]["install_cycles"],39)  # 20 payload issues + 19 wave hops.
+        self.assertEqual(r["timing"]["install_cycles"],1)  # First-to-last IW travel is still 19 cycles.
         self.assertEqual(r["timing"]["row_service_cycles"],23)
         r=sim.simulate(640,320,640,mode="timing")
         self.assertEqual(r["counts"]["tiles"],2)
         self.assertEqual(r["counts"]["weight_install_count"],1)
-        self.assertEqual(r["timing"]["total_cycles"],20+39+2*(23+319))
+        self.assertEqual(r["timing"]["total_cycles"],20+1+2*(23+319)+18)
 
     def test_proxy_cross_k_stream_budget_and_configured_precedence(self):
         sim=TSPSimulator(self.spec)
         r=sim.simulate(1,321,16,mode="timing")
-        self.assertEqual(r["timing"]["total_cycles"],89)  # Cold LW 1 + IW 40 + rows 48; second LW is hidden.
+        self.assertEqual(r["timing"]["total_cycles"],86)  # Cold LW 1 + IW 2 + rows 48 + final drain 35.
         slow=sim.simulate(3,32,640,mode="timing",tile=(320,16,640),streams=1,mem_slices=[0])
         self.assertEqual(slow["timing"]["parameters"]["vxm_base_ops_per_cycle"]["value"],2560)
         self.assertEqual(slow["timing"]["parameters"]["vxm_add_latency_cycles"]["value"],0)
@@ -326,14 +323,14 @@ class TSPReferenceTest(unittest.TestCase):
         cfg=copy.deepcopy(self.cfg)
         cfg["parameters"]["mxm_first_cycles"].update(value=5,status="assumed")
         custom=TSPSimulator(TSPSpec(cfg)).simulate(16,32,16,mode="timing")
-        self.assertEqual(custom["timing"]["total_cycles"],44)
+        self.assertEqual(custom["timing"]["total_cycles"],57)  # Last lane still follows the 19-hop wave.
         self.assertEqual(custom["timing"]["parameters"]["mxm_first_cycles"]["selection"],"configured")
 
     def test_proxy_unknown_clock_and_missing_base(self):
         cfg=copy.deepcopy(self.cfg)
         cfg["parameters"]["clock_ghz"].update(value=None,status="unknown")
         r=TSPSimulator(TSPSpec(cfg)).simulate(1,1,1,mode="timing")
-        self.assertEqual(r["timing"]["total_cycles"],44)
+        self.assertEqual(r["timing"]["total_cycles"],42)
         self.assertIsNone(r["timing"]["time_ns"])
         for name in ("mem_read_bpc","mem_write_bpc"):
             bad=copy.deepcopy(cfg)
@@ -347,7 +344,7 @@ class TSPReferenceTest(unittest.TestCase):
         cfg["parameters"]["clock_ghz"].update(value=None,status="unknown")
         spec=TSPSpec(cfg)
         r=TSPSimulator(spec).simulate(1,16,16,mode="timing",mem_slices=[0],streams=1)
-        self.assertEqual(r["timing"]["total_cycles"],14)
+        self.assertEqual(r["timing"]["total_cycles"],19)
         self.assertIsNone(r["timing"]["time_ns"])
         self.assertIsNone(r["hardware_derived"]["geometric_int8_tops_chip"]["value"])
         self.assertEqual(spec.validate_sr_coordinate(44),44)
@@ -378,7 +375,7 @@ class TSPReferenceTest(unittest.TestCase):
         bad["parameters"]["install_propagation_cycles"]["value"]=1
         bad["parameters"]["install_bpc"]["value"]=16
         slow=TSPSimulator(TSPSpec(bad)).simulate(1,16,16,mode="timing")
-        self.assertEqual(slow["timing"]["install_cycles"],17)  # Internal IW: 1 fixed + 256/16 cycles.
+        self.assertEqual(slow["timing"]["install_cycles"],1)  # IW_BUFFER only switches the preloaded bank.
         bad=copy.deepcopy(cfg)
         bad["parameters"]["vxm_base_ops_per_cycle"]["value"]=10000
         with self.assertRaisesRegex(ValueError,"budget"):
@@ -395,19 +392,13 @@ class TSPReferenceTest(unittest.TestCase):
             self.assertGreater(result["timing"]["total_cycles"],0)
             self.assertFalse(result["validation"]["hardware_validated"])
 
-    def test_internal_install_port_is_independent_of_lw_stream_supply(self):
-        cfg=config_with_timing()
-        cfg["parameters"]["install_bpc"]["value"]=10240
-        r=TSPSimulator(TSPSpec(cfg)).simulate(1,320,640,mode="timing")
-        # Internal IW: 204800/10240 + 2 propagation; LW has its own service.
-        self.assertEqual(r["timing"]["install_cycles"],22)
-        restricted=TSPSimulator(TSPSpec(cfg)).simulate(1,320,640,mode="timing",streams=1)
-        self.assertEqual(restricted["timing"]["install_cycles"],22)
-        self.assertEqual(r["timing"]["weight_load_cycles"],20)
-        self.assertEqual(restricted["timing"]["weight_load_cycles"],640)
-        cfg["parameters"]["install_bpc"]["value"]=320
-        slower=TSPSimulator(TSPSpec(cfg)).simulate(1,320,640,mode="timing")
-        self.assertEqual(slower["timing"]["install_cycles"],642)
+    def test_bank_switch_is_independent_of_lw_stream_supply(self):
+        sim = TSPSimulator(TSPSpec(config_with_timing()))
+        for streams, load in ((32, 20), (1, 640)):
+            with self.subTest(streams=streams):
+                r = sim.simulate(1, 320, 640, mode="timing", streams=streams)
+                self.assertEqual(r["timing"]["install_cycles"], 1)
+                self.assertEqual(r["timing"]["weight_load_cycles"], load)
 
 
 if __name__ == "__main__":

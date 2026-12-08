@@ -19,7 +19,7 @@ def main(argv=None):
     parser.add_argument("--model", choices=tuple(SOURCES), default="llama3_70b")
     parser.add_argument("--layer", type=int, default=0, help="zero-based dense layer index")
     parser.add_argument("--tp", type=int, default=4)
-    parser.add_argument("--batch", type=int, default=1)
+    parser.add_argument("--batch", type=int, default=1, help="Number of sequences")
     parser.add_argument("--sequence-length", type=int, help="valid KV length before step one (model default)")
     parser.add_argument("--decode-steps", type=int, default=2)
     parser.add_argument("--mode", choices=("count", "timing"), default="timing")

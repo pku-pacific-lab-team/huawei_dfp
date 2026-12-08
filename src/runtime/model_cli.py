@@ -1,5 +1,6 @@
 """Shared whole-model options for the four architecture entry points."""
 
+from argparse import BooleanOptionalAction
 from contextlib import ExitStack, contextmanager
 import json
 import os
@@ -30,24 +31,30 @@ MODEL_FLAGS = (
     "--decode-steps",
     "--communication-output",
     "--auto-tile",
+    "--no-auto-tile",
 )
+
+
+def add_auto_tile_argument(parser):
+    parser.add_argument("--auto-tile", action=BooleanOptionalAction, default=None,
+                        help="Search legal software tiles for Decode timing (enabled by default)")
 
 
 def add_model_arguments(parser):
     group = parser.add_argument_group("whole-model Decode")
     group.add_argument("--model", choices=("llama3_70b", "deepseek_r1"))
     group.add_argument("--backbone", action="store_true",
-                       help="Simulate hidden states through LLaMA blocks 0-63 or DeepSeek MoE blocks 30-33")
+                       help="Simulate hidden states through LLaMA blocks 0-79 or DeepSeek MoE blocks 30-33")
     group.add_argument("--plan", type=Path, help="JSON array of PP stages and physical chip groups")
     for flag, description in (("pp", "pipeline stages"), ("tp", "attention/dense ranks"),
                               ("ep", "expert groups"), ("etp", "ranks per expert group")):
         group.add_argument("--" + flag, type=int, help=f"Uniform placement: number of {description}")
     group.add_argument("--routing", help="DeepSeek fixed routing: concentrated, spread, or JSON file")
-    group.add_argument("--batch", type=int, default=1)
+    group.add_argument("--batch", type=int, default=1, help="Number of sequences")
     group.add_argument("--sequence-length", type=int, help="Initial KV length (defaults to the model baseline)")
     group.add_argument("--decode-steps", type=int, default=2)
     group.add_argument("--communication-output", type=Path)
-    group.add_argument("--auto-tile", action="store_true", help="Compare legal software tiles by Decode compute critical path")
+    add_auto_tile_argument(group)
 
 
 @contextmanager
@@ -132,10 +139,11 @@ def model_run(args, arch, load_spec, argv=None):
     if args.plan and not isinstance(stage_plan, list):
         raise ValueError("Expected an array of PP stages")
     request = DecodeRequest.for_model(args.model, args.batch, args.sequence_length, args.decode_steps)
-    options = dict(stages=stage_plan, pp=args.pp, tp=args.tp, mode=args.mode, auto_tile=args.auto_tile,
+    auto_tile = args.mode == "timing" if args.auto_tile is None else args.auto_tile
+    options = dict(stages=stage_plan, pp=args.pp, tp=args.tp, mode=args.mode, auto_tile=auto_tile,
                    config_dir=args.config_dir, backbone=args.backbone)
     model_name = args.model + ("_backbone" if args.backbone else "")
-    filename = report_filename(arch, args.model, args.mode, args.backbone, args.auto_tile)
+    filename = report_filename(arch, args.model, args.mode, args.backbone, auto_tile)
     output = (
         Path(args.output)
         if supplied_option("--output", argv)
@@ -160,7 +168,7 @@ def model_run(args, arch, load_spec, argv=None):
         return 2
     print(f"{arch} | {model_name} | {len(report['chips'])} chips | {output} | {network}")
     if args.mode == "timing" and output.name == filename:
-        chart = refresh_cycle_chart(output.parent, backbone=args.backbone, auto_tile=args.auto_tile)
+        chart = refresh_cycle_chart(output.parent, backbone=args.backbone, auto_tile=auto_tile)
         if chart:
             print(chart)
         else:

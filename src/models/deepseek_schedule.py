@@ -6,8 +6,8 @@ from .deepseek_placement import assignments, attention_shape, expert_shape, span
 
 
 class DecodeLedger:
-    def __init__(self, chips, planner):
-        self.chips, self.planner = chips, planner
+    def __init__(self, chips, graph_for_rank):
+        self.chips, self.graph_for_rank = chips, graph_for_rank
         self.nodes, self.events, self.routes = [], [], {}
 
     def node(self, name, deps, **info):
@@ -48,13 +48,7 @@ class DecodeLedger:
         return name
 
     def run(self, step, name, ids, shape, inputs, *, previous_kv=None):
-        graphs = []
-        for cid in ids:
-            chip = self.chips[cid]
-            local = shape(chip)
-            profile = self.planner.bind_chip(local, chip, name)
-            chip["steps"][step]["runs"][name] = profile
-            graphs.append(self.planner.shapes(*local))
+        graphs = [self.graph_for_rank(self.chips[cid], step, name, shape) for cid in ids]
         base = graphs[0]
         # Non-leader head/ETP ranks stop after publishing their shard/partial.
         for i, op in enumerate(base.nodes):
@@ -170,7 +164,16 @@ def expert_layer(dag, c, request, stage, step, prefix, front, route):
 
 
 def decode_schedule(c, request, stages, chips, planner, routes, *, backbone=False):
-    dag = DecodeLedger(chips, planner)
+    def bind_graph(chip, step, name, shape):
+        local = shape(chip)
+        chip["steps"][step]["runs"][name] = planner.bind_chip(local, chip, name)
+        return planner.shapes(*local)
+
+    return schedule_with_graphs(c, request, stages, chips, bind_graph, routes, backbone=backbone)
+
+
+def schedule_with_graphs(c, request, stages, chips, graph_for_rank, routes, *, backbone=False):
+    dag = DecodeLedger(chips, graph_for_rank)
     b, h = request.batch, c["hidden_size"]
     first, last = stages[0]["attention_chips"], stages[-1]["attention_chips"]
     prev = None if backbone else dag.node("request.token_ids", [], operation="input", chips=first[:1])

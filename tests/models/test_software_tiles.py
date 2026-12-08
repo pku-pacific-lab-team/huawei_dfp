@@ -13,6 +13,65 @@ from tests.models import test_deepseek_model as moe
 
 
 class SoftwareTileTest(unittest.TestCase):
+    def test_tpu_joint_gate_search_and_native_diagnostics(self):
+        spec = load_hardware("tpu")
+        kernels = DecoderKernels("tpu", spec, "timing")
+        graph = RankOperators(kernels, 0)
+        graph.u = kernels.units
+        x = graph.tensor("x", (1, 8192), "INT8", [8192] * graph.u, "input")
+        graph.matrix("gate", x, 28672)
+        node = graph.execute(search_tiles=True)["nodes"][0]
+        search = node["tile_search"]
+        self.assertEqual(search["selected_requested"], (256, 256, 512))
+        self.assertEqual(search["selected_cmem"]["cmem_mode"], "bypass")
+        self.assertEqual(node["local_compute_cycles"], 362152)
+        self.assertEqual(node["action_counts"]["cmem_read_bytes"]["count"], 0)
+        self.assertEqual(node["private_memory"]["cmem"]["required_bytes"], 0)
+        candidates = {c["requested"]: c for c in search["candidates"] if c["cmem"] == search["default_cmem"]}
+        for requested, waves, waived, cycles in (((256, 128, 256), 3584, 3528, 690558),
+                                                 ((256, 2048, 512), 112, 84, 528552),
+                                                 ((256, 256, 512), 896, 868, 511810)):
+            c = candidates[requested]
+            self.assertEqual(c["cycles"], cycles)
+            detail, = c["per_tensorcore_shape"]
+            self.assertEqual(detail["cmem"]["mode"], "tiled")
+            self.assertGreater(detail["cmem"]["allocated_bytes"], 0)
+            self.assertEqual({k: v for k, v in detail.items() if k != "cmem"}, dict(shape=(1, 8192, 14336),
+                             effective_mkn=[1, *requested[1:]], input_buffer_slots=2, matrix_waves=waves,
+                             waived_k_boundaries=waived, fill_drain_service_cycles_saved=waived*254, cycles=cycles))
+
+    def test_tpu_selects_small_cmem_panel_for_grouped_scores(self):
+        kernels = DecoderKernels("tpu", load_hardware("tpu"), "timing")
+        graph = RankOperators(kernels, 0)
+        graph.u = kernels.units
+        x = graph.tensor("x", (8, 128), "INT8", [1024] * graph.u, "input")
+        graph.matrix("scores", x, 4097 * graph.u)
+        node, = graph.execute(search_tiles=True)["nodes"]
+        search = node["tile_search"]
+        self.assertEqual(search["selected_cmem"], {"cmem_mode": "tiled", "cmem_groups_mn": (4, 1)})
+        self.assertLess(node["local_compute_cycles"], min(t["cycles"] for t in search["candidates"]
+                                                           if t["cmem"]["cmem_mode"] == "bypass"))
+        self.assertGreater(node["action_counts"]["cmem_read_bytes"]["count"], 0)
+
+    def test_tpu_deduplicates_after_vmem_fallback_across_uneven_shards(self):
+        spec = load_hardware("tpu")
+        spec.values["vmem_usable_bytes"] = 20000
+        kernels = DecoderKernels("tpu", spec, "timing")
+        graph = RankOperators(kernels, 0)
+        graph.u = kernels.units
+        x = graph.tensor("x", (1, 300), "INT8", [300] * graph.u, "input")
+        graph.matrix("out", x, 601)
+        trials = graph.execute(search_tiles=True)["nodes"][0]["tile_search"]["candidates"]
+        signatures = set()
+        for t in trials:
+            details = t["per_tensorcore_shape"]
+            self.assertEqual([d["shape"] for d in details], [(1, 300, 300), (1, 300, 301)])
+            signatures.add(tuple((tuple(d["effective_mkn"]), d["cmem"]["mode"], tuple(d["cmem"]["outer_tile_mkn"]),
+                                  d["cmem"]["buffer_slots"]) for d in details))
+            self.assertEqual(t["cycles"], max(d["cycles"] for d in details))
+        self.assertEqual(len(signatures), len(trials))
+        self.assertLess(trials[0]["per_tensorcore_shape"][0]["effective_mkn"][2], 256)
+
     def test_shared_chip_serializes_while_remote_expert_overlaps(self):
         chips = [dict(chip_id=i, steps=[{"runs": {"work": str(i)}}]) for i in (0, 1)]
         schedule, profiles = [], {str(i): {"nodes": []} for i in (0, 1)}
@@ -69,7 +128,8 @@ class SoftwareTileTest(unittest.TestCase):
                 buf = cost.private["weight_buffer"]
                 self.assertEqual(buf["required_bytes"], 320 * 320)
                 self.assertEqual(buf["capacity_bytes"], spec.values["weight_buffer_bytes"])
-                self.assertEqual(cost.actions["weight_install_bytes"]["count"], k * 320)
+                self.assertEqual(cost.actions["mem_read_weight_bytes"]["count"], k * 320)
+                self.assertEqual(cost.actions["weight_install_bytes"]["count"], 0)
 
     def test_smaller_gemm_when_default_weight_buffer_overflows(self):
         config = dict(TINY, num_hidden_layers=1, hidden_size=320, intermediate_size=1280, vocab_size=1280)

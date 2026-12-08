@@ -30,10 +30,21 @@ class MEMConcurrencyTest(unittest.TestCase):
         self.assertEqual(first["timing"]["max_row_interval_cycles"], 8)
         # Later K: activation + old partial sum share the read budget.
         self.assertEqual(cross["timing"]["max_row_interval_cycles"], 9)
-        for field, expected in (("mem_read_bpc", 18), ("mem_write_bpc", 16)):
+        # The later-K tile reads activation at -1 relative to head issue.
+        # When reads slow down, row 0 reads the PSUM over [29,45).
+        # Row 2 supplies activation at 2*II-1: II=22 conflicts, 23 fits.
+        # With only writes slowed, the PSUM spans [28,36); II=18 conflicts.
+        for field, expected, psum_span in (("mem_read_bpc", 23, (29,45)),
+                                           ("mem_write_bpc", 19, (28,36))):
             cfg = copy.deepcopy(self.config)
             cfg["parameters"][field].update(value=160, status="assumed")
             other = TSPSimulator(TSPSpec(cfg)).simulate(4, 640, 640, **opts)
+            tile = other["schedule"]["tiles"][-1]
+            reads = [(at, at + duration) for at, duration, ports in tile["row_transfers"] if "mem_read" in ports]
+            self.assertEqual(reads[0][0], -1)
+            self.assertEqual(reads[1], psum_span)
+            self.assertLess(2*(expected-1) - 1, psum_span[1])
+            self.assertGreaterEqual(2*expected - 1, psum_span[1])
             self.assertEqual(other["timing"]["max_row_interval_cycles"], expected)
             self.assertEqual(other["action_counts"], cross["action_counts"])
         self.assertEqual(first["timing"]["derived_services"]["weight_load_peak_bytes_per_cycle"], 320)

@@ -35,29 +35,29 @@ class CMEMOverlapTest(unittest.TestCase):
     def test_double_buffer_hand_timeline_and_shared_hbm(self):
         hardware, task = configured_small(write_bpc=1), workload(8, 3, 4)
         events = []
-        self.assertEqual(run_schedule(hardware, task, events=events), 176)
-        # Two 24-cycle fills; the second overlaps the first 16-cycle body,
-        # but blocks its 2-cycle output export until cycle 48, not cycle 40.
+        self.assertEqual(run_schedule(hardware, task, events=events), 162)
+        # Two 24-cycle fills; the second overlaps the first 14-cycle body.
+        # The output is ready at cycle 38 and HBM becomes free at cycle 48.
         fills = [e for e in events if e["kind"] == "cmem_fill"]
         exports = [e for e in events if e["kind"] == "output_export"]
         self.assertEqual([(e["start"], e["end"]) for e in fills], [(0, 24), (24, 48)])
         self.assertEqual((exports[0]["start"], exports[0]["end"]), (48, 50))
-        self.assertEqual(run_schedule(hardware, task, cmem_buffers=1), 192)
+        self.assertEqual(run_schedule(hardware, task, cmem_buffers=1), 176)
         r = TPUSimulator(hardware).simulate(task, mode="timing")
-        self.assertEqual(r["timing"]["total_cycles"], 176)
-        self.assertEqual(r["timing"]["serialized_cmem_outer_cycles"], 192)
-        self.assertEqual(r["timing"]["cmem_outer_overlap_saved_cycles"], 16)
+        self.assertEqual(r["timing"]["total_cycles"], 162)
+        self.assertEqual(r["timing"]["serialized_cmem_outer_cycles"], 176)
+        self.assertEqual(r["timing"]["cmem_outer_overlap_saved_cycles"], 14)
         self.assertEqual(r["timing"]["resource_busy_cycles"]["hbm"], 48+16)
 
     def test_single_slot_released_after_last_read_before_compute_finishes(self):
         events = []
-        self.assertEqual(run_schedule(small_spec(), workload(8, 3, 4), cmem_buffers=1, events=events), 150)
+        self.assertEqual(run_schedule(small_spec(), workload(8, 3, 4), cmem_buffers=1, events=events), 134)
         fills = [e for e in events if e["kind"] == "cmem_fill"]
         release = next(e for e in events if e["kind"] == "cmem_release")
-        self.assertEqual(release["end"], 63)
-        self.assertEqual((fills[1]["start"], fills[1]["end"]), (63, 69))
-        # Last body runs 60..76; its input is no longer read after cycle 63.
-        self.assertLess(fills[1]["end"], 76)
+        self.assertEqual(release["end"], 57)
+        self.assertEqual((fills[1]["start"], fills[1]["end"]), (57, 63))
+        # Last body runs 54..68; its input is no longer read after cycle 57.
+        self.assertLess(fills[1]["end"], 68)
 
     def test_trace_dependencies_and_aggregated_schedule_agree_with_tails(self):
         rng = random.Random(73)
@@ -100,7 +100,7 @@ class CMEMOverlapTest(unittest.TestCase):
         self.assertEqual(reports[0]["counts"], reports[1]["counts"])
         self.assertEqual(reports[0]["action_counts"], reports[1]["action_counts"])
         sim = TPUSimulator(configured_small())
-        self.assertEqual(sim.simulate(task, mode="timing", schedule="serial")["timing"]["total_cycles"], 164)
+        self.assertEqual(sim.simulate(task, mode="timing", schedule="serial")["timing"]["total_cycles"], 148)
         self.assertEqual(sim.simulate(workload(4, 3, 4))["memory"]["cmem"]["buffer_slots"], 1)
 
     def test_billion_panels_and_two_dimensional_tail_grid_do_not_expand_events(self):

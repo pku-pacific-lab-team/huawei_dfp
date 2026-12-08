@@ -210,6 +210,40 @@ class TPUCountTest(unittest.TestCase):
 
 
 class TPUTimingTest(unittest.TestCase):
+    def test_single_wave_k_boundary_allowance_and_legacy_gate(self):
+        task = workload(1, 8192, 14336)
+        options = dict(tile=(256, 2048, 512), mode="timing")
+        cfg = hardware_config(cmem_mode="tiled")
+        new = TPUSimulator(TPUSpec(cfg)).simulate(task, **options)
+        cfg["execution"]["rules"]["fill_drain"] = "rows_plus_columns_minus_two"
+        old = TPUSimulator(TPUSpec(cfg)).simulate(task, **options)
+        for key in ("counts", "action_counts", "memory"):
+            self.assertEqual(new[key], old[key])
+        a, b = old["timing"], new["timing"]
+        self.assertEqual((a["matrix_waves"], b["matrix_waves"]), (112, 112))
+        self.assertEqual((a["fill_drain_events"], b["fill_drain_events"]), (112, 28))
+        self.assertEqual((a["waived_k_boundaries"], b["waived_k_boundaries"]), (0, 84))
+        self.assertEqual(b["fill_drain_service_cycles_saved"], 84 * 254)
+        old_stages = a["service_cycles"]["by_stage"].copy()
+        old_stages["matrix_fill_drain"] -= 84 * 254
+        self.assertEqual(old_stages, b["service_cycles"]["by_stage"])
+        self.assertEqual(a["resource_busy_cycles"]["mxu"] - b["resource_busy_cycles"]["mxu"], 84 * 254)
+        self.assertEqual((a["total_cycles"], b["total_cycles"]), (545316, 528552))
+        overlap_lost = a["cmem_outer_overlap_saved_cycles"] - b["cmem_outer_overlap_saved_cycles"]
+        self.assertEqual(a["total_cycles"] - b["total_cycles"], 84 * 254 - overlap_lost)
+
+    def test_k_reuse_is_local_to_single_wave_output_including_tail_shapes(self):
+        sim = TPUSimulator(spec())
+        # N=640 takes two waves. The final 129-column output takes one.
+        for k, n, waves, charged in ((257, 640, 6, 6), (257, 769, 9, 7), (128, 769, 3, 3)):
+            for schedule in ("resource_pipeline", "serial"):
+                with self.subTest(k=k, n=n, schedule=schedule):
+                    t = sim.simulate(workload(1, k, n), tile=(1, 128, 640),
+                                     schedule=schedule, mode="timing")["timing"]
+                    self.assertEqual((t["matrix_waves"], t["fill_drain_events"]), (waves, charged))
+                    self.assertEqual(t["service_cycles"]["by_stage"]["matrix_fill_drain"], charged * 254)
+                    self.assertEqual(t["waived_k_boundaries"], waves - charged)
+
     def test_single_mxu_and_tiny_tail_match_hand_calculations(self):
         sim = TPUSimulator(spec())
         r = sim.simulate(workload(128, 128, 128), mode="timing")
@@ -245,9 +279,9 @@ class TPUTimingTest(unittest.TestCase):
         timed = sim.simulate(workload(3, 5, 7), tile=(2, 3, 4), mode="timing", schedule="serial")
         self.assertEqual(timed["timing"]["service_cycles"]["by_stage"], {
             "hbm_to_vmem": 8, "vmem_to_mxu": 8, "psum_read": 4,
-            "matrix_compute": 20, "matrix_fill_drain": 2032,
+            "matrix_compute": 20, "matrix_fill_drain": 1016,
             "result_to_vmem": 8, "vmem_to_hbm": 4})
-        self.assertEqual(timed["timing"]["total_cycles"], 2084)
+        self.assertEqual(timed["timing"]["total_cycles"], 1068)
         for name in ("counts", "action_counts", "memory", "counting_policy", "hardware_inventory", "parameter_provenance"):
             self.assertEqual(counted[name], timed[name])
         self.assertEqual(timed["action_counts"]["hbm_write_bytes"]["count"], 84)
@@ -300,7 +334,7 @@ class TPUTimingTest(unittest.TestCase):
         config["parameters"]["vmem_usable_bytes"].update(value=6, status="assumed")
         r = TPUSimulator(TPUSpec(config)).simulate(workload(1000, 1000, 1000), mode="timing")
         self.assertEqual(r["timing"]["scheduled_blocks"], 10**9)
-        self.assertEqual(r["timing"]["total_cycles"], 259 * 10**9)
+        self.assertEqual(r["timing"]["total_cycles"], 5 * 10**9 + 254 * 10**6)
         self.assertEqual(r["memory"]["vmem"]["peak_logical_bytes"], 6)
         self.assertNotIn("events", r["timing"])
 
@@ -315,7 +349,7 @@ class TPUTimingTest(unittest.TestCase):
             before = target.read_bytes()
             r = json.loads(before)
             self.assertEqual(r["mode"], "timing")
-            self.assertEqual(r["timing"]["total_cycles"], 9244)
+            self.assertEqual(r["timing"]["total_cycles"], 8228)
             self.assertEqual(r["timing"]["max_parallel_mxus_used"], 4)
             self.assertIn("[Timing]", output.getvalue())
             config = hardware_config()

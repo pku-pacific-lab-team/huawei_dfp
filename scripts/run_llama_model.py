@@ -12,24 +12,26 @@ from src.models.chip import load_hardware
 from src.models.config import DEFAULT_INITIAL_KV, DecodeRequest
 from src.models.llama_model import run_llama_model
 from src.runtime.backends import BACKENDS
-from src.runtime.model_cli import write_model_reports
+from src.runtime.model_cli import add_auto_tile_argument, write_model_reports
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--architecture", choices=tuple(BACKENDS), required=True)
-    parser.add_argument("--backbone", action="store_true", help="Simulate decoder blocks 0-63 on hidden states")
+    parser.add_argument("--backbone", action="store_true", help="Simulate all 80 decoder blocks on hidden states")
     parser.add_argument("--plan", type=Path, help="JSON list of stages with half-open layers and ordered chip IDs")
     parser.add_argument("--pp", type=int, help="Number of stages for uniform placement")
     parser.add_argument("--tp", type=int, help="Chips per stage for uniform placement")
-    parser.add_argument("--batch", type=int, default=1)
+    parser.add_argument("--batch", type=int, default=1, help="Number of sequences")
     parser.add_argument("--sequence-length", type=int, default=DEFAULT_INITIAL_KV["llama3_70b"])
     parser.add_argument("--decode-steps", type=int, default=2)
     parser.add_argument("--mode", choices=("timing", "count"), default="timing")
-    parser.add_argument("--auto-tile", action="store_true", help="Compare software tiles by Decode compute critical path")
+    add_auto_tile_argument(parser)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--communication-output", type=Path)
     args = parser.parse_args(argv)
+    if args.auto_tile is None:
+        args.auto_tile = args.mode == "timing"
     suffix = "_auto_tile" if args.auto_tile else ""
     model_name = "llama_model_backbone" if args.backbone else "llama_model"
     output = args.output or ROOT / "results" / "issue4" / f"{args.architecture}_{model_name}_{args.mode}{suffix}.json"

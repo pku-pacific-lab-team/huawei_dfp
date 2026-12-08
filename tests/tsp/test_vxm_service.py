@@ -46,7 +46,7 @@ class VXMServiceTest(unittest.TestCase):
         self.config["parameters"]["vxm_int32_add_cost"].update(value=1, status="assumed")
         spec = TSPSpec(self.config)
         self.assertEqual(spec.vxm_service_cycles({"int32_add": 320, "fp32_exp": 0}), 1)
-        self.assertEqual(TSPSimulator(spec).simulate(2, 321, 641, mode="timing")["timing"]["total_cycles"], 221)
+        self.assertEqual(TSPSimulator(spec).simulate(2, 321, 641, mode="timing")["timing"]["total_cycles"], 161)
         with self.assertRaisesRegex(ValueError, "vxm_fp32_rsqrt_cost"):
             spec.vxm_service_cycles({"fp32_rsqrt": 1})
 
@@ -124,7 +124,7 @@ class VXMServiceTest(unittest.TestCase):
     def test_missing_add_cost_is_required_only_for_cross_k(self):
         self.config["parameters"]["vxm_int32_add_cost"].update(value=None, status="unknown")
         sim = TSPSimulator(TSPSpec(self.config))
-        self.assertEqual(sim.simulate(1, 16, 16, mode="timing")["timing"]["total_cycles"], 44)
+        self.assertEqual(sim.simulate(1, 16, 16, mode="timing")["timing"]["total_cycles"], 42)
         self.assertIn("vxm_int32_add_cost", sim.simulate(1, 321, 16)["timing"]["missing_parameters"])
         with self.assertRaisesRegex(ValueError, "vxm_int32_add_cost"):
             sim.simulate(1, 321, 16, mode="timing")

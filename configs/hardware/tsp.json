@@ -242,9 +242,9 @@
       "unit": "byte/cycle",
       "scope": "hemisphere",
       "status": "assumed",
-      "source": "https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md",
-      "source_version": "commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 6.5-6.6; lines 372-385; model assumption made explicit in configuration 2026-11-16; fixed-service model schema 3, 2026-11-16; schema 8 split LW/IW, 2026-11-18",
-      "conditions": "Internal weight-buffer-to-array IW service: 10240 B/cycle per hemisphere, independent of allocated MEM and stream bandwidth. Assumed port limit, not measured. LW separately reads the weights into the buffer; IW does not read MEM again.",
+      "source": "https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/e616e45fd487ef0c07ff4f061c75280279359bd7/docs/hardware/microarchitecture/mxm_microarchitecture.md#L530-L559",
+      "source_version": "e616e45fd487ef0c07ff4f061c75280279359bd7; IW Buffer Commit and Stream Direct Install",
+      "conditions": "Legacy schema-9 parameter for the former internal copy timing. LW fills the inactive banks. IW_BUFFER carries no weight payload, so GEMM does not consume this rate.",
       "verification": "model_assumption_explicit_in_config_not_hardware_calibrated"
     },
     "install_propagation_cycles": {
@@ -252,9 +252,9 @@
       "unit": "cycle",
       "scope": "hemisphere",
       "status": "assumed",
-      "source": "https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md",
-      "source_version": "commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 6.5-6.6; lines 372-385; model assumption made explicit in configuration 2026-11-16; fixed-service model schema 3, 2026-11-16; schema 8 split LW/IW, 2026-11-18",
-      "conditions": "Assumed fixed IW propagation allowance of 19 cycles per changed weight block, in addition to ceil(payload/install_bpc). IW conservatively waits for the previous row window to drain. Public BERT results can hide installation latency; this model does not claim exact rolling IW timing.",
+      "source": "https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/e616e45fd487ef0c07ff4f061c75280279359bd7/docs/hardware/microarchitecture/mxm_microarchitecture.md#L530-L559",
+      "source_version": "e616e45fd487ef0c07ff4f061c75280279359bd7; IW Buffer Commit and Stream Direct Install",
+      "conditions": "Head-to-tail travel of the IW_BUFFER wave. The first local ACC may follow the selector by one cycle. Later lanes see both commands in order; writeback readiness is checked separately.",
       "verification": "model_assumption_explicit_in_config_not_hardware_calibrated"
     },
     "mxm_first_cycles": {
@@ -371,13 +371,13 @@
     "weight_load_overlap": "background",
     "fixed_latency_cycles": {},
     "rules": {
-      "inter_tile_overlap": "weight_prefetch",
+      "inter_tile_overlap": "weight_prefetch_and_writeback",
       "mem_read_write": "independent_assumed_conflict_free"
     },
     "status": "assumed",
     "source": "Answer Fast III-C (https://arxiv.org/pdf/2206.11062#page=5); Hot Chips 34 ISA; ARCHITECTURE.md#tsp-weight-prefetch",
-    "version": "2026-11-18 finite one-block weight prefetch v1",
-    "conditions": "One resident A/B/C allocation (buffer_slots=1), plus one pending weight block bounded by weight_buffer_bytes. LW uses residual MEM-read and stream-to-MXM service while rows execute; all reads contend. Writes have an independent budget under assumed conflict-free bank placement. Current rows have priority; row demand/II is reserved across fill and drain as well as steady state. IW consumes only internal install service after prior tile drain and LW completion; the pending slot releases at IW end. One-block capacity, fluid bandwidth reservations, no extra LW capture-port bottleneck and drained IW are explicit analytical assumptions, not measured hardware timing."
+    "version": "2026-12-05 rolling IW and local MEM writeback v3",
+    "conditions": "One resident A/B/C allocation and one finite pending LW. LW uses residual MEM-read and stream bandwidth. Each IW takes one head issue slot and propagates through the SuperLanes. Independent tiles can issue during prior writeback; ordered MEM writes and same-output PSUM reads constrain launch. West-side route distances use the farthest selected quad. Aggregate bandwidth, masked weight tails, collector slots and conflict-free bank placement remain analytical assumptions."
   },
   "description": "INT8 single-hemisphere analytical reference with shared VXM compute service and explicit FP32 exp/rsqrt algorithmic cost assumptions; full nonlinear operators remain outside GEMM. Independent MEM read/write services assume conflict-free bank placement. Display-only specifications are preserved in configs/archive/tsp.json; the runtime does not load this archive."
 }

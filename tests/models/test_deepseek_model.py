@@ -28,7 +28,7 @@ C = {
     "moe_intermediate_size": 12,
     "vocab_size": 35,
 }
-REQUEST = DecodeRequest(2, 3, 2)
+REQUEST = DecodeRequest(1, 3, 2)
 PLAN = [
     {"layers": [0, 3], "chips": [13, 15]},
     {
@@ -39,8 +39,8 @@ PLAN = [
     },
 ]
 ROUTES = {
-    "assignments": [[0, 1], [0, 1]],
-    "overrides": [{"step": 1, "layer": 3, "assignments": [[0, 4], [1, 5]]}],
+    "assignments": [[0, 1]],
+    "overrides": [{"step": 1, "layer": 3, "assignments": [[0, 4]]}],
 }
 
 
@@ -53,8 +53,16 @@ class R1Test(unittest.TestCase):
     def setUpClass(cls):
         cls.report = run()
 
+    def test_builtin_routes_cover_each_sequence(self):
+        from src.models.deepseek_placement import route_table
+        for scenario in ("spread", "concentrated"):
+            routes = route_table(C, DecodeRequest(2, 3, 1), scenario)
+            for plan in routes.values():
+                self.assertEqual(len(plan.assignments), 2)
+                self.assertEqual(plan.assignments[0], plan.assignments[1])
+
     def test_interleaved_mla_hemisphere_ownership_and_pv(self):
-        # B=2, two local heads, odd/even lengths, including a single live slot.
+        # Two local heads, odd/even lengths, including a single live slot.
         for arch in ("tsp", "tsp_cim"):
             kernels = R1Kernels(arch, load_hardware(arch), "timing", C)
             planner = R1Profiles(kernels, C, REQUEST)
@@ -69,7 +77,7 @@ class R1Test(unittest.TestCase):
                     owner = (length - 1) % 2
                     self.assertEqual((append["owner_unit"], append["local_slot"]), (owner, (length - 1) // 2))
                     self.assertEqual(append["valid_tokens_per_unit"], local)
-                    self.assertEqual(append["appended_bytes_per_unit"], [24 if i == owner else 0 for i in (0, 1)])
+                    self.assertEqual(append["appended_bytes_per_unit"], [12 if i == owner else 0 for i in (0, 1)])
                     self.assertTrue(all(p["active_units"] == 1 for p in append["phases"]))
                     for name, width in (("latent", 8), ("position", 4)):
                         cache = tensors[name + ".cache"]
@@ -79,7 +87,7 @@ class R1Test(unittest.TestCase):
                         for i, (slots, channels) in enumerate(cache["padded_slot_channel_shapes"]):
                             self.assertGreaterEqual(slots, cache["token_capacity_per_unit"][i])
                             self.assertGreaterEqual(channels, width)
-                            self.assertEqual(cache["bytes_per_unit"][i], 2 * kernels.size(slots * channels))
+                            self.assertEqual(cache["bytes_per_unit"][i], kernels.size(slots * channels))
                     for name in ("content.score", "position.score"):
                         self.assertEqual(nodes[name]["unit_output_columns"], local)
                     for name in ("content.fp32", "position.fp32", "scores", "scale", "softmax", "prob"):
@@ -88,14 +96,14 @@ class R1Test(unittest.TestCase):
                     pv = nodes.get("pv.partial", nodes["pv"])
                     self.assertEqual(pv["unit_k"], local)
                     self.assertEqual(pv["inputs"], ["prob", "latent.cache"])
-                    self.assertEqual(pv["useful_macs"], 4 * length * 8)
+                    self.assertEqual(pv["useful_macs"], 2 * length * 8)
                     self.assertEqual(nodes["weighted"]["depends_on"], ["pv"])
                     if length == 1:
                         self.assertNotIn("pv.partial", nodes)
                         self.assertNotIn("int32_add", pv["action_counts"])
                     else:
                         self.assertEqual(nodes["pv"]["depends_on"], ["pv.partial"])
-                        self.assertEqual(nodes["pv"]["action_counts"]["int32_add"]["count"], 4 * 8)
+                        self.assertEqual(nodes["pv"]["action_counts"]["int32_add"]["count"], 2 * 8)
                         self.assertEqual(nodes["pv"]["scratch_per_unit"], [kernels.size(4 * 8), 0])
                         self.assertGreater(nodes["pv"]["local_compute_cycles"], 0)
 
@@ -109,19 +117,19 @@ class R1Test(unittest.TestCase):
                     p = r["profiles"][runs[f"step.{s}/layer.{layer}/block"]]
                     nodes = {n["id"]: n for n in p["nodes"]}
                     self.assertEqual(nodes["kv.append"]["token_interval"], [length - 1, length])
-                    self.assertEqual(nodes["kv.append"]["appended_bytes"], 2 * (8 + 4))
+                    self.assertEqual(nodes["kv.append"]["appended_bytes"], 8 + 4)
                     for name, width in (("latent", 8), ("position", 4)):
-                        self.assertEqual(p["tensors"][name + ".cache"]["shape"], [2, 1, 5, width])
-                    self.assertEqual(nodes["content.score"]["useful_macs"], 2 * 2 * 8 * length)
-                    self.assertEqual(nodes["pv"]["useful_macs"], 2 * 2 * length * 8)
-                    self.assertEqual(nodes["position.score"]["useful_macs"], 2 * 2 * 4 * length)
-                    self.assertEqual(nodes["scores"]["action_counts"]["fp32_add"]["count"], 2 * 2 * length)
+                        self.assertEqual(p["tensors"][name + ".cache"]["shape"], [1, 1, 5, width])
+                    self.assertEqual(nodes["content.score"]["useful_macs"], 2 * 8 * length)
+                    self.assertEqual(nodes["pv"]["useful_macs"], 2 * length * 8)
+                    self.assertEqual(nodes["position.score"]["useful_macs"], 2 * 4 * length)
+                    self.assertEqual(nodes["scores"]["action_counts"]["fp32_add"]["count"], 2 * length)
                     self.assertIn("kv.append", nodes["content.score"]["depends_on"])
                     self.assertIn("ffn.reduce", nodes)
         for i, t in enumerate(r["step_totals"]):
-            self.assertEqual(t["logical_kv_append_bytes"], 2 * 12 * 5)
-            self.assertEqual(t["physical_kv_append_bytes"], 2 * 12 * 5 * 2)
-            self.assertEqual(t["routed_assignments"], 2 * 2 * 2)
+            self.assertEqual(t["logical_kv_append_bytes"], 12 * 5)
+            self.assertEqual(t["physical_kv_append_bytes"], 12 * 5 * 2)
+            self.assertEqual(t["routed_assignments"], 2 * 2)
             self.assertEqual(t["executed_useful_macs"], sum(c["steps"][i]["useful_macs"] for c in r["chips"]))
 
     def test_owners_routes_etp_sparse_work_and_shared_combine(self):
@@ -129,9 +137,9 @@ class R1Test(unittest.TestCase):
         stage = r["stages"][1]
         self.assertEqual(stage["expert_owners"], [0, 0, 0, 0, 1, 1, 1, 1])
         self.assertEqual(stage["shared_group"], 1)
-        self.assertEqual(r["routing"]["step.0/layer.3"]["assignments_per_group"], [4, 0])
-        self.assertEqual(r["routing"]["step.1/layer.3"]["assignments_per_group"], [2, 2])
-        self.assertEqual(r["routing"]["step.0/layer.3"]["active"][0]["slots"], [[0, 0], [1, 0]])
+        self.assertEqual(r["routing"]["step.0/layer.3"]["assignments_per_group"], [2, 0])
+        self.assertEqual(r["routing"]["step.1/layer.3"]["assignments_per_group"], [1, 1])
+        self.assertEqual(r["routing"]["step.0/layer.3"]["active"][0]["slots"], [[0, 0]])
         for c in r["chips"][2:]:
             stored = sum(c["resident_bytes_per_unit"]["expert_weights"])
             self.assertEqual(stored, 2 * (4 + int(c["owns_shared_expert"])) * 3 * 32 * 6)
@@ -142,14 +150,14 @@ class R1Test(unittest.TestCase):
         root = r["chips"][2]
         step = root["steps"][0]["runs"]
         combine = r["profiles"][step["step.0/layer.3/combine"]]["nodes"][0]
-        self.assertEqual(combine["action_counts"]["fp32_mul"]["count"], 2 * 2 * 32)
-        self.assertEqual(combine["action_counts"]["fp32_add"]["count"], 2 * 2 * 32)
+        self.assertEqual(combine["action_counts"]["fp32_mul"]["count"], 2 * 32)
+        self.assertEqual(combine["action_counts"]["fp32_add"]["count"], 2 * 32)
         router = r["profiles"][step["step.0/layer.3/router"]]["nodes"][-1]
-        self.assertEqual(router["action_counts"]["fp32_add"]["count"], 2 * (8 + 8 + 2 + 1))
-        self.assertEqual(router["action_counts"]["fp32_max"]["count"], 2 * (2 * (3 + 2) + 1 + 7 + 6))
+        self.assertEqual(router["action_counts"]["fp32_add"]["count"], 8 + 8 + 2 + 1)
+        self.assertEqual(router["action_counts"]["fp32_max"]["count"], 2 * (3 + 2) + 1 + 7 + 6)
         e = {e["id"]: e for e in r["communication_events"]}
         reduce = e["step.0/layer.3/expert.0/expert.reduce"]
-        self.assertEqual((reduce["participants"], reduce["input_bytes_per_rank"]), ([70, 61], 2 * 32 * 4))
+        self.assertEqual((reduce["participants"], reduce["input_bytes_per_rank"]), ([70, 61], 32 * 4))
         self.assertEqual(e["step.1/layer.3/expert.4/return"]["logical_tensor_bytes"], 32 * 4)
         self.assertEqual(e["step.0/layer.3/expert.0/dispatch"]["deliveries"], [dict(source=70, destination=61)])
 
@@ -207,11 +215,11 @@ class R1Test(unittest.TestCase):
         self.assertGreater(fail.exception.tensors["expert_weights"], 8_000_000)
 
     def test_routes_and_plan_validation(self):
-        for rows in ([[0, 0], [1, 2]], [[8, 0], [1, 2]], [[1, 2]], [[0], [1]]):
+        for rows in ([[0, 0]], [[8, 0]], [], [[0]], [[0, 1], [1, 2]]):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
                 run(routing={"assignments": rows})
         with self.assertRaises(ValueError):
-            run(config={**C, "topk_group": 1}, routing={"assignments": [[0, 4], [1, 5]]})
+            run(config={**C, "topk_group": 1}, routing={"assignments": [[0, 4]]})
         with self.assertRaises(ValueError):
             run(plan=[dict(layers=[0, 5], chips=[3, 4], expert_groups=[[3, 4], [4]])])
 

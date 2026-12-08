@@ -1,6 +1,6 @@
 """Single-TensorCore counts and serial/pipelined timing with optional CMEM panels."""
 from ..metrics import attach_contract, attach_timing_breakdowns
-from .pipeline import pipeline_cycles
+from .pipeline import pipeline_cycles, subsequent_k_fill_drain_waves
 from .cmem_pipeline import cmem_pipeline_cycles
 from .cmem import make_cmem_plan, input_traffic, services as cmem_services, fill_cycles
 # 阅读顺序：make_plan 检查容量，simulate 按选定块大小求和，最后组装报告。
@@ -35,9 +35,10 @@ def _serial_timing(spec, workload, plan, counts, *, cmem_read_bpc=None):
     input_bpc = dma_bpc if cmem_read_bpc is None else min(cmem_read_bpc, vmem_bpc)
     startup = spec.execution["fixed_latency_cycles"]["transfer_startup"]
     fill_drain = rows + columns - 2
+    fill_rule = spec.execution["rules"]["fill_drain"]
     stages = dict.fromkeys((input_stage, "vmem_to_mxu", "psum_read", "matrix_compute",
                             "matrix_fill_drain", "result_to_vmem", "vmem_to_hbm"), 0)
-    total_waves = total_mxu_tiles = max_parallel = 0
+    total_waves = charged_waves = total_mxu_tiles = max_parallel = 0
     M, K, N = workload.shape
     k_blocks = (K + plan.k - 1) // plan.k
     for m, m_repeats in _block_sizes(M, plan.m):
@@ -50,6 +51,7 @@ def _serial_timing(spec, workload, plan, counts, *, cmem_read_bpc=None):
             stages["vmem_to_hbm"] += outputs * (ceil(output_bytes / dma_bpc) + startup)
             mxu_tiles = ((m + rows - 1) // rows) * ((n + columns - 1) // columns)
             waves = (mxu_tiles + mxus - 1) // mxus
+            charged_waves += outputs * (waves + (k_blocks - 1) * subsequent_k_fill_drain_waves(waves, fill_rule))
             max_parallel = max(max_parallel, min(mxus, mxu_tiles))
             for k, k_repeats in _block_sizes(K, plan.k):
                 blocks = outputs * k_repeats
@@ -58,10 +60,10 @@ def _serial_timing(spec, workload, plan, counts, *, cmem_read_bpc=None):
                 stages["vmem_to_mxu"] += blocks * (ceil(input_bytes / vmem_bpc) + startup)
                 # 同一 wave 的 MXU 并行，最后不足四个的 wave 仍要完整完成一次计算。
                 stages["matrix_compute"] += blocks * waves * ceil(k / mac_rate)
-                stages["matrix_fill_drain"] += blocks * waves * fill_drain
                 total_waves += blocks * waves
                 total_mxu_tiles += blocks * mxu_tiles
 
+    stages["matrix_fill_drain"] = charged_waves * fill_drain
     official = "https://docs.cloud.google.com/tpu/docs/v4"
     architecture = "https://docs.cloud.google.com/tpu/docs/system-architecture-tpu-vm"
     method = "https://docs.jax.dev/en/latest/pallas/tpu/matmul.html#matrix-multiplication-performance"
@@ -86,7 +88,7 @@ def _serial_timing(spec, workload, plan, counts, *, cmem_read_bpc=None):
         "dma_service_bytes_per_cycle": assumption(float(dma_bpc), "byte/cycle", method,
             "Minimum of allocated HBM and VMEM service; both transfer endpoints are charged once."),
         "fill_drain_cycles_per_wave": assumption(fill_drain, "cycle", architecture,
-            "Ideal 2D array proxy: rows + columns - 2; reserve full geometry even for tails. "
+            "Ideal 2D array allowance per charged wave, including tails. See matrix_fill_drain_rule and fill_drain_events. "
             "Not a published TPU v4 instruction latency or an XLA scheduling model."),
         "fixed_dma_cycles": assumption(startup, "cycle", method,
             "Configured fixed transfer allowance in cycles; zero explicitly omits this allowance, not measured zero latency."),
@@ -101,6 +103,9 @@ def _serial_timing(spec, workload, plan, counts, *, cmem_read_bpc=None):
         "throughput_gops": counts["useful_ops"] / time_ns,
         "scheduled_blocks": counts["compute_blocks"],
         "mxu_output_tiles": total_mxu_tiles, "matrix_waves": total_waves,
+        "matrix_fill_drain_rule": fill_rule, "fill_drain_events": charged_waves,
+        "waived_k_boundaries": total_waves - charged_waves,
+        "fill_drain_service_cycles_saved": (total_waves - charged_waves) * fill_drain,
         "max_parallel_mxus_used": max_parallel,
         "parameters": parameters, "clock": spec.provenance()["clock_hz"],
         "assumptions": [
@@ -289,6 +294,12 @@ class TPUSimulator:
                                          for a in timing["assumptions"]]
                 timing["assumptions"].append("Cold CMEM holds full-K A/B panels in one or two capacity-checked slots. Each panel is completely filled before its first read. Pipeline scheduling permits next-panel fill alongside inner execution, and releases a slot after its last CMEM read. Fills and output exports share one non-preemptive HBM service; a refill that cannot finish before the current export is ready is deferred until after that export. Serial scheduling disables these overlaps. CMEM read and write services are independent across different live slots; each DMA reserves both endpoints once at their minimum rate. C stays in VMEM across K and exports directly to HBM. No cross-outer retention, partial-fill consumption, physical layout/coalescing, OCI or bank-conflict model; transfer_startup uses the common explicit allowance.")
             timing.update(overlapped_service_cycles=service_sum-timing["total_cycles"], input_buffer_slots=slots)
+            if timing["matrix_fill_drain_rule"] == "once_per_single_wave_output":
+                timing["assumptions"].append(
+                    "For a single-wave output tile, charge the combined array fill/drain on its first K block. "
+                    "Assume the full allowance is waived at each later K boundary, including input stalls. "
+                    "VMEM partial-sum reads/writes and operand dependencies still execute. "
+                    "This is an analytical timing assumption without TPU v4 instruction-level calibration.")
             service_stages = timing["service_cycles"]["by_stage"]
             attach_timing_breakdowns(timing, service=service_stages,
                                     elapsed=service_stages if schedule == "serial" else None)

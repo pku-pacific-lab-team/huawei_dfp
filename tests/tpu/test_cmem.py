@@ -38,7 +38,7 @@ class CMEMTest(unittest.TestCase):
         self.assertEqual(r["memory"]["cmem"]["mode"], "tiled")
         self.assertEqual(r["counts"]["hbm_input_read_bytes"], 262144)
         self.assertEqual(r["counts"]["input_transfer_bytes"], 524288)
-        self.assertEqual(r["timing"]["total_cycles"], 9244)
+        self.assertEqual(r["timing"]["total_cycles"], 8228)
 
     def test_hand_calculated_cold_fill_reuse_and_shared_endpoint_timing(self):
         sim = TPUSimulator(small_spec())
@@ -52,17 +52,17 @@ class CMEMTest(unittest.TestCase):
         self.assertEqual(r["memory"]["cmem"]["allocated_bytes"], 24)
         self.assertEqual(t["service_cycles"]["by_stage"], {"hbm_to_cmem": 6, "cmem_to_vmem": 8,
             "vmem_to_mxu": 8, "psum_read": 8, "matrix_compute": 12,
-            "matrix_fill_drain": 16, "result_to_vmem": 16, "vmem_to_hbm": 8})
+            "matrix_fill_drain": 8, "result_to_vmem": 16, "vmem_to_hbm": 8})
         # Outer fill: 24/min(HBM=8, CMEM-write=4) = 6 cycles, charged once.
-        # Four output blocks: each takes 18 cycles with one prefetch hidden.
-        self.assertEqual(t["total_cycles"], 6 + 4 * 18)
-        self.assertEqual(t["service_cycles"]["total_cycles"], 82)
+        # Four output blocks: each takes 16 cycles with one prefetch hidden.
+        self.assertEqual(t["total_cycles"], 6 + 4 * 16)
+        self.assertEqual(t["service_cycles"]["total_cycles"], 74)
         self.assertEqual(t["overlapped_service_cycles"], 4)
-        self.assertEqual(t["resource_busy_cycles"], {"hbm": 14, "vmem": 48, "mxu": 28,
+        self.assertEqual(t["resource_busy_cycles"], {"hbm": 14, "vmem": 48, "mxu": 20,
                                                      "cmem_read": 8, "cmem_write": 6})
         for options in ({"schedule": "serial"}, {"buffers": 1}):
             other = sim.simulate(workload(4, 3, 4), mode="timing", **options)
-            self.assertEqual(other["timing"]["total_cycles"], 82)
+            self.assertEqual(other["timing"]["total_cycles"], 74)
             self.assertEqual(other["counts"], c)
 
     def test_tail_panels_and_outputs_conserve_bytes_and_compute(self):
