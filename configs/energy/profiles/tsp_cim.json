@@ -334,6 +334,36 @@
       "derivation_ref": "target-conversions.json#/rows/76",
       "origin": "estimator_backed",
       "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "macro",
+      "action": "context_switch",
+      "attributes": {},
+      "unit": "pJ/switch",
+      "boundary": "cim_context_switch",
+      "value": 6.6217412228506785,
+      "status": "available",
+      "input_bases": [
+        "modeled_internal"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/77",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "cim_input_register",
+      "action": "read",
+      "attributes": {},
+      "unit": "pJ/byte",
+      "boundary": "cim_activation_capture",
+      "value": 0.010630853102119859,
+      "status": "available",
+      "input_bases": [
+        "modeled_internal"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/78",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
     }
   ]
 }

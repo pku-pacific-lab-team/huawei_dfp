@@ -78,7 +78,7 @@ python tsp_cim.py --load-overlap serialized
 
 Issue #4 的四个架构入口均支持 `--model llama3_70b` 和 `--model deepseek_r1`。默认运行单请求的两步 Decode，LLaMA3-70B 从 4,096 个已有 KV 位置开始，DeepSeek-R1 从 131,072 个开始。Ascend 和 TPU 的 DeepSeek-R1 使用相同的 PP31、TP1、EP1 放置。TSP 和 TSP-CIM 均按片均分注意力头，LLaMA 使用 PP78、336 片，DeepSeek-R1 使用 PP61、EP52、4,942 片，共享专家与路由器同片。运行 `python scripts/verify_issue4.py` 可复现四架构、两模型的独立验收。[默认分片表、路由文件和报告字段](validation/issue4/README.md)
 
-整模 `count` 和 `timing` 报告的 `energy` 字段默认按各架构系数表汇总已建模动态能耗。报告包含每 token、每芯片、每 Decode 步和按动作及计费类别拆分的能耗。可用 `--coefficient-profile` 指定同架构的替代系数表。该字段的平均动态功耗以通信耗时取零的计算关键路径为分母。跨片通信和漏电能耗留待后续建模。[能耗口径与复现方式](validation/issue5/README.md#4-接入运行时并验收)
+整模 `count` 和 `timing` 报告的 `energy` 字段默认按各架构系数表汇总芯片执行能耗。报告包含每 token、每芯片、每 Decode 步和按动作及计费类别拆分的能耗。可用 `--coefficient-profile` 指定同架构的替代系数表。`run_models.py --system` 再按物理回放加上多芯片通信能耗，在 `system.json` 和 `summary.csv` 输出系统 J/token 及按端到端时延计算的平均建模功率。[能耗口径与复现方式](validation/issue5/README.md#系统能耗评估)
 
 在四个架构入口的 `--model` 命令中加 `--backbone` 可直接输入隐藏状态，仿真 LLaMA 全部 80 个 Decoder 层（第 0–79 层）或 DeepSeek 的四个连续 MoE 层（第 30–33 层），输出最后一层的隐藏状态。Ascend 和 TPU 默认用 3 片运行 LLaMA、2 片运行 DeepSeek。TSP 和 TSP-CIM 的 LLaMA 每层用 4 片，共 320 片。DeepSeek 每层用 54 片，共 216 片。[放置与计算周期](validation/issue4/README.md#主体层仿真)
 

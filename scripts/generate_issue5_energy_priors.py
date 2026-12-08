@@ -67,21 +67,25 @@ VECTOR_OPERATIONS = {
 }
 CONVERSION_ATTRIBUTES = {"precision_policy": "mixed_source_proxy"}
 HBM2_PRIOR = {
-    "source": "https://doi.org/10.1145/3123939.3124545",
-    "open_manuscript": (
-        "https://d1qx31qr3h6wln.cloudfront.net/publications/MICRO_2017_Fine_Grained_DRAM.pdf"
-    ),
-    "locator": "O'Connor et al., Fine-Grained DRAM, MICRO 2017, section 2.1 (PDF p. 3) "
-               "and section 4.2 / Table 3 (PDF p. 10)",
-    "memory_technology": "HBM2",
-    "dram_model_process_nm": 28,
-    "reference_data_rate_gbps_per_pin": 2,
-    "energy_pj_per_bit": 3.92,
-    "scope": "Workload-average dynamic HBM2 access including row activation/precharge, "
-             "on-die and in-stack data movement, interposer I/O, and ECC overhead.",
-    "model_assumption": "Apply the same reported value to reads and writes per modeled payload bit. "
-                        "Use the external memory source conditions without host logic scaling. "
-                        "Host memory controller logic is outside this estimate.",
+    "source": "https://github.com/Bwoah-Kimi/attacc_simulator_mod/blob/"
+              "9d23e0266d36408610e0212823e5219bcda36e0a/src/config.py#L27-L52",
+    "locator": "AttAcc ENERGY_TABLE['GPU']['mem']",
+    "underlying_reference": "https://doi.org/10.1145/3123939.3124545",
+    "memory_technology": "HBM",
+    "energy_pj_per_bit": 3.59,
+    "components_pj_per_bit": {
+        "activate_precharge": 0.11,
+        "cell_read_write": 0.44,
+        "column_decoder_to_bank_group_mux": 1.01,
+        "bank_group_mux_to_global_io_mux": 1.23,
+        "tsv": 0.5,
+        "silicon_interposer_io": 0.3,
+    },
+    "scope": "AttAcc's dynamic GPU HBM access proxy, including activation/precharge, "
+             "internal data movement, TSVs and interposer I/O. The table has no separate ECC term.",
+    "model_assumption": "Apply the GPU HBM value to reads and writes per modeled payload bit. "
+                        "Host logic scaling, host memory controller logic, standby and refresh "
+                        "are outside this estimate.",
 }
 CIM_ARRAY_MAC_REFERENCE = {
     "source": "https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/"
@@ -274,12 +278,21 @@ def source_links(records, srams, target_period_ns):
                           f"the modeled Macro {action} byte. Host MEM is charged separately.",
             "scaling_rule": "ordinary_sram",
         }
+    links[coefficient_key("tsp_cim", "macro", "context_switch")] = {
+        "source_ref": "source-estimates.json#/sram/tsp_mem/read",
+        "source_value": energies["tsp_mem", "read"]["energy_pj_per_access"],
+        "unit_conversion": "One full-width SRAM read per context switch",
+        "source_use": "cim_context_selection_sram_read_proxy",
+        "assumption": "Use one 128-bit CIM-TSP MEM bank read as the energy proxy for a change in "
+                      "the active weight context. Weight programming is charged separately.",
+        "scaling_rule": "ordinary_sram",
+    }
     for architecture in ("ascend", "tpu"):
         for action in ("read", "write"):
             links[coefficient_key(architecture, "hbm", action)] = {
                 "source_ref": "source-estimates.json#/hbm2_access",
                 "source_value": HBM2_PRIOR["energy_pj_per_bit"],
-                "source_use": "hbm2_dynamic_access_proxy",
+                "source_use": "attacc_gpu_hbm_access_proxy",
                 "origin": "literature_proxy",
                 "target_evidence": "source_operating_point",
             }
@@ -381,6 +394,15 @@ def register_transfer_models(audit, register):
             "source_use": "mxm_weight_register_write_proxy",
             "scaling_rule": "digital_logic",
         },
+        coefficient_key("tsp_cim", "cim_input_register", "read"): {
+            "source_ref": "source-estimates.json#/digital_primitives/register",
+            "source_value": energy_per_bit * 8,
+            "unit_conversion": "pJ/register access / (word width in bits / 8)",
+            "source_use": "cim_peripheral_input_register_read_proxy",
+            "assumption": "Use one 32-bit Aladdin register access as a read proxy per four captured bytes. "
+                          "MEM reads, streams and array operations are charged separately.",
+            "scaling_rule": "digital_logic",
+        },
     }
     for entry in audit["coefficient_requirements"]:
         if entry["boundary"] != "stream":
@@ -430,7 +452,10 @@ def ascend_sram_route_model(ub):
 def write_target_drafts(output, audit, links, rules, digital_primitives):
     profiles = {}
     conversions = []
-    for entry in audit["coefficient_requirements"]:
+    # Append the peripheral proxies to keep the existing derivation references stable.
+    requirements = sorted(audit["coefficient_requirements"],
+                          key=lambda entry: entry["boundary"] in {"cim_activation_capture", "cim_context_switch"})
+    for entry in requirements:
         coefficient = dict(entry)
         architecture = coefficient.pop("architecture")
         key = coefficient_key(architecture, coefficient["component"],

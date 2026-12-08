@@ -1,3 +1,4 @@
+from collections import Counter
 from copy import deepcopy
 from dataclasses import asdict
 import json
@@ -59,6 +60,29 @@ class ReportTests(unittest.TestCase):
         case_dir = folder / "ascend" / "llama3_70b"
         cls.actions = case_dir / "actions.jsonl"
         cls.case = json.loads((case_dir / "system.json").read_bytes())
+
+    def test_system_energy_reconciles_with_chip_and_hop_ledger(self):
+        energy = self.case["energy"]
+        comm = energy["communication"]
+        hop_bytes = Counter()
+        with self.actions.open(encoding="utf-8") as stream:
+            for line in stream:
+                action = json.loads(line)
+                if action.get("action") == "hop":
+                    hop_bytes[action["medium"]] += action["bytes"]
+        link_pj = sum(hop_bytes[key] * 8 * value for key, value in {"hccs": 3.2, "pcie": 5.6, "roce": 6.0}.items())
+        counts = self.case["action_counts"]
+        hbm_bytes = sum(counts[key] for key in ("endpoint_read_bytes", "endpoint_write_bytes",
+                                                 "reduction_read_bytes", "reduction_write_bytes"))
+        comm_pj = link_pj + hbm_bytes * 8 * 3.59 + counts["int32_adds"] * 0.1402239054317115
+        total_pj = self.compute["energy"]["modeled_dynamic_energy_pj"] + comm_pj
+        self.assertAlmostEqual(comm["modeled_energy_joules"] / (comm_pj * 1e-12), 1.)
+        self.assertAlmostEqual(energy["modeled_energy_joules"] / (total_pj * 1e-12), 1.)
+        self.assertEqual(energy["status"], "available")
+        self.assertEqual(counts["energy_joules"], comm["modeled_energy_joules"])
+        self.assertEqual(self.case["summary"]["modeled_energy_joules"], energy["modeled_energy_joules"])
+        self.assertAlmostEqual(energy["average_modeled_power_w"], total_pj * 1e-3 /
+                               self.case["compute_and_network"]["system_ns"])
 
     def test_external_pp_payload_must_match_hidden_state(self):
         with tempfile.TemporaryDirectory() as temp:

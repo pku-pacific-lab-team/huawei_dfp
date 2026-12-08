@@ -1,6 +1,6 @@
 # Issue #5 · Action-based 能耗模型工作计划
 
-已完成[动作盘点](action-coverage.md)、[计费映射](energy-mapping.md)和 [77 条离线系数的冻结](../../configs/energy/profiles/)。Ascend 910、TPU v4、TSP、CIM-TSP 的 LLaMA3-70B / DeepSeek-R1 Decode 报告均包含已建模动态能耗。现有仿真器负责切分、调度、周期和动作计数。能耗层读取实际执行后的动作和系数。[Issue #5](https://github.com/pku-pacific-lab-team/huawei_dfp/issues/5)
+已完成[动作盘点](action-coverage.md)、[计费映射](energy-mapping.md)和 [79 条离线系数的冻结](../../configs/energy/profiles/)。Ascend 910、TPU v4、TSP、CIM-TSP 的 LLaMA3-70B / DeepSeek-R1 Decode 报告均包含已建模动态能耗。现有仿真器负责切分、调度、周期和动作计数。能耗层读取实际执行后的动作和系数。[Issue #5](https://github.com/pku-pacific-lab-team/huawei_dfp/issues/5)
 
 ## 1. 盘点整模动作，确定覆盖范围
 
@@ -59,7 +59,7 @@ SRAM CIM 的交叉检查采用 DFP 系统评估 §4.2 的 7 nm 假设。按 36 T
 - `average_modeled_dynamic_power` 使用仿真器实际时钟，将计算关键路径周期换算为秒，再用动态能耗除以该时间。该路径将跨片通信和外部 token 选择视为零耗时。无可用时钟或采用 `count` 模式时，该字段为 `null`。`coefficient_operating_point` 记录系数表的目标点，HBM2 和 CIM 阵列 MAC 保留各自源条件。
 - `status: partial` 表示存在已执行但未计费的动作，例如缺少必要计数或系数，具体条目列在 `unavailable_actions`。所有报告均只覆盖建模的动态子集，`coverage_gaps` 记录跨片通信、漏电和未观察到的活动等缺口。
 
-四架构 × 两模型均通过默认整模 `count` 和 `timing` 核验。每组能耗与展开后的动作审计对账，两种模式下的已计费动作和总量一致。既有计算报告字段与独立通信清单均与接入前一致。CIM-TSP 只按阵列 MAC、读出和编程各自的动作计费，激活捕获与上下文切换在两组报告中均标为未计费。回归覆盖共享 profile、单位转换、缺失计数和系数、来源追溯，以及替换系数对仿真执行的隔离。
+四架构 × 两模型均通过默认整模 `count` 和 `timing` 核验。每组能耗与展开后的动作审计对账，两种模式下的已计费动作和总量一致。CIM-TSP 分别计阵列 MAC、读出、编程、外围激活捕获和权重槽位切换，后两项使用寄存器读和 SRAM 读代理。回归覆盖共享 profile、单位转换、缺失计数和系数、来源追溯，以及替换系数对仿真执行的隔离。[CIM-TSP 代理口径](representative-energy.md#cim-tsp-激活捕获与权重槽位切换)
 
 ## 5. 交付模型切片的时延与能耗报告
 
@@ -91,6 +91,19 @@ python -m unittest tests.models.test_backbone tests.models.test_software_tiles t
 
 八组默认切片均通过 CLI 验收。关键路径周期逐组精确对账，算子能耗按节点动作和实际调用次数独立重算，与汇总在浮点容差内一致。接入前后的总周期、能耗、动作计数及通信清单一致。
 
-## 和 Issue #6 的并行分工
+## 系统能耗评估
 
-Issue #6 已提供多芯片放置、拓扑、链路时延和通信动作。后续从系统回放接入链路/端点计数、传输方向、计数单位（如 bit 或 bit×hop）和所属时间窗口，补齐系数后再做系统级对比。计算报告的逻辑通信清单继续用于核对张量载荷。[Issue #6 合并记录](https://github.com/pku-pacific-lab-team/huawei_dfp/pull/10)
+`python scripts/run_models.py --system --backbone --output-dir results/issue5/system-energy` 对四种架构和两种模型的预设切片输出系统时延与能耗。去掉 `--backbone` 可运行整模。计算部分使用同一请求的计算报告，通信部分按 Issue #6 的物理回放计费。[Issue #6 合并记录](https://github.com/pku-pacific-lab-team/huawei_dfp/pull/10)
+
+- `system.json` 的 `energy` 记录整次请求的芯片计算与通信小计、总 J、J/token 和平均建模功率。token 数为 `batch × decode_steps`，功率用本次系统时延归一化。缺少时延时仍可输出能耗小计，功率为 `null`。`summary.csv` 汇总同一组数值和覆盖状态。
+- `energy.communication` 分列逐链路类型能耗、通信端点、转发存储和归约。端点按发送端读、接收端写各一次，归约按每次 INT32 ADD 读两个操作数和写一个结果。Ascend/TPU 采用 HBM、TSP/CIM-TSP 采用 MEM 作为端点和归约存储的代理。TSP/CIM-TSP 的每个中转点另计一次 MEM 写和读，归约计算复用 Vector/VXM 系数。存储和归约使用仓库冻结的架构系数，按有效载荷计费。`action_counts.energy_joules` 对应通信小计。
+- 系统能耗与 `actions.jsonl` 中的同一次回放及其时延对应。DeepSeek 的路由场景统计继续提供时延。`partial` 表示小计仅覆盖已计费动作，例如遇到 TPU 绕回及跨 cube ICI、Ascend 多 leaf RoCE 路径，或旧输入缺少芯片能耗。逐链路类型保留未覆盖载荷。建模范围包括按线速摊销的光模块常开功耗。其余静态、空闲及未观测的硬件开销沿用原模型的覆盖边界。
+
+### 链路系数
+
+Ascend HCCS 和 TPU v4 单 cube 内的电 ICI 共用 **3.2 pJ/bit** 文献代理值，保留来源的 16 nm、25 Gb/s NRZ 和 47 dB 信道损耗条件。按逐跳有效载荷字节乘 8，等效 **25.6 pJ/载荷 byte·hop**。每跳已含一端发送和另一端接收。[互联能耗参数](../../configs/energy/interconnect.json)
+
+- Ascend 组间 PCIe 取 **5.6 pJ/bit**，即 **44.8 pJ/载荷 byte·hop**。用 16 Gb/s 发射端的 1.93 pJ/bit 和接收端的 3.7 pJ/bit 合成一跳的收发能耗。[TX 实测](https://doi.org/10.3390/electronics10010068) · [RX 实测](https://doi.org/10.1109/JSSC.2014.2344008)
+- Ascend 单 leaf 的 RoCE 路径取 **6.0 pJ/bit 每跳**，即 **48 pJ/载荷 byte·hop**。以 Perlmutter 实测的 4.1 pJ/bit 代理各通信端点，再加一次 3.9 pJ/bit 的单交换机路径成本，按 NPU → leaf → NPU 两跳分摊。该代理覆盖动态开销，常开功耗另列。[Perlmutter 实测，图 6 与表 III](https://escholarship.org/uc/item/67z0d2wn)
+- TSP 和 CIM-TSP 的架内电链路 `local`（同节点）和 `node`（同架跨节点）均取 **3.2 pJ/帧 bit·hop**，即 **25.6 pJ/帧 byte·hop**。每跳计一端发送和一端接收，使用 `actions.jsonl` 的逐跳 `frame_bytes`。[25 Gb/s NRZ 收发器实测](https://doi.org/10.23919/VLSITECHNOLOGYANDCIR65189.2025.11075116)
+- TSP 和 CIM-TSP 的跨架 `rack` 链路取 **35 pJ/帧 bit·hop**，即 **280 pJ/帧 byte·hop**。Cisco 100G AOC 规格为每端 3.5 W，两端 7 W 按双向额定带宽 200 Gb/s 摊销。该值包含光模块常开功耗，计数取 `actions.jsonl` 中 `medium="rack"` 的逐跳 `frame_bytes`，保留 C2C 帧开销和短尾补齐。[Cisco 100G AOC 规格，表 3](https://www.cisco.com/c/en/us/products/collateral/interfaces-modules/transceiver-modules/datasheet-c78-736282.html)

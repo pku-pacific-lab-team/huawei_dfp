@@ -183,7 +183,7 @@
       "attributes": {},
       "unit": "pJ/bit",
       "boundary": "hbm",
-      "value": 3.92,
+      "value": 3.59,
       "status": "available",
       "input_bases": [
         "logical",
@@ -275,7 +275,7 @@
       "attributes": {},
       "unit": "pJ/bit",
       "boundary": "hbm",
-      "value": 3.92,
+      "value": 3.59,
       "status": "available",
       "input_bases": [
         "logical",

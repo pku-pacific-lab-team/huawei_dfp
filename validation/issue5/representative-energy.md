@@ -72,9 +72,9 @@ CACTI 插件对低于 22 nm 的读写能耗乘以 `sqrt(目标节点 / 22)`，12
 
 ## HBM2 读写
 
-Ascend 和 TPU 的 `hbm.read`、`hbm.write` 四个键均取 **3.92 pJ/载荷 bit**，即 **31.36 pJ/载荷 byte**。来源是 O’Connor 等的 HBM2 工作负载平均动态访问估计，包含行预充电与激活、片内及栈内搬运、interposer I/O 和 ECC 开销。论文用 28 nm DRAM 参数建模，HBM2 配置为 2 Gb/s/pin。主芯片的内存控制器逻辑另属独立计费范围。[Fine-Grained DRAM, MICRO 2017 §2.1](https://d1qx31qr3h6wln.cloudfront.net/publications/MICRO_2017_Fine_Grained_DRAM.pdf#page=3) · [§4.2 与 Table 3](https://d1qx31qr3h6wln.cloudfront.net/publications/MICRO_2017_Fine_Grained_DRAM.pdf#page=10)
+Ascend 和 TPU 的 `hbm.read`、`hbm.write` 均采用 AttAcc 的 GPU HBM 访问代理 **3.59 pJ/载荷 bit**，即 **28.72 pJ/载荷 byte**。该值合计 ACT/PRE、阵列读写、两段片内搬运、TSV 与 interposer I/O 六项。AttAcc 的模型以 *Fine-Grained DRAM* 为参考，系数表未单列 ECC。待机、刷新和主芯片内存控制器功耗位于此代理的计费范围之外。[AttAcc 系数表](https://github.com/Bwoah-Kimi/attacc_simulator_mod/blob/9d23e0266d36408610e0212823e5219bcda36e0a/src/config.py#L27-L52) · [Fine-Grained DRAM, MICRO 2017 §2.1](https://d1qx31qr3h6wln.cloudfront.net/publications/MICRO_2017_Fine_Grained_DRAM.pdf#page=3)
 
-首版用同一工作负载平均值作双向代理，保留独立读写键。能耗系数沿用外置 HBM2 的源条件，标记为 `literature_proxy` 与 `source_operating_point`。现有动作映射仍将建模载荷 byte 乘以 8 再计费。
+读写使用同一个代理值，并保留独立的系数键。该值标记为 `literature_proxy` 与 `source_operating_point`，按建模载荷字节乘 8 计费。系统通信的 HBM 端点及归约存储同样使用这两条系数。
 
 ## TSP 与 CIM-TSP stream 和 MXM 权重安装
 
@@ -97,6 +97,12 @@ CIM-TSP 的 `macro.int8_mac` 采用 Qwen3 FFN 的 **30.3 TOPS/W** 项目参考�
 
 复用 CIM-TSP MEM 的 12 nm 读写系数作为 Macro 访问代理。结果读出按 **0.413859 pJ/B × `result_bytes`**，权重编程按 **0.350877 pJ/B × `program_bytes`**。这里的字节量来自 Macro 计数。Host MEM 的读写、stream 和阵列 MAC 使用各自的动作。
 
+### CIM-TSP 激活捕获与权重槽位切换
+
+`activation_capture_bytes` 使用 Macro 外围寄存器读代理。复用 Aladdin 单次 32 位寄存器访问的 **0.0425234 pJ**，每 4 B 计一次读，得到 **0.0106309 pJ/B**。一次 16 B 的激活捕获计 **0.170094 pJ**，归入片上存储。
+
+`context_switches` 的每次切换等效一次 CIM-TSP MEM 的 128 位满宽读，得到 **6.62174 pJ/switch**。该数值来自同一个 CACTI 读访问估计和 12 nm 缩放。切换和权重编程分别计费。
+
 ## 生成和目标点草案
 
 在 Linux 或 WSL 使用同一[工具链环境](README.md#复现工具链验证)。先生成动作清单，再运行原始估计生成器，后续可以直接复用现有动作清单。
@@ -106,10 +112,10 @@ python scripts/inventory_issue5_actions.py
 python scripts/generate_issue5_energy_priors.py --freeze-profiles results/issue5/frozen
 ```
 
-输出在 Git 忽略的 `results/issue5/energy-priors/`。主要产物为源节点 ERT、各 SRAM 的 CACTI 配置与原始输出、`source-estimates.json`、`target-conversions.json` 和四份 `*.draft-profile.json`。77 条草案对应动作审计里的精确键，包括 4 条 MAC、10 条 SRAM 读写、33 条 Vector/VXM 算术、8 条类型转换、4 条 HBM 读写、12 条 stream、1 条 MXM 权重安装、3 条 Ascend SRAM 端点搬运和 2 条 CIM Macro 读出／编程。
+输出在 Git 忽略的 `results/issue5/energy-priors/`。主要产物为源节点 ERT、各 SRAM 的 CACTI 配置与原始输出、`source-estimates.json`、`target-conversions.json` 和四份 `*.draft-profile.json`。79 条草案对应动作审计里的精确键，包括 4 条 MAC、10 条 SRAM 读写、33 条 Vector/VXM 算术、8 条类型转换、4 条 HBM 读写、12 条 stream、1 条 MXM 权重安装、3 条 Ascend SRAM 端点搬运及 4 条 CIM 读出、编程、捕获和切换。
 
-转换记录附有源值、适用工艺、电压假设和时序依据。77 个需求键已全部填入草案，其中 72 个片内键标为 `scaled_estimate`，4 个 HBM 读写键沿用文献值，1 个 SRAM CIM 阵列 MAC 键沿用 Qwen3 FFN 项目参考值。
+转换记录附有源值、适用工艺、电压假设和时序依据。其中 74 个片内键标为 `scaled_estimate`，4 个 HBM 读写键沿用文献值，1 个 SRAM CIM 阵列 MAC 键沿用 Qwen3 FFN 项目参考值。
 
 四份草案均已通过系数 schema 校验。数字逻辑因子与固定 revision 的 hwcomponents 函数一致。四组 SRAM 的读写与固定 CACTI 插件直接查询 22 nm 和 12 nm 的结果一致。两次独立生成的查询配置、ERT、CACTI 原始输出和 JSON 逐字节一致。
 
-`--freeze-profiles` 在 77 个需求键全部可用时导出四份运行时 profile 和两份来源文件。导出结果与[仓库中的运行时表](../../configs/energy/profiles/)逐字节一致。可先导出到 `results/issue5/frozen/` 检查差异，确认后用同一选项写入 `configs/energy/profiles/`。
+`--freeze-profiles` 在需求键全部可用时导出四份运行时 profile 和两份来源文件。可先导出到 `results/issue5/frozen/`，对照[仓库中的运行时表](../../configs/energy/profiles/)核对差异。

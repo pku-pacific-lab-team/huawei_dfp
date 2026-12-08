@@ -47,9 +47,13 @@
       "includes": "One SRAM write energy proxy per modeled Macro weight programming byte, without separately charging program wordlines or context programs.",
       "excludes": "MEM reads, streams, context switches and Macro compute."
     },
-    "cim_support": {
-      "includes": "Activation capture and context switching/support activity not included in the disjoint MAC/program/readout boundaries.",
-      "excludes": "Do not infer support energy from launch counts or bit-serial cycles without a matching source and activity window."
+    "cim_activation_capture": {
+      "includes": "One equivalent 32-bit register read per four captured input bytes at the CIM Macro periphery.",
+      "excludes": "MEM reads, stream transfers, and array computation."
+    },
+    "cim_context_switch": {
+      "includes": "One full-width CIM-TSP MEM SRAM read as the energy proxy for each weight context selection change.",
+      "excludes": "Weight programming and accesses to the resident weight data."
     }
   },
   "rules": [
@@ -79,11 +83,12 @@
     {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": "program_bytes", "unit": "byte", "basis": "modeled_internal"}, "boundary": "cim_program", "target": {"action": "weight_program"}},
     {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": ["context_programs", "program_wordlines"], "basis": "modeled_internal"}, "disposition": "diagnostic", "boundary": "cim_program", "reason": "Alternative views of the programming operations already mapped by program_bytes."},
     {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": ["launches", "bit_serial_cycles", "weight_word_bit_products", "local_tree_adds", "shift_accumulates"], "basis": "modeled_internal"}, "disposition": "diagnostic", "boundary": "cim_mac", "reason": "Launch and internal work metrics are not additive to this array MAC policy."},
-    {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": ["activation_capture_bytes", "context_switches"], "basis": "modeled_internal"}, "disposition": "unavailable", "boundary": "cim_support", "reason": "Count exists but no reviewed support-component charge boundary or activity proxy is defined."}
+    {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": "activation_capture_bytes", "unit": "byte", "basis": "modeled_internal"}, "boundary": "cim_activation_capture", "target": {"component": "cim_input_register", "action": "read"}},
+    {"match": {"architecture": "tsp_cim", "category": "cim_internal", "component": "macro", "name": "context_switches", "unit": "switch", "basis": "modeled_internal"}, "boundary": "cim_context_switch", "target": {"action": "context_switch"}}
   ],
   "coverage_gaps": {
     "component_active_idle_and_leakage": "Need component-level activity or residency, not total elapsed cycles multiplied by an activity rate.",
-    "independent_register_access": "No independent count. Vector coefficients include local register activity. Stream transfers use a payload-based register proxy and digital MAC coefficients cover arithmetic.",
+    "independent_register_access": "Unobserved register activity is outside the model. Vector coefficients include local register activity. Stream transfers and CIM activation capture use payload-based register proxies.",
     "unobserved_memory_endpoints": "Do not infer Ascend L0/L1 internal/HBM-to-L1 SRAM accesses or unreported staging endpoints from HBM traffic, capacity or a different route.",
     "physical_storage_transactions": "Current SRAM/HBM inputs are modeled payload; physical access granularity and burst/transaction counts are unobserved.",
     "tsp_off_chip_supply": "Weight paging or off-chip supply is outside the native TSP/CIM-TSP ledger.",

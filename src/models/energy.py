@@ -17,6 +17,7 @@ BOUNDARY_CATEGORIES = {
     "sram": "on_chip_storage", "ascend_route": "on_chip_storage", "weight_install": "on_chip_storage",
     "hbm": "off_chip_storage", "stream": "on_chip_interconnect",
     "cim_mac": "cim", "cim_readout": "cim", "cim_program": "cim",
+    "cim_activation_capture": "on_chip_storage", "cim_context_switch": "cim",
 }
 
 
@@ -51,7 +52,7 @@ def _load_coefficients(path, architecture, mapping):
     if not isinstance(rows, list) or not rows:
         raise ValueError(f"Expected a nonempty coefficient table: {path}")
     coefficients = {}
-    units = {"pJ/MAC", "pJ/op", "pJ/element", "pJ/byte", "pJ/bit"}
+    units = {"pJ/MAC", "pJ/op", "pJ/element", "pJ/byte", "pJ/bit", "pJ/switch"}
     origins = {"placeholder", "estimator_backed", "literature_proxy", "project_reference", "silicon_calibrated"}
     source_exceptions = {
         ("literature_proxy", "hbm", "hbm", "read", "pJ/bit"),
@@ -88,6 +89,13 @@ def _load_coefficients(path, architecture, mapping):
                 raise ValueError(f"Unsupported source operating point exception: {key}")
         coefficients[key] = row
     return profile, coefficients
+
+
+def load_energy_profile(architecture, *, profile_path=None):
+    mapping = _read_json(ENERGY_CONFIG / "action_mapping.json")
+    path = Path(profile_path).resolve() if profile_path is not None else PROFILE_DIR / f"{architecture}.json"
+    profile, coefficients = _load_coefficients(path, architecture, mapping)
+    return path, mapping, profile, coefficients
 
 
 def _charge(source, missing_count, mapping, coefficients):
@@ -139,9 +147,7 @@ def _count_subtotal(counts, available):
 
 def summarize_decode_energy(report, clock_hz, *, profile_path=None):
     architecture = report["architecture"]
-    mapping = _read_json(ENERGY_CONFIG / "action_mapping.json")
-    path = Path(profile_path).resolve() if profile_path is not None else PROFILE_DIR / f"{architecture}.json"
-    profile, coefficients = _load_coefficients(path, architecture, mapping)
+    path, mapping, profile, coefficients = load_energy_profile(architecture, profile_path=profile_path)
     charges, profile_counts, profile_operators = {}, {}, {}
     for ref, execution in report["profiles"].items():
         operators = profile_operators[ref] = {}

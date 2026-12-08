@@ -95,7 +95,7 @@ class BackboneTest(unittest.TestCase):
                                         report["energy"]["modeled_dynamic_energy_pj"], rel_tol=1e-13))
                 self.assertTrue(isclose(fsum(row["energy_fraction"] for row in operators.values()), 1.0))
                 self.assertTrue(isclose(fsum(row["latency_fraction"] for row in operators.values()), 1.0))
-                self.assertEqual(any(row["energy_status"] == "partial" for row in operators.values()), arch == "tsp_cim")
+                self.assertEqual({row["energy_status"] for row in operators.values()}, {"available"})
 
     def test_r1_plan_routing_and_capacity_use_the_selected_layers(self):
         request = DecodeRequest.for_model("deepseek_r1", 1, None, 2)
