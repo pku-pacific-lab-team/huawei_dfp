@@ -4,7 +4,7 @@ from random import Random
 from statistics import fmean
 
 from ..models.config import DecodeRequest, load_model
-from ..models.deepseek_placement import compact_tsp_stages, route_table
+from ..models.deepseek_placement import compact_tsp_stages, rack_aligned_tsp_stages, route_table
 from .placement import place, replay_capacity
 from .replay import Replay
 from .topology import load_config
@@ -27,9 +27,13 @@ SEEDS = (0, 1, 2, 3)
 
 def reference_placement(report, config, mapping):
     """Classify all architectures' common workload on the TSP reference racks."""
-    if config["family"] == "tsp":
-        return report["stages"], mapping, config["layout"]
     c = load_model("deepseek_r1")
+    # The rack-aligned slice replays the full reference's experts so timings
+    # remain paired across scopes and architectures despite the new placement.
+    if config["family"] == "tsp" and not (
+        report.get("model_scope") == "backbone" and report["stages"] == rack_aligned_tsp_stages(c)
+    ):
+        return report["stages"], mapping, config["layout"]
     stages = compact_tsp_stages(c)
     reference = dict(model="deepseek_r1", model_scope="full", stages=stages,
                      chips=[{"chip_id": rank} for stage in stages for rank in stage["chips"]])
@@ -79,24 +83,42 @@ def scenario_design(report, config, mapping):
                         name = f"{concentration}_{traffic}"
                         for seed in SEEDS:
                             selector = Random(f"issue6-select-v1/{name}/{seed}/{layer}/{step}")
-                            count, cost, row = selector.choice(candidates)
+                            picks = [selector.choice(candidates) for _ in range(report["request"].get("batch", 1))]
                             sample = samples[name, seed]
-                            sample["trace"].append(dict(step=step, layer=layer, experts=row))
-                            sample["reference_groups_total"] += count
-                            sample["reference_cross_rack_bytes"] += cost
+                            rows = [row for _, _, row in picks]
+                            detail = {"experts": rows[0]} if len(rows) == 1 else {"assignments": rows}
+                            sample["trace"].append(dict(step=step, layer=layer, **detail))
+                            sample["reference_groups_total"] += sum(count for count, _, _ in picks)
+                            sample["reference_cross_rack_bytes"] += sum(cost for _, cost, _ in picks)
     return list(samples.values())
 
 
+def scenario_routing(trace):
+    """Translate both the original single-token and batched traces to simulation inputs."""
+    overrides = [dict(step=row["step"], layer=row["layer"],
+                      assignments=row["assignments"] if "assignments" in row else [row["experts"]])
+                 for row in trace]
+    return dict(assignments=overrides[0]["assignments"], overrides=overrides)
+
+
 def replay_scenarios(report, fabric, mapping, simulate, hardware):
+    from ..models.deepseek_model import reuse_route_profiles
+    with reuse_route_profiles():
+        return _replay_scenarios(report, fabric, mapping, simulate, hardware)
+
+
+def _replay_scenarios(report, fabric, mapping, simulate, hardware):
     request = DecodeRequest(**report["request"])
     samples = scenario_design(report, fabric.config, mapping)
+    rack_aligned = (fabric.family == "tsp" and report["model_scope"] == "backbone"
+                    and report["stages"] == rack_aligned_tsp_stages(load_model("deepseek_r1")))
     for sample in samples:
-        trace = sample["trace"]
-        overrides = [dict(step=r["step"], layer=r["layer"], assignments=[r["experts"]]) for r in trace]
+        routing = scenario_routing(sample["trace"])
+        overrides = routing["overrides"]
         trial = simulate(request, report["architecture"], hardware, stages=report["stages"],
-                         routing=dict(assignments=overrides[0]["assignments"], overrides=overrides),
+                         routing=routing,
                          backbone=report["model_scope"] == "backbone", auto_tile="tile_search" in report)
-        expected = {f"step.{r['step']}/layer.{r['layer']}": [r["experts"]] for r in trace}
+        expected = {f"step.{r['step']}/layer.{r['layer']}": r["assignments"] for r in overrides}
         if expected != {k: entry["assignments"] for k, entry in trial["routing"].items()}:
             raise ValueError("Route trace differs from simulated expert assignments")
         events = trial["communication_events"]
@@ -106,7 +128,9 @@ def replay_scenarios(report, fabric, mapping, simulate, hardware):
                            if e["kind"] in ("ep_dispatch", "ep_return") and e["expert"] != "shared"
                            for d in e["deliveries"] if mapping[d["source"]] // rack_size !=
                            mapping[d["destination"]] // rack_size)
-            if measured != sample["reference_cross_rack_bytes"]:
+            if rack_aligned:
+                sample["actual_cross_rack_bytes"] = measured
+            elif measured != sample["reference_cross_rack_bytes"]:
                 raise ValueError("Cross-rack classification disagrees with simulated expert deliveries")
         run = Replay(trial, events, fabric, mapping).run(lambda _: None)
         replay_capacity(trial, mapping, fabric, events, run)

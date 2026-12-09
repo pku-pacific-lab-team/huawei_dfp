@@ -19,6 +19,8 @@ from src.runtime.model_cli import write_model_reports
 from src.system.deepseek_minimum import resident_lower_bound
 from src.system.placement import compact_full_stages, high_compute_stages
 from src.system.report import check_pair, sha, snapshot
+from src.system.placement import place
+from src.system.replay import Replay
 from src.system.topology import load_config
 
 
@@ -86,6 +88,20 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(self.case["summary"]["modeled_energy_joules"], energy["modeled_energy_joules"])
         self.assertAlmostEqual(energy["average_modeled_power_w"], total_pj * 1e-3 /
                                self.case["compute_and_network"]["system_ns"])
+
+    def test_exposed_critical_path_parts_reconcile_with_wall_time(self):
+        fabric, mapping, _ = place(self.compute, load_config("ascend"))
+        replay = Replay(self.compute, self.network["events"], fabric, mapping)
+        run = replay.run(lambda _: None, breakdown=True)
+        parts = run["critical_path_ns"]
+        self.assertEqual(run["system_ns"], self.case["compute_and_network"]["system_ns"])
+        self.assertAlmostEqual(sum(parts.values()) / run["system_ns"], 1.)
+        self.assertTrue(all(ns >= 0 for ns in parts.values()))
+        self.assertNotIn("pipeline", parts)
+        self.assertEqual({k.removeprefix("control/") for k in parts if k.startswith("control/")},
+                         {k.removeprefix("compute/") for k in parts if k.startswith("compute/")})
+        for category in ("compute/", "memory/", "network/pp_"):
+            self.assertGreater(sum(ns for k, ns in parts.items() if k.startswith(category)), 0)
 
     def test_external_pp_payload_must_match_hidden_state(self):
         with tempfile.TemporaryDirectory() as temp:

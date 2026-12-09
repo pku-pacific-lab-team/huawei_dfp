@@ -18,18 +18,18 @@ DeepSeek 默认在 TSP 紧凑放置上划分四种合成情景，分别组合物
 
 默认生成的 DeepSeek 案例在 `system.json` 的 `route_scenarios` 中保存每条轨迹的情景名、种子、逐层逐步的专家编号、参考放置上命中的物理专家组数累计值、跨架载荷字节和系统时延。`summary.csv` 按情景给出均值及范围。`route_scenario_comparison.json` 给出逐种子的外推误差、四情景各自的 TSP/TSP-CIM 平均时延之比及 16 对整模样本中的最低加速比。DeepSeek 的 `summary.system_us_per_step` 和 `actions.jsonl` 对应输入报告的基线路由，默认取固定 `spread` 路由。通过 `--input-dir` 复用外部输入时，直接回放输入报告指定的路由。旧版偏移矩阵可按原统计口径重新绘图。[情景生成与核对](src/system/spread.py)
 
-默认请求、权重与 KV 全驻留、当前分片规则下，整模和 backbone 最少需要的活跃计算片数如下。每个数均有容量下界和含通信缓冲的可行放置。
+默认请求、权重与 KV 全驻留时，各模型的默认活跃计算片数如下。
 
 | 模型 | 范围 | Ascend 910 | TPU v4 | TSP | TSP-CIM |
 | --- | --- | ---: | ---: | ---: | ---: |
 | LLaMA3-70B | 整模 | 3 | 3 | 330 | 330 |
 | LLaMA3-70B | Backbone，80 个 Decoder 层 | 3 | 3 | 320 | 320 |
 | DeepSeek-R1 | 整模 | 22 | 20 | 3,173 | 3,173 |
-| DeepSeek-R1 | Backbone，第 30–33 层 | 2 | 2 | 216 | 216 |
+| DeepSeek-R1 | Backbone，第 30–33 层 | 2 | 2 | 256 | 256 |
 
 各模型在不同架构上的 PP、TP、专家归属及选择理由见[分片策略表](ARCHITECTURE.md#partition-choice)。
 
-两种范围的 `summary.csv` 和 `acceptance.json` 逐案给出 `minimum_active_chips`。每份 `system.json` 在 `capacity.minimum` 中给出容量下界 `lower`、可行片数 `upper` 和已证明的最少片数 `global_minimum`。验收要求三者相等。热备和仅做转发的芯片另计。DeepSeek 整模在两种 TSP 上均有 400 个热备槽、27 个可用但未分配模型的槽位。其四层 backbone 沿用整模第 30–33 层的专家组、专家归属、物理槽位和整模网络。[整模下界](ARCHITECTURE.md#full-resident-minimum) · [Backbone 下界](ARCHITECTURE.md#backbone-resident-minimum)
+两种范围的 `summary.csv` 和 `acceptance.json` 逐案给出 `minimum_active_chips`。每份 `system.json` 在 `capacity.minimum` 中给出容量下界 `lower`、可行片数 `upper` 和已证明的最少片数 `global_minimum`。最少片数对照核验上下界相等。四层 TSP 部署另按指定的 256 片核验容量和物理放置。热备和仅做转发的芯片另计。DeepSeek 整模在两种 TSP 上均有 400 个热备槽、27 个可用但未分配模型的槽位。四层默认放置共四架。每层占一架的八个活跃节点，其中一个八片节点执行 Attention，另外七个八片节点各承载一个专家组。跨架情景仍在整模参考放置上选样，四层实际专家分派与返回的跨架字节单列在 `route_scenarios[].actual_cross_rack_bytes`。旧 216 片容量对照可用 `--system --backbone --placement-profile min_chips` 复现。[整模下界](ARCHITECTURE.md#full-resident-minimum) · [Backbone 下界](ARCHITECTURE.md#backbone-resident-minimum)
 
 系统时延按配置中的服务参数估算。`timing_status`、实际可用容量余量与论文基准的含义见[结果核对说明](ARCHITECTURE.md#system-results-evidence)。
 
@@ -80,7 +80,7 @@ Issue #4 的四个架构入口均支持 `--model llama3_70b` 和 `--model deepse
 
 整模 `count` 和 `timing` 报告的 `energy` 字段默认按各架构系数表汇总芯片执行能耗。报告包含每 token、每芯片、每 Decode 步和按动作及计费类别拆分的能耗。可用 `--coefficient-profile` 指定同架构的替代系数表。`run_models.py --system` 再按物理回放加上多芯片通信能耗，在 `system.json` 和 `summary.csv` 输出系统 J/token 及按端到端时延计算的平均建模功率。[能耗口径与复现方式](validation/issue5/README.md#系统能耗评估)
 
-在四个架构入口的 `--model` 命令中加 `--backbone` 可直接输入隐藏状态，仿真 LLaMA 全部 80 个 Decoder 层（第 0–79 层）或 DeepSeek 的四个连续 MoE 层（第 30–33 层），输出最后一层的隐藏状态。Ascend 和 TPU 默认用 3 片运行 LLaMA、2 片运行 DeepSeek。TSP 和 TSP-CIM 的 LLaMA 每层用 4 片，共 320 片。DeepSeek 每层用 54 片，共 216 片。[放置与计算周期](validation/issue4/README.md#主体层仿真)
+在四个架构入口的 `--model` 命令中加 `--backbone` 可直接输入隐藏状态，仿真 LLaMA 全部 80 个 Decoder 层（第 0–79 层）或 DeepSeek 的四个连续 MoE 层（第 30–33 层），输出最后一层的隐藏状态。Ascend 和 TPU 默认用 3 片运行 LLaMA、2 片运行 DeepSeek。TSP 和 TSP-CIM 的 LLaMA 每层用 4 片，共 320 片。DeepSeek 每层用 8 片执行 Attention，另有 56 片按七个八片专家组执行 MoE，四层共 256 片。[放置与计算周期](validation/issue4/README.md#主体层仿真)
 
 `timing` 报告同时给出关键路径总周期、总秒数及 `by_operator`。可直接查看 RMSNorm、Attention、FFN 和残差分别占用的关键路径时延与已建模动态能耗。[算子汇总字段与八组切片复现命令](validation/issue5/README.md#报告字段与复现)
 

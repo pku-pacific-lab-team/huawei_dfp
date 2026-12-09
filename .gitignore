@@ -74,6 +74,7 @@ venv.bak/
 
 # Project specific
 *.png
+!/deliverables/phase2/figures/0[3-5]-*.png
 *.jpg
 *.jpeg
 *.gif

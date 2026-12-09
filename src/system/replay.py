@@ -1,5 +1,7 @@
 """Discrete-event replay with per-rank dependencies and directed resource arbitration."""
+from array import array
 from collections import Counter, defaultdict
+from math import isclose
 from fractions import Fraction
 from heapq import heappop, heappush
 
@@ -172,8 +174,9 @@ class Replay:
             event = self.events.get(name)
             if "profile_node" in node:
                 outputs = {}
-                for chip, duration in local.ranks(node):
-                    outputs[chip] = self.tasks.make([ready(chip), free[chip]], ("compute", duration, self.mapping[chip]))
+                for chip, _, operator in local.rank_operators(node):
+                    duration = operator["local_compute_cycles"]
+                    outputs[chip] = self.tasks.make([ready(chip), free[chip]], ("compute", duration, self.mapping[chip], operator))
                     if duration:
                         free[chip] = outputs[chip]
                 if event:
@@ -202,9 +205,46 @@ class Replay:
         if zero != r["critical_path_cycles"]:
             raise ValueError(f"Zero-network replay {zero} differs from compute report {r['critical_path_cycles']}")
 
-    def run(self, write):
+    def _critical_path_parts(self, parent, released, started, finish):
+        """Follow the latest dependency at each join; charge queueing at the blocked event.
+
+        A cut-through child may start at first-flit arrival. Only the upstream
+        prefix before that release belongs to this chain.
+        """
+        parts = Counter()
+        task = self.final
+        end = finish
+        while task >= 0:
+            op = self.tasks.ops[task]
+            start = started[task]
+            wait = max(0., min(end, start) - released[task])
+            duration = max(0., end - start)
+            if op and op[0] == "compute":
+                operator = op[3]
+                if op[1]:
+                    group = operator.get("operator_group", "other")
+                    arithmetic = operator["arithmetic_cycles"] * 1e9/self.clock
+                    control = operator["control_cycles"] * 1e9/self.clock
+                    parts["compute/" + group] += arithmetic
+                    parts["control/" + group] += control
+                    parts["memory/" + group] += max(0., duration - arithmetic - control)
+                parts["network/shared_port_wait"] += wait
+            elif op:
+                kind = self.events[op[1][0]]["kind"]
+                parts["network/" + kind] += wait + duration
+            end = released[task]
+            task = parent[task]
+        if not isclose(sum(parts.values()), finish, rel_tol=1e-9, abs_tol=1e-5):
+            raise ValueError("Critical-path partition differs from simulated wall time")
+        return dict(parts)
+
+    def run(self, write, *, breakdown=False):
         tasks = self.tasks
         times = [0.] * len(tasks.ops)
+        if breakdown:
+            parent = array("i", [-1]) * len(tasks.ops)
+            released = array("d", [0.]) * len(tasks.ops)
+            started = array("d", [0.]) * len(tasks.ops)
         queue = []
         forwarding_intervals = defaultdict(list)
         tsp = self.fabric.family == "tsp"
@@ -369,6 +409,8 @@ class Replay:
                     row.update(int32_adds=size//4, operand_read_bytes=2*size, result_write_bytes=size,
                                rx_scratch_release_ns=finish if timed else None, to_slot=end)
                 write(row)
+            if breakdown:
+                started[i] = when
             times[i] = finish
             serviced += 1
             for j in tasks.children[i]:
@@ -376,6 +418,8 @@ class Replay:
                 child = tasks.ops[j]
                 if timed and vector_bytes and child and child[0] == "hop" and child[3] > 0 and child[6] == i:
                     release = trains[i][1]
+                if breakdown and (release > times[j] or parent[j] < 0):
+                    parent[j], released[j] = i, release
                 times[j] = max(times[j], release)
                 tasks.pending[j] -= 1
                 if tasks.pending[j] == 0:
@@ -408,7 +452,8 @@ class Replay:
                 live += delta
                 peak = max(peak, live)
             fifo_peaks[device] = peak
-        return dict(system_ns=times[self.final] if timed else None, clock_hz=self.clock or None,
+        extra = {"critical_path_ns": self._critical_path_parts(parent, released, started, times[self.final])} if timed and breakdown else {}
+        return dict(**extra, system_ns=times[self.final] if timed else None, clock_hz=self.clock or None,
                     zero_network_cycles=tasks.zero_cycles[self.final], steps=steps, totals=dict(totals),
                     resources=dict(traffic), timing_status="missing_parameters" if not timed else "assumed",
                     missing_parameters=self.missing, forwarding_devices=sorted(self.used_forwarders),

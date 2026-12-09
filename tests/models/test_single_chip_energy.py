@@ -57,18 +57,20 @@ class SingleChipEnergyTest(unittest.TestCase):
                                     hidden_size=8192, intermediate_size=28672,
                                     batch=1, decode_steps=1, auto_tile=False)
 
-    def test_include_norm_residual_and_multistep_cim_pinning(self):
+    def test_include_norm_residual_and_reload_weights_each_step(self):
         report = run_single_chip_ffn("tsp_cim", load_hardware("tsp_cim"),
                                      workload="deepseek_r1_expert_ffn",
                                      batch=1, decode_steps=2, auto_tile=True,
                                      include_norm_residual=True)
         self.assertIn("rmsnorm", report["by_operator"])
         self.assertIn("residual", report["by_operator"])
-        self.assertEqual(set(report["profiles"]), {"p_cold", "p_warm"})
         steps = report["energy"]["by_step"]
         self.assertEqual(len(steps), 2)
-        # Step 2 reuses pinned CIM gate contexts, reducing dynamic energy vs cold step 1.
-        self.assertLess(steps[1]["modeled_dynamic_energy_pj"], steps[0]["modeled_dynamic_energy_pj"])
+        first, second = report["chips"][0]["steps"]
+        self.assertGreater(first["local_compute_cycles"], 0)
+        self.assertEqual(first["local_compute_cycles"], second["local_compute_cycles"])
+        self.assertGreater(steps[0]["modeled_dynamic_energy_pj"], 0)
+        self.assertEqual(steps[0]["modeled_dynamic_energy_pj"], steps[1]["modeled_dynamic_energy_pj"])
 
     def test_cli_generates_summary_csv_and_json(self):
         with tempfile.TemporaryDirectory() as temp:

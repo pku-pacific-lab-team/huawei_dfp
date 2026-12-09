@@ -20,8 +20,8 @@ class BackboneTest(unittest.TestCase):
             ("tsp_cim", "llama3_70b", range(80), 320, 80, 163840),
             ("ascend", "deepseek_r1", range(30, 34), 2, 2, 2304),
             ("tpu", "deepseek_r1", range(30, 34), 2, 2, 2304),
-            ("tsp", "deepseek_r1", range(30, 34), 216, 4, 2304),
-            ("tsp_cim", "deepseek_r1", range(30, 34), 216, 4, 2304),
+            ("tsp", "deepseek_r1", range(30, 34), 256, 4, 2304),
+            ("tsp_cim", "deepseek_r1", range(30, 34), 256, 4, 2304),
         ]
         for arch, model, layers, chips, pp, kv_bytes in cases:
             with self.subTest(arch=arch, model=model), tempfile.TemporaryDirectory() as folder:
@@ -33,17 +33,17 @@ class BackboneTest(unittest.TestCase):
                 tsp_moe = model == "deepseek_r1" and arch in ("tsp", "tsp_cim")
                 if tsp_moe:
                     for i, stage in enumerate(report["stages"]):
-                        ids = list(range(i * 54, (i + 1) * 54))
+                        ids = list(range(i * 64, (i + 1) * 64))
                         self.assertEqual(stage["chips"], ids)
-                        self.assertEqual(stage["attention_chips"], ids[:4])
+                        self.assertEqual(stage["attention_chips"], ids[:8])
                         groups = stage["expert_groups"]
-                        self.assertEqual([len(g) for g in groups], [16, 8, 8, 8, 8, 1, 1])
-                        self.assertEqual([rank for g in groups for rank in g], ids[4:])
-                        self.assertEqual(Counter(stage["expert_owners"]), dict(enumerate([83, 41, 41, 41, 41, 5, 4])))
+                        self.assertEqual([len(g) for g in groups], [8] * 7)
+                        self.assertEqual([rank for g in groups for rank in g], ids[8:])
+                        self.assertEqual(Counter(stage["expert_owners"]), dict(enumerate([37, 37, 37, 37, 36, 36, 36])))
                         self.assertEqual(stage["shared_group"], 6)
                         load = report["routing"][f"step.0/layer.{30+i}"]["assignments_per_group"].copy()
                         load[stage["shared_group"]] += 1
-                        self.assertEqual(load, [1, 1, 2, 1, 2, 0, 2])
+                        self.assertEqual(load, [1, 1, 2, 2, 1, 1, 1])
                 nodes = {n["id"]: n for n in report["schedule"]}
                 self.assertEqual(list(nodes)[0], "step.0/hidden_input")
                 self.assertEqual(list(nodes)[-1], "model.hidden")
@@ -65,7 +65,7 @@ class BackboneTest(unittest.TestCase):
                     if model == "deepseek_r1":
                         self.assertEqual(totals["routed_assignments"], 32)
                         self.assertEqual(totals["shared_expert_tokens"], 4)
-                        self.assertEqual(totals["physical_kv_append_bytes"], 9216 if tsp_moe else 2304)
+                        self.assertEqual(totals["physical_kv_append_bytes"], 18432 if tsp_moe else 2304)
                         if tsp_moe:
                             self.assertNotIn("expert_group", report["chips"][0])
                         else:

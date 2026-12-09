@@ -297,7 +297,7 @@ class HemisphereTiming:
         stagger = max((ceil(t["n"]/128)-1)*self.spec.values["core_stagger_cycles"] for t in tasks)
         # Serialize first-row read/add/write across K dependencies, while allowing
         # independent output groups to use distinct transposed writer SuperLanes.
-        groups = Counter()
+        groups, group_add = Counter(), Counter()
         for t in tasks:
             local_write = max(ceil(min(t["n"],self.spec.core.n)*4/self.spec.values["int32_writer_bpc"]),
                 ceil(Fraction(4*t["n"])/caps["mem_write"]),
@@ -307,7 +307,9 @@ class HemisphereTiming:
                 v = self.spec.native_reference_spec.values
                 local_read_add = max(ceil(Fraction(4*t["n"])/caps["mem_read"]),
                     ceil(Fraction(align_up(4*t["n"],320))/caps["stream_in"]))
-                local_read_add += v["vxm_add_latency_cycles"] + self.spec.native_reference_spec.vxm_service_cycles({"int32_add": t["n"]})
+                add_time = v["vxm_add_latency_cycles"] + self.spec.native_reference_spec.vxm_service_cycles({"int32_add": t["n"]})
+                local_read_add += add_time
+                group_add[t["ns"]] += add_time
             groups[t["ns"]] += local_write + local_read_add
         global_read = max(ceil(Fraction(read_psum)/caps["mem_read"]),
                           ceil(Fraction(sum(align_up(4*t["n"],320) for t in tasks if t["ks"]))/caps["stream_in"]))
@@ -316,10 +318,17 @@ class HemisphereTiming:
             v = self.spec.native_reference_spec.values
             global_add = v["vxm_add_latency_cycles"] + self.spec.native_reference_spec.vxm_service_cycles({"int32_add": adds})
         global_write = max(ceil(Fraction(write)/caps["mem_write"]), ceil(Fraction(sout)/caps["stream_out"]))
-        output = max(max(groups.values()), global_read+global_add+global_write)
+        critical_group = max(groups, key=groups.get)
+        global_output = global_read + global_add + global_write
+        output = max(groups[critical_group], global_output)
         first = (bool(switches)*self.spec.execution["fixed_latency_cycles"]["context_switch"]
                  + capture + self.spec.macro_spec.values["input_ii_cycles"] + drain + stagger + output)
         duration = first + (m-1)*ii
+        add_first = group_add[critical_group] if groups[critical_group] >= global_output else global_add
+        compute_ii = self.spec.macro_spec.values["input_ii_cycles"]
+        vxm_ii = self.spec.native_reference_spec.vxm_service_cycles({"int32_add": adds}) if adds else 0
+        active = compute_ii + add_first + (m-1)*max(compute_ii, vxm_ii)
+        control = drain + stagger + bool(switches)*self.spec.execution["fixed_latency_cycles"]["context_switch"]
         # Reserve steady per-row demand throughout fill/drain too. This is a
         # conservative reservation and is not an extra byte/energy action.
         self.calendar.reserve(start, start+duration,
@@ -327,7 +336,7 @@ class HemisphereTiming:
         self.pipeline_free = start+duration
         return {"load_start": load_start, "load_end": load_end, "pipeline_start": start,
             "pipeline_end": self.pipeline_free, "first_row_cycles": first, "row_interval_cycles": ii,
-            "rows": m, "load_wait_for_context_until": release,
+            "rows": m, "arithmetic_cycles": active, "control_cycles": control, "load_wait_for_context_until": release,
             "pipeline_cycles": duration, "row_payload_bytes": demands,
             "writer_slots": [{"plane": t["domain"]//4, "cluster": t["domain"]%4,
                 "core": core, "writer_superlane": 19-(5*(t["domain"]%4)+core)}
@@ -340,6 +349,8 @@ class HemisphereTiming:
         return attach_timing_breakdowns({"status": "analytical_estimate", "model": "single_hem_static_waves_v2", "scope": "single_hem",
             "weight_load_overlap": self.load_overlap, "total_cycles": total, "chip_cycles": None, "time_ns": total/clock if clock is not None else None,
             "throughput_gops": useful_ops*clock/total if clock is not None else None,
+            "arithmetic_cycles": sum(w["arithmetic_cycles"] for w in waves),
+            "control_cycles": sum(w["control_cycles"] for w in waves),
             "load_elapsed_cycles_sum": sum(w["load_end"]-w["load_start"] for w in waves),
             "parameters": self.parameters, "clock": deepcopy(self.spec.native_reference_spec.parameters["clock_ghz"]),
             "resources": self.calendar.summary(),

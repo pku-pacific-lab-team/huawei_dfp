@@ -77,9 +77,9 @@ class BlockGraph:
         scratch = [0] * self.k.units
         live_bytes = [self.reserved[i] + sum(self.tensors[t]["bytes_per_unit"][i] for t in node["live_tensors"])
                       for i in range(self.k.units)]
-        cycles, macs = 0, 0
+        cycles, macs, active, control = 0, 0, 0, 0
         for label, runs, repeats in phases:
-            elapsed = 0
+            elapsed = wave_active = wave_control = 0
             for i, call in enumerate(runs):
                 if call is None:
                     continue
@@ -99,7 +99,9 @@ class BlockGraph:
                     raise ValueError(f"chip {self.rank}, unit {i}, {node['id']}, {call.kind}{call.args}: {exc}") from exc
                 if self.k.mode == "timing" and run.cycles is None:
                     raise ValueError(f"Missing local timing for {node['id']} on {self.k.arch}")
-                elapsed = max(elapsed, run.cycles or 0)
+                if (run.cycles or 0) > elapsed:
+                    elapsed = run.cycles
+                    wave_active, wave_control = run.arithmetic_cycles, run.control_cycles
                 macs += run.macs * repeats
                 scratch[i] = max(scratch[i], run.scratch + call.extra_workspace)
                 for level, req in run.private.items():
@@ -115,10 +117,12 @@ class BlockGraph:
                     else:
                         entry["count"] += row["count"] * repeats
             cycles += elapsed * repeats
+            active += wave_active * repeats
+            control += wave_control * repeats
             stages.append({"phase": label, "active_units": sum(r is not None for r in runs),
                            "repetitions": repeats, "cycles_per_wave": elapsed if self.k.mode == "timing" else None})
         self.check_node_capacity(node, [a + b for a, b in zip(live_bytes, scratch)], scratch)
-        node.update(phases=stages, useful_macs=macs, action_counts=actions,
+        node.update(arithmetic_cycles=active, control_cycles=control, phases=stages, useful_macs=macs, action_counts=actions,
                     local_compute_cycles=cycles if self.k.mode == "timing" else None,
                     scratch_per_unit=scratch, private_memory=private)
 
