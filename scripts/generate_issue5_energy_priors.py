@@ -161,6 +161,17 @@ def scaling_rules(source_logic_nm, operating_point):
             "formula": "sqrt(target_node / source_node)",
             "scaling_factor": math.sqrt(target_nm / CACTI_NODE_NM),
         },
+        "cim_array_sram": {
+            "scaling_source": CACTI_SCALING_SOURCE,
+            "source_process_nm": CIM_ARRAY_MAC_REFERENCE["source_operating_point"]["process_nm"],
+            "target_process_nm": target_nm,
+            "source_voltage_v": CIM_ARRAY_MAC_REFERENCE["source_operating_point"]["voltage_v"],
+            "independent_voltage_factor": 1.0,
+            "voltage_assumption": "Apply the CACTI below-22 nm SRAM sqrt(target_node / source_node) "
+                                  "scaling rule to scale the 7 nm SRAM-CIM array MAC reference to 12 nm.",
+            "formula": "sqrt(target_node / source_node)",
+            "scaling_factor": math.sqrt(target_nm / CIM_ARRAY_MAC_REFERENCE["source_operating_point"]["process_nm"]),
+        },
     }
 
 
@@ -267,22 +278,33 @@ def representative_srams():
 
 def source_links(records, srams, target_period_ns):
     energies = {(row["component"], row["action"]): row for row in records}
+    reg_per_bit = energies["register", "access"]["ert_energy_pj_per_access"] / 32.0
+    pe_register_bits = 8 * 2 + 8 * 1 + 32 * 2  # activation 1R+1W (16b) + weight 1R (8b) + psum 1R+1W (64b)
+    pe_register_energy = pe_register_bits * reg_per_bit
     arithmetic = {
-        "scope": "One 8x8 multiply and one 32-bit add per modeled issued INT8 MAC.",
-        "formula": "E_int8_multiply + E_int32_add",
-        "energy_pj_per_mac": (
+        "scope": "Systolic PE dynamic energy per active INT8 MAC (no M-padding): one 8x8 multiply, "
+                 "one 32-bit accumulate, and PE-internal pipeline registers (activation 8b 1R+1W, "
+                 "stationary weight 8b 1R, partial sum 32b 1R+1W = 88 register bits/MAC).",
+        "formula": "E_int8_multiply + E_int32_add + (88 / 32) * E_reg32",
+        "arithmetic_energy_pj_per_mac": (
             energies["multiplier", "access"]["ert_energy_pj_per_access"]
             + energies["accumulator", "access"]["ert_energy_pj_per_access"]
         ),
-        "excluded": "Array-local data movement and register activity. The register primitive "
-                    "is retained separately until its actions per issued MAC are known.",
+        "pe_register_bits_per_mac": pe_register_bits,
+        "pe_register_energy_pj_per_mac": pe_register_energy,
+        "energy_pj_per_mac": (
+            energies["multiplier", "access"]["ert_energy_pj_per_access"]
+            + energies["accumulator", "access"]["ert_energy_pj_per_access"]
+            + pe_register_energy
+        ),
+        "excluded": "Named SRAM banks, stream interconnects, inter-chip links, and static leakage/background power.",
     }
     links = {}
     for architecture, component in DIGITAL_MACS:
         links[coefficient_key(architecture, component, "int8_mac")] = {
             "source_ref": "source-estimates.json#/digital_mac_arithmetic",
             "source_value": arithmetic["energy_pj_per_mac"],
-            "source_use": "arithmetic_only",
+            "source_use": "systolic_pe_arithmetic_and_registers",
             "scaling_rule": "digital_logic",
             "timing": {
                 "target_period_ns": target_period_ns,
@@ -312,10 +334,10 @@ def source_links(records, srams, target_period_ns):
     links[coefficient_key("tsp_cim", "macro", "int8_mac")] = {
         "source_ref": "source-estimates.json#/cim_array_mac_reference",
         "source_value": CIM_ARRAY_MAC_REFERENCE["energy_pj_per_mac"],
-        "unit_conversion": "2 OPS/MAC / (30.3 TOPS/W)",
-        "source_use": "cim_array_mac_project_reference",
+        "unit_conversion": "2 OPS/MAC / (30.3 TOPS/W), scaled from 7 nm to 12 nm via SRAM sqrt(12/7) rule",
+        "source_use": "cim_array_mac_project_reference_sram_scaled",
         "origin": "project_reference",
-        "target_evidence": "source_operating_point",
+        "scaling_rule": "cim_array_sram",
     }
     weight_bank = srams["cim_weight_bank"]
     interpolation = weight_bank["size_interpolation"]
@@ -550,7 +572,7 @@ def write_target_drafts(output, audit, links, rules, digital_primitives):
                                origin=link["origin"], target_evidence=link["target_evidence"])
         else:
             coefficient.update(value=scaled_estimate, status="available",
-                               origin="estimator_backed", target_evidence="scaled_estimate")
+                               origin=link.get("origin", "estimator_backed"), target_evidence="scaled_estimate")
         conversions.append({
             "architecture": architecture,
             "component": coefficient["component"],

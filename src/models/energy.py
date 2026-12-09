@@ -12,6 +12,7 @@ from ..operators.energy_mapping import ACTION_FIELDS, action_selector, coefficie
 ROOT = Path(__file__).resolve().parents[2]
 ENERGY_CONFIG = ROOT / "configs" / "energy"
 PROFILE_DIR = ENERGY_CONFIG / "profiles"
+STATIC_POWER_PROFILE = ENERGY_CONFIG / "static_power.json"
 BOUNDARY_CATEGORIES = {
     "digital_mac": "compute", "vector_op": "compute", "conversion": "compute",
     "sram": "on_chip_storage", "ascend_route": "on_chip_storage", "weight_install": "on_chip_storage",
@@ -34,6 +35,24 @@ def profile_bindings(chip, step):
 
 def _read_json(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def load_static_power(architecture, path=None):
+    """Load on-chip leakage and system static background power per chip."""
+    profile_path = STATIC_POWER_PROFILE if path is None else Path(path)
+    data = _read_json(profile_path)
+    if not isinstance(data, dict) or data.get("schema_version") != 1:
+        raise ValueError(f"Incompatible static power profile: {profile_path}")
+    arch_table = data.get("architectures")
+    if not isinstance(arch_table, dict) or architecture not in arch_table:
+        raise ValueError(f"Missing static power entry for architecture {architecture}: {profile_path}")
+    entry = arch_table[architecture]
+    for key in ("onchip_leakage_w_per_chip", "system_background_w_per_chip", "total_static_w_per_chip"):
+        val = entry.get(key)
+        if type(val) not in (int, float) or not isfinite(val) or val < 0:
+            raise ValueError(f"Invalid static power value {key} for {architecture}: {profile_path}")
+    rel = profile_path.relative_to(ROOT).as_posix() if profile_path.is_relative_to(ROOT) else str(profile_path)
+    return dict(profile=rel, operating_point=data.get("operating_point"), **entry)
 
 
 def _key(row):
@@ -215,21 +234,43 @@ def summarize_decode_energy(report, clock_hz, *, profile_path=None):
     total = fsum(row["energy_pj"] for row in by_action)
     cycles = report.get("critical_path_cycles")
     power = None
+    seconds = None
     if report["mode"] == "timing" and cycles and cycles > 0 and clock_hz and isfinite(clock_hz) and clock_hz > 0:
         seconds = cycles / clock_hz
         power = dict(watts=total * 1e-12 / seconds, elapsed_seconds=seconds, elapsed_cycles=cycles,
                      clock_hz=clock_hz, scope="Modeled dynamic energy over the zero-network Decode compute critical path.")
     token_count = request["batch"] * request["decode_steps"]
+    static = load_static_power(architecture)
+    active_chips = len(report.get("chips", ()))
+    leak_w_per_chip = static["onchip_leakage_w_per_chip"]
+    leak_power_w = active_chips * leak_w_per_chip
+    leak_energy_pj = leak_power_w * seconds * 1e12 if seconds is not None else None
+    total_chip_energy_pj = total + leak_energy_pj if leak_energy_pj is not None else None
+    onchip_leakage = dict(
+        status="available" if leak_energy_pj is not None else "unavailable_without_timing",
+        profile=static["profile"],
+        operating_point=static["operating_point"],
+        active_chips=active_chips,
+        onchip_leakage_w_per_chip=leak_w_per_chip,
+        onchip_leakage_power_w=leak_power_w,
+        breakdown_w_per_chip=static["onchip_leakage_breakdown_w"],
+        elapsed_seconds=seconds,
+        modeled_onchip_leakage_energy_pj=leak_energy_pj,
+        modeled_onchip_leakage_energy_pj_per_token=leak_energy_pj / token_count if leak_energy_pj is not None else None,
+    )
     return dict(
         schema_version=1,
         status="partial" if unavailable else "available",
-        scope="Modeled dynamic subtotal across placed chips and Decode steps.",
+        scope="Modeled dynamic subtotal plus on-chip static leakage (when timed) across placed chips and Decode steps.",
         profile=path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path),
         coefficient_operating_point=profile["operating_point"],
         primary_source_family=profile["primary_source_family"],
         accounting_policy=profile["accounting_policy"],
         modeled_dynamic_energy_pj=total,
         modeled_dynamic_energy_pj_per_token=total / token_count,
+        modeled_total_chip_energy_pj=total_chip_energy_pj,
+        modeled_total_chip_energy_pj_per_token=total_chip_energy_pj / token_count if total_chip_energy_pj is not None else None,
+        onchip_leakage=onchip_leakage,
         token_count=token_count,
         average_modeled_dynamic_power=power,
         by_category_pj=dict(by_category),

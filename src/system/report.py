@@ -150,15 +150,27 @@ def publish_case(folder, pair, config, provenance, arch, model, scope, *,
         transit = totals["hop_payload_bytes"]-totals["endpoint_tx_bytes"]
         accounting.update(transit_sram_read_bytes=transit,transit_sram_write_bytes=transit,
                           c2c_frame_byte_hops=run["frame_byte_hops"])
-    energy = summarize_system_energy(r, accounting, link_traffic, cap["level"], ns)
+    energy = summarize_system_energy(r, accounting, link_traffic, cap["level"], ns, active_chips=len(rank_map))
     communication = energy["communication"]
+    static = energy["static"]
+    ee = energy["energy_efficiency"]
     accounting.update(energy_joules=communication["modeled_energy_joules"],
                       coefficient_status=communication["status"])
     row.update(chip_energy_joules=energy["chip"]["modeled_energy_joules"],
                communication_energy_joules=communication["modeled_energy_joules"],
+               dynamic_energy_joules=energy["dynamic_energy_joules"],
+               onchip_leakage_joules=static["onchip_leakage_joules"],
+               system_background_joules=static["system_background_joules"],
                modeled_energy_joules=energy["modeled_energy_joules"],
+               dynamic_energy_joules_per_token=energy["dynamic_energy_joules_per_token"],
+               dynamic_plus_leakage_joules_per_token=energy["dynamic_plus_leakage_joules_per_token"],
                modeled_energy_joules_per_token=energy["modeled_energy_joules_per_token"],
-               average_modeled_power_w=energy["average_modeled_power_w"], energy_status=energy["status"])
+               average_dynamic_power_w=energy["average_dynamic_power_w"],
+               average_modeled_power_w=energy["average_modeled_power_w"],
+               effective_tops_per_w_dynamic=ee["dynamic_tops_per_w"],
+               effective_tops_per_w_dynamic_plus_leakage=ee["dynamic_plus_leakage_tops_per_w"],
+               effective_tops_per_w_total=ee["total_tops_per_w"],
+               energy_status=energy["status"])
     case = dict(schema_version=2, summary=row, request=r["request"], placement=placement, stages=r["stages"],
                 capacity=cap, network=config, compute_and_network=run, directed_links=used_links,
                 shared_and_endpoint_resources={k:v for k,v in resources.items() if not k.startswith("link:")},

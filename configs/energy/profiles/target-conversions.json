@@ -46,6 +46,16 @@
       "voltage_assumption": "Use the CACTI below-22 nm extrapolation as implemented, with no separate voltage adjustment.",
       "formula": "sqrt(target_node / source_node)",
       "scaling_factor": 0.7385489458759964
+    },
+    "cim_array_sram": {
+      "scaling_source": "https://github.com/Accelergy-Project/accelergy-cacti-plug-in/blob/291018b12cc9cd467168973fc47528670e1480ce/cacti_wrapper.py#L222-L255",
+      "source_process_nm": 7,
+      "target_process_nm": 12,
+      "source_voltage_v": 0.8,
+      "independent_voltage_factor": 1.0,
+      "voltage_assumption": "Apply the CACTI below-22 nm SRAM sqrt(target_node / source_node) scaling rule to scale the 7 nm SRAM-CIM array MAC reference to 12 nm.",
+      "formula": "sqrt(target_node / source_node)",
+      "scaling_factor": 1.3093073414159542
     }
   },
   "digital_primitives": {
@@ -1008,8 +1018,8 @@
       "attributes": {},
       "unit": "pJ/MAC",
       "source_ref": "source-estimates.json#/digital_mac_arithmetic",
-      "source_value": 0.625075,
-      "source_use": "arithmetic_only",
+      "source_value": 1.417075,
+      "source_use": "systolic_pe_arithmetic_and_registers",
       "scaling_rule": "digital_logic",
       "timing": {
         "target_period_ns": 1.0,
@@ -1018,8 +1028,8 @@
       },
       "scaling_factor": 0.1476507375294425,
       "scaling_source": "https://github.com/Accelergy-Project/hwcomponents/blob/e67d7f10ee7210d265300d092d25e1b5f82dafba/hwcomponents/scaling/techscaling.py",
-      "scaled_estimate": 0.09229278476121627,
-      "target_value": 0.09229278476121627,
+      "scaled_estimate": 0.20923216888453475,
+      "target_value": 0.20923216888453475,
       "status": "available"
     },
     {
@@ -1029,8 +1039,8 @@
       "attributes": {},
       "unit": "pJ/MAC",
       "source_ref": "source-estimates.json#/digital_mac_arithmetic",
-      "source_value": 0.625075,
-      "source_use": "arithmetic_only",
+      "source_value": 1.417075,
+      "source_use": "systolic_pe_arithmetic_and_registers",
       "scaling_rule": "digital_logic",
       "timing": {
         "target_period_ns": 1.0,
@@ -1039,8 +1049,8 @@
       },
       "scaling_factor": 0.1476507375294425,
       "scaling_source": "https://github.com/Accelergy-Project/hwcomponents/blob/e67d7f10ee7210d265300d092d25e1b5f82dafba/hwcomponents/scaling/techscaling.py",
-      "scaled_estimate": 0.09229278476121627,
-      "target_value": 0.09229278476121627,
+      "scaled_estimate": 0.20923216888453475,
+      "target_value": 0.20923216888453475,
       "status": "available"
     },
     {
@@ -1050,8 +1060,8 @@
       "attributes": {},
       "unit": "pJ/MAC",
       "source_ref": "source-estimates.json#/digital_mac_arithmetic",
-      "source_value": 0.625075,
-      "source_use": "arithmetic_only",
+      "source_value": 1.417075,
+      "source_use": "systolic_pe_arithmetic_and_registers",
       "scaling_rule": "digital_logic",
       "timing": {
         "target_period_ns": 1.0,
@@ -1060,8 +1070,8 @@
       },
       "scaling_factor": 0.1476507375294425,
       "scaling_source": "https://github.com/Accelergy-Project/hwcomponents/blob/e67d7f10ee7210d265300d092d25e1b5f82dafba/hwcomponents/scaling/techscaling.py",
-      "scaled_estimate": 0.09229278476121627,
-      "target_value": 0.09229278476121627,
+      "scaled_estimate": 0.20923216888453475,
+      "target_value": 0.20923216888453475,
       "status": "available"
     },
     {
@@ -1072,15 +1082,15 @@
       "unit": "pJ/MAC",
       "source_ref": "source-estimates.json#/cim_array_mac_reference",
       "source_value": 0.066006600660066,
-      "unit_conversion": "2 OPS/MAC / (30.3 TOPS/W)",
-      "source_use": "cim_array_mac_project_reference",
+      "unit_conversion": "2 OPS/MAC / (30.3 TOPS/W), scaled from 7 nm to 12 nm via SRAM sqrt(12/7) rule",
+      "source_use": "cim_array_mac_project_reference_sram_scaled",
       "origin": "project_reference",
-      "target_evidence": "source_operating_point",
-      "scaling_factor": null,
-      "scaling_source": null,
-      "scaled_estimate": null,
-      "target_value": 0.066006600660066,
-      "status": "available"
+      "scaling_factor": 1.3093073414159542,
+      "scaling_source": "https://github.com/Accelergy-Project/accelergy-cacti-plug-in/blob/291018b12cc9cd467168973fc47528670e1480ce/cacti_wrapper.py#L222-L255",
+      "scaled_estimate": 0.08642292682613559,
+      "target_value": 0.08642292682613559,
+      "status": "available",
+      "scaling_rule": "cim_array_sram"
     },
     {
       "architecture": "ascend",
@@ -1763,6 +1773,25 @@
       "scaling_source": "https://github.com/Accelergy-Project/hwcomponents/blob/e67d7f10ee7210d265300d092d25e1b5f82dafba/hwcomponents/scaling/techscaling.py",
       "scaled_estimate": 0.1275702372254383,
       "target_value": 0.1275702372254383,
+      "status": "available"
+    },
+    {
+      "architecture": "tsp_cim",
+      "component": "stream",
+      "action": "transfer",
+      "attributes": {
+        "route": "weight_stream_bytes"
+      },
+      "unit": "pJ/bit",
+      "source_ref": "source-estimates.json#/stream_register_transfer",
+      "source_value": 0.009,
+      "unit_conversion": "pJ/register update / word width in bits",
+      "source_use": "single_stage_stream_register_proxy",
+      "scaling_rule": "digital_logic",
+      "scaling_factor": 0.1476507375294425,
+      "scaling_source": "https://github.com/Accelergy-Project/hwcomponents/blob/e67d7f10ee7210d265300d092d25e1b5f82dafba/hwcomponents/scaling/techscaling.py",
+      "scaled_estimate": 0.0013288566377649823,
+      "target_value": 0.0013288566377649823,
       "status": "available"
     }
   ]

@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "operating_point": {
+    "process_nm": 12,
+    "temperature_k": 350,
+    "sram_device_flavor": "itrs-hp"
+  },
+  "scaling_rules": {
+    "sram_leakage": {
+      "source_process_nm": 22,
+      "target_process_nm": 12,
+      "formula": "sqrt(target_nm / 22) * 0.79 (CACTI below-22nm FinFET leakage rule)",
+      "scaling_factor": 0.5834536672420372,
+      "source": "third_party/accelergy-cacti-plug-in/cacti_wrapper.py#L246-L247"
+    },
+    "logic_leakage": {
+      "source_process_nm": 40,
+      "target_process_nm": 12,
+      "formula": "sqrt(target_nm / 40) * 0.79 (FinFET leakage scaling proxy from Aladdin 40nm CSV)",
+      "scaling_factor": 0.4327008204290812,
+      "source": "third_party/accelergy-aladdin-plug-in/data/{multiplier,adder,reg,fp_sp_multiplier,fp_sp_adder}.csv"
+    }
+  },
+  "architectures": {
+    "ascend": {
+      "onchip_leakage_w_per_chip": 6.758773861689831,
+      "onchip_leakage_breakdown_w": {
+        "sram": {
+          "l2_32mib": 2.361611335201427,
+          "l1_32x1mib": 2.361611335201427,
+          "ub_32x256kib": 0.5907351690092179,
+          "l0_32x384kib": 0.8861027535138267
+        },
+        "logic": {
+          "cube_131072_pe": 0.5039124367949676,
+          "vector_2048_lanes": 0.05480083196996482
+        }
+      },
+      "system_background_w_per_chip": 68.24122613831017,
+      "total_static_w_per_chip": 75.0,
+      "system_background_basis": {
+        "origin": "literature_proxy",
+        "anchor_total_idle_w_per_chip": 75.0,
+        "reference_tdp_w_per_chip": 310.0,
+        "includes": "Residual chip/board idle floor outside modeled on-chip SRAM+Cube+Vector leakage: 4x HBM2 stack standby/refresh + PHY/controller, clock tree/PLL, HCCS/PCIe SerDes standby, and SoC/VR uncore.",
+        "excludes": "Active dynamic compute/memory/link switching energy and already-modeled on-chip SRAM+logic leakage.",
+        "sources": [
+          "Huawei Communications of HUAWEI RESEARCH (June 2022) & Ascend 910 official spec: 310 W TDP.",
+          "Public Ascend 910/910A/910B npu-smi idle telemetry (~70-97 W/chip); conservative 75 W/chip (~24.2% TDP) total idle floor."
+        ]
+      }
+    },
+    "tpu": {
+      "onchip_leakage_w_per_chip": 12.418583493965753,
+      "onchip_leakage_breakdown_w": {
+        "sram": {
+          "cmem_128mib": 9.444055514584685,
+          "vmem_2x16mib": 2.361013878646171
+        },
+        "logic": {
+          "mxu_131072_pe": 0.5039124367949676,
+          "vector_4096_lanes": 0.10960166393992964
+        }
+      },
+      "system_background_w_per_chip": 52.581416506034247,
+      "total_static_w_per_chip": 65.0,
+      "system_background_basis": {
+        "origin": "literature_proxy",
+        "anchor_total_idle_w_per_chip": 65.0,
+        "reference_tdp_w_per_chip": 192.0,
+        "includes": "Residual chip/package idle floor outside modeled on-chip CMEM/VMEM+MXU+VPU leakage: 4x HBM2 stack standby/refresh + PHY/controller, clock tree/PLL, ICI SerDes standby, and uncore/VR.",
+        "excludes": "Active dynamic compute/memory/link switching energy and already-modeled on-chip SRAM+logic leakage.",
+        "sources": [
+          "Jouppi et al., ISCA 2023 (arXiv:2304.01433) Table 4: TPU v4 measured power 90 W min / 170 W mean / 192 W max.",
+          "Jouppi et al., ISCA 2021 (TPU v4i): 55 W published chip idle power (1 TensorCore, 16 GB HBM2, 175 W TDP); full TPU v4 (2 TensorCores, 32 GB HBM2) anchored at 65 W/chip between 55 W idle and 90 W min-active."
+        ]
+      }
+    },
+    "tsp": {
+      "onchip_leakage_w_per_chip": 17.947703686573562,
+      "onchip_leakage_breakdown_w": {
+        "sram": {
+          "mem_220mb": 16.235975241664377
+        },
+        "logic": {
+          "mxm_409600_pe": 1.5747263649842735,
+          "vxm_5120_lanes": 0.13700207992491203
+        }
+      },
+      "system_background_w_per_chip": 37.052296313426438,
+      "total_static_w_per_chip": 55.0,
+      "system_background_basis": {
+        "origin": "literature_proxy",
+        "anchor_total_idle_w_per_chip": 55.0,
+        "reference_tdp_w_per_chip": 215.0,
+        "includes": "Residual chip/card idle floor outside modeled on-chip 220 MB MEM+MXM+VXM leakage: deterministic clock tree/PLL, 11-link C2C electrical SerDes standby, VLIW/SXM control uncore, and board VR.",
+        "excludes": "Cross-rack 100G AOC optical transceiver always-on power (already amortized in configs/energy/interconnect.json) and modeled on-chip SRAM+logic leakage.",
+        "sources": [
+          "GroqChip 1 / GroqCard public specs: 215 W chip TDP (185 W typical), 275 W card TDP (240 W typical); no official standalone idle wattage published.",
+          "Conservative 55 W/chip (~25.6% chip TDP, aligned with datacenter ASIC idle ratio of Ascend 910 ~24% and TPU v4i ~31%)."
+        ]
+      }
+    },
+    "tsp_cim": {
+      "onchip_leakage_w_per_chip": 17.821662452625418,
+      "onchip_leakage_breakdown_w": {
+        "sram": {
+          "mem_220mb": 16.235975241664377,
+          "cim_macro_12_8mb": 0.9260576606465615,
+          "cim_result_buffer_1600x768b": 0.08663120051209768
+        },
+        "logic": {
+          "cim_macro_periphery_6400": 0.4359962698774691,
+          "vxm_5120_lanes": 0.13700207992491203
+        }
+      },
+      "system_background_w_per_chip": 37.052296313426438,
+      "total_static_w_per_chip": 54.873958766051856,
+      "system_background_basis": {
+        "origin": "literature_proxy",
+        "anchor_total_idle_w_per_chip": 54.873958766051856,
+        "reference_tdp_w_per_chip": 215.0,
+        "includes": "Identical TSP platform residual background (clock tree/PLL, C2C SerDes standby, uncore/VR) paired with CIM-TSP on-chip leakage (220 MB MEM + 12.8 MB CIM Macro SRAM + 1600x768 B result buffers + CIM periphery + VXM).",
+        "excludes": "Cross-rack 100G AOC optical transceiver always-on power (already amortized in configs/energy/interconnect.json) and modeled on-chip SRAM+logic leakage.",
+        "sources": [
+          "Shared TSP platform residual background (37.052 W/chip) for apples-to-apples comparison with native TSP; on-chip leakage modeled via CACTI 22nm itrs-hp @ 350K + Aladdin 40nm scaled to 12nm."
+        ]
+      }
+    }
+  }
+}

@@ -183,14 +183,14 @@
       "attributes": {},
       "unit": "pJ/MAC",
       "boundary": "cim_mac",
-      "value": 0.066006600660066,
+      "value": 0.08642292682613559,
       "status": "available",
       "input_bases": [
         "padded"
       ],
       "derivation_ref": "target-conversions.json#/rows/45",
       "origin": "project_reference",
-      "target_evidence": "source_operating_point"
+      "target_evidence": "scaled_estimate"
     },
     {
       "component": "cim_result_buffer",
@@ -377,6 +377,23 @@
         "modeled_internal"
       ],
       "derivation_ref": "target-conversions.json#/rows/79",
+      "origin": "estimator_backed",
+      "target_evidence": "scaled_estimate"
+    },
+    {
+      "component": "stream",
+      "action": "transfer",
+      "attributes": {
+        "route": "weight_stream_bytes"
+      },
+      "unit": "pJ/bit",
+      "boundary": "stream",
+      "value": 0.0013288566377649823,
+      "status": "available",
+      "input_bases": [
+        "padded"
+      ],
+      "derivation_ref": "target-conversions.json#/rows/81",
       "origin": "estimator_backed",
       "target_evidence": "scaled_estimate"
     }

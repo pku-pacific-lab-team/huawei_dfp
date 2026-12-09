@@ -87,7 +87,7 @@ def simulate_hemisphere(spec, M, K, N, order, *, mode, hemisphere, tile_m,
         "tiles", "program_bytes", "context_programs", "context_switches", "program_wordlines",
         "cross_macro_k_adds", "cross_tile_k_adds", "mem_read_weight_bytes",
         "mem_read_activation_bytes", "mem_read_psum_bytes", "mem_write_psum_bytes",
-        "mem_write_final_bytes", "activation_stream_bytes", "psum_stream_bytes", "write_stream_bytes",
+        "mem_write_final_bytes", "weight_stream_bytes", "activation_stream_bytes", "psum_stream_bytes", "write_stream_bytes",
         "result_buffer_write_bytes", "result_buffer_read_bytes")})
     switch_away, schedules, per_domain = {}, [], [Counter() for _ in range(domains)]
     psum_progress = {}
@@ -128,7 +128,9 @@ def simulate_hemisphere(spec, M, K, N, order, *, mode, hemisphere, tile_m,
             # within-tile K reduction, before cross-tile accumulation.
             counts["result_buffer_write_bytes"] += output_bytes
             counts["result_buffer_read_bytes"] += output_bytes
-            counts["mem_read_weight_bytes"] += len(programs) * spec.macro_spec.context_bytes
+            weight_bytes = len(programs) * spec.macro_spec.context_bytes
+            counts["mem_read_weight_bytes"] += weight_bytes
+            counts["weight_stream_bytes"] += align_up(weight_bytes, native.stream_width_bytes)
             counts["mem_read_activation_bytes"] += m * align_up(k, spec.core.k)
             counts["mem_read_psum_bytes"] += output_bytes if ks else 0
             counts["mem_write_final_bytes" if ks+k == K else "mem_write_psum_bytes"] += output_bytes
@@ -160,7 +162,7 @@ def simulate_hemisphere(spec, M, K, N, order, *, mode, hemisphere, tile_m,
             actions[name] = {"count": count, "unit": "byte", "scope": "single_hem",
                              "basis": "INT32 output payload after within-tile K reduction"}
             continue
-        shared = name.startswith(("mem_", "activation_stream", "psum_stream", "write_stream"))
+        shared = name.startswith(("mem_", "weight_stream", "activation_stream", "psum_stream", "write_stream"))
         logical = name == "useful_mac" or name.startswith(("logical_", "cross_"))
         actions[name] = {"count": count, "unit": "byte" if name.endswith("bytes") else
             "MAC" if name.endswith("mac") else "add" if name.endswith("adds") else units.get(name,"count"),

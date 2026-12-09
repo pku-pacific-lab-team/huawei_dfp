@@ -167,10 +167,13 @@
     }
   },
   "digital_mac_arithmetic": {
-    "scope": "One 8x8 multiply and one 32-bit add per modeled issued INT8 MAC.",
-    "formula": "E_int8_multiply + E_int32_add",
-    "energy_pj_per_mac": 0.625075,
-    "excluded": "Array-local data movement and register activity. The register primitive is retained separately until its actions per issued MAC are known."
+    "scope": "Systolic PE dynamic energy per active INT8 MAC (no M-padding): one 8x8 multiply, one 32-bit accumulate, and PE-internal pipeline registers (activation 8b 1R+1W, stationary weight 8b 1R, partial sum 32b 1R+1W = 88 register bits/MAC).",
+    "formula": "E_int8_multiply + E_int32_add + (88 / 32) * E_reg32",
+    "arithmetic_energy_pj_per_mac": 0.625075,
+    "pe_register_bits_per_mac": 88,
+    "pe_register_energy_pj_per_mac": 0.7919999999999999,
+    "energy_pj_per_mac": 1.417075,
+    "excluded": "Named SRAM banks, stream interconnects, inter-chip links, and static leakage/background power."
   },
   "vector_operations": {
     "int32_add": {
@@ -1000,7 +1003,7 @@
     "ops_per_mac": 2,
     "energy_pj_per_mac": 0.066006600660066,
     "scope": "CIM INT8 array MAC only, as declared by the Qwen3 FFN source profile.",
-    "assumption": "Use the Qwen3 FFN project-selected value at its source conditions. Corsair 6 nm silicon is context for that choice. Readout and weight programming retain their separate energy coefficients."
+    "assumption": "Use the Qwen3 FFN 7 nm project-selected value (30.3 TOPS/W) and scale to 12 nm using the CACTI below-22 nm SRAM sqrt(target_node / source_node) rule. Readout and weight programming retain their separate energy coefficients."
   },
   "cim_system_cross_check": {
     "source": "https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/13a69e1d85785c55f7140283584cafcb12580928/docs/public/dfp_system_evaluation_20261111.md#L188",

@@ -31,6 +31,8 @@ class SingleCoreTest(unittest.TestCase):
         r = AscendSimulator(spec(False)).simulate(workload(17, 33, 15))
         self.assertEqual(r["counts"]["useful_ops"], 2 * 17 * 33 * 15)
         self.assertEqual(r["counts"]["executed_padded_ops"], 2 * 32 * 64 * 16)
+        self.assertEqual(r["counts"]["active_cube_mac"], 17 * 64 * 16)
+        self.assertEqual(r["action_counts"]["active_cube_mac"]["count"], 17 * 64 * 16)
         self.assertEqual(r["stages"]["l2_to_l1"]["bytes"], 3072)
         self.assertEqual(r["stages"]["ub_to_hbm"]["bytes"], 2048)
         self.assertEqual(r["counts"]["logical_output_bytes"], 1020)
@@ -46,7 +48,7 @@ class SingleCoreTest(unittest.TestCase):
         self.assertNotIn("events", r)
         for action, count in r["action_counts"].items():
             self.assertEqual(count["scope"], "core")
-            self.assertEqual(count["count"], r["counts"]["cube_mac"] if action == "cube_mac" else r["stages"][{"hbm_read_bytes": "hbm_to_l2", "hbm_write_bytes": "ub_to_hbm", "l2_read_bytes": "l2_to_l1", "l2_fill_bytes": "l2_fill"}.get(action, action)]["bytes"])
+            self.assertEqual(count["count"], r["counts"][action] if action in {"cube_mac", "active_cube_mac"} else r["stages"][{"hbm_read_bytes": "hbm_to_l2", "hbm_write_bytes": "ub_to_hbm", "l2_read_bytes": "l2_to_l1", "l2_fill_bytes": "l2_fill"}.get(action, action)]["bytes"])
         for name, entry in r["memory"].items():
             if name == "hbm":
                 self.assertLessEqual(entry["padded_footprint_bytes"], entry["usable_bytes"])

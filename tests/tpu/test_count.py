@@ -59,6 +59,7 @@ class TPUCountTest(unittest.TestCase):
         self.assertEqual(r["memory"]["hbm"]["logical_footprint_bytes"], 134)
         self.assertEqual(c["executed_padded_ops"], 2 * 5 * 256 * 256)
         self.assertEqual(a["matrix_mac"]["count"], 5 * 256 * 256)
+        self.assertEqual(a["active_matrix_mac"]["count"], 3 * 256 * 256)
 
     def test_k_blocking_changes_psum_actions_only(self):
         sim = TPUSimulator(spec())
@@ -111,7 +112,10 @@ class TPUCountTest(unittest.TestCase):
         self.assertNotIn("events", r)
         for name, action in r["action_counts"].items():
             self.assertEqual(action["scope"], "single_tensorcore")
-            self.assertEqual(action["basis"], "padded_arithmetic" if name == "matrix_mac" else "logical_payload")
+            expected_basis = ("padded_arithmetic" if name == "matrix_mac"
+                              else "active_m_padded_kn_arithmetic" if name == "active_matrix_mac"
+                              else "logical_payload")
+            self.assertEqual(action["basis"], expected_basis)
         json.dumps(r, allow_nan=False)
 
     def test_chip_geometry_does_not_scale_single_tensorcore_counts(self):

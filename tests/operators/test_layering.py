@@ -53,8 +53,10 @@ class LayeringTest(unittest.TestCase):
         cases = json.loads(BASELINE.read_text(encoding="utf-8"))["api_cases"]
         self.assertEqual(len(cases), 64)
         later_counts = {
+            "ascend": {"active_cube_mac"},
+            "tpu": {"active_matrix_mac"},
             "tsp": {"mxm_psum_add_ops", "lw_register_write_bytes"},
-            "tsp_cim": {"result_buffer_read_bytes", "result_buffer_write_bytes"},
+            "tsp_cim": {"result_buffer_read_bytes", "result_buffer_write_bytes", "weight_stream_bytes"},
         }
         for case in cases:
             arch, operation, mode = case["architecture"], case["operation"], case["mode"]
