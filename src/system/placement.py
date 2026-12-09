@@ -6,7 +6,7 @@ from ..models.block_graph import BlockCapacityError, widths
 from ..models.config import DecodeRequest, load_model
 from ..models.configuration import model_configuration
 from ..models.decoder_kernels import DecoderKernels
-from ..models.deepseek_placement import compact_tsp_stages, simulated_layers
+from ..models.deepseek_placement import compact_tsp_stages, simulated_layers, uniform_stages
 from ..models.llama_block import tp_layout
 from ..models.llama_model import ModelProfiles, resident
 from ..models.llama_placement import uniform_plan
@@ -41,6 +41,20 @@ def compact_full_stages(model, arch):
         owners = [int(i >= 5) for i in range(c["n_routed_experts"])]
     return [dict(layers=[0, layers], chips=chips, attention_chips=chips[:1],
                  expert_groups=groups, expert_owners=owners, shared_group=len(groups) - 1)]
+
+
+def high_compute_stages(model, arch, *, backbone=False):
+    """Single-domain high-compute placements (Scheme B) for Ascend and TPU; native compact for TSP/CIM."""
+    if arch in ("tsp", "tsp_cim"):
+        return None if backbone else compact_full_stages(model, arch)
+    c = load_model(model)
+    if model == "llama3_70b":
+        # 64 chips = 1 Ascend RoCE leaf (8 servers x 8) / 1 TPU 4x4x4 electrical ICI cube,
+        # matching the 64 query heads of LLaMA3-70B without cross-leaf/cross-cube hops.
+        return uniform_plan(c["num_hidden_layers"], 1, 64)
+    # DeepSeek-R1: 64 chips (PP=1, TP=64, EP=16, ETP=4) fits inside 1 Ascend leaf / 1 TPU cube
+    # for both Backbone (4 MoE layers) and Full (61 layers) at the compute/communication sweet spot.
+    return uniform_stages(c, arch, pp=1, tp=64, ep=16, etp=4, backbone=backbone)
 
 
 def place(report, config, override=None, chip_budget=None):

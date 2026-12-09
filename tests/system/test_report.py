@@ -1,6 +1,8 @@
 from collections import Counter
+from contextlib import redirect_stderr
 from copy import deepcopy
 from dataclasses import asdict
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -15,7 +17,7 @@ from src.models.deepseek_model import run_deepseek_model
 from src.models.llama_model import run_llama_model
 from src.runtime.model_cli import write_model_reports
 from src.system.deepseek_minimum import resident_lower_bound
-from src.system.placement import compact_full_stages
+from src.system.placement import compact_full_stages, high_compute_stages
 from src.system.report import check_pair, sha, snapshot
 from src.system.topology import load_config
 
@@ -236,3 +238,57 @@ class ReportTests(unittest.TestCase):
         verdict = audit(folder, "tsp", "llama3_70b", "full")
         self.assertEqual(verdict["status"], "missing_parameters")
         self.assertIsNone(verdict["minimum_active_chips"])
+
+    def test_latency_only_uniform_parallelism_plan_and_high_compute_preset(self):
+        # 1. Uniform --pp/--tp override with --latency-only
+        folder = run_models([
+            "--system", "--backbone", "--arch", "ascend", "--model", "llama3_70b",
+            "--pp", "1", "--tp", "4", "--latency-only",
+            "--output-dir", str(self.root / "latency_only"),
+        ])
+        case = json.loads((folder / "ascend" / "llama3_70b" / "system.json").read_bytes())
+        summary = case["summary"]
+        self.assertEqual(summary["active_chips"], 4)
+        self.assertIsNone(case["energy"])
+        self.assertNotIn("modeled_energy_joules", summary)
+        self.assertNotIn("energy_joules", case["action_counts"])
+        expected_comm = summary["added_us_per_step"] / summary["system_us_per_step"]
+        self.assertAlmostEqual(summary["comm_overhead_fraction"], expected_comm)
+        self.assertTrue((folder / "summary.csv").is_file())
+        self.assertTrue((folder / "latency.svg").is_file())
+        # 2. Explicit --plan JSON override with --latency-only
+        plan_path = self.root / "plan_tpu_tp4.json"
+        plan_path.write_text(json.dumps([{"layers": [0, 80], "chips": [0, 1, 2, 3]}]), encoding="utf-8")
+        plan_folder = run_models([
+            "--system", "--backbone", "--arch", "tpu", "--model", "llama3_70b",
+            "--plan", str(plan_path), "--latency-only",
+            "--output-dir", str(self.root / "latency_plan"),
+        ])
+        plan_case = json.loads((plan_folder / "tpu" / "llama3_70b" / "system.json").read_bytes())
+        self.assertEqual(plan_case["summary"]["active_chips"], 4)
+        self.assertIsNone(plan_case["energy"])
+        # 3. high_compute_stages preset invariants
+        for arch in ("ascend", "tpu"):
+            llama_stages = high_compute_stages("llama3_70b", arch, backbone=True)
+            self.assertEqual(len(llama_stages), 1)
+            self.assertEqual(len(llama_stages[0]["chips"]), 64)
+            ds_stages = high_compute_stages("deepseek_r1", arch, backbone=True)
+            self.assertEqual(len(ds_stages), 1)
+            self.assertEqual(len(ds_stages[0]["chips"]), 64)
+            self.assertEqual(len(ds_stages[0]["attention_chips"]), 64)
+            self.assertEqual(len(ds_stages[0]["expert_groups"]), 16)
+            self.assertTrue(all(len(g) == 4 for g in ds_stages[0]["expert_groups"]))
+        for arch in ("tsp", "tsp_cim"):
+            self.assertIsNone(high_compute_stages("llama3_70b", arch, backbone=True))
+            self.assertEqual(high_compute_stages("llama3_70b", arch, backbone=False),
+                             compact_full_stages("llama3_70b", arch))
+        # 4. Invalid CLI option combinations fail cleanly
+        for bad_args in (
+            ["--latency-only"],
+            ["--system", "--arch", "ascend", "--model", "llama3_70b", "--ep", "4"],
+            ["--system", "--arch", "ascend", "--model", "llama3_70b", "--plan", str(plan_path), "--tp", "4"],
+            ["--system", "--placement-profile", "high_compute", "--input-dir", str(self.input.parent)],
+            ["--system", "--tp", "4"],
+        ):
+            with self.subTest(bad_args=bad_args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                run_models(bad_args)
