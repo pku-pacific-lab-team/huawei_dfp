@@ -746,7 +746,7 @@
           "mem"
         ],
         [
-          "tsp_cim",
+          "cim_tsp",
           "mem"
         ]
       ],
@@ -817,7 +817,7 @@
     "cim_result_buffer": {
       "coefficient_components": [
         [
-          "tsp_cim",
+          "cim_tsp",
           "cim_result_buffer"
         ]
       ],

@@ -22,9 +22,9 @@ class ProjectionCLITest(unittest.TestCase):
             cfg = copy.deepcopy(load_block_execution().config)
             cfg["parameters"]["to_int8_cost"]["value"] = 30
             profile.write_text(json.dumps(cfg), encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
-                options = ["--mem-slices", "0", "1", "2", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "tsp_cim"} else []
-                if arch == "tsp_cim":
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
+                options = ["--mem-slices", "0", "1", "2", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "cim_tsp"} else []
+                if arch == "cim_tsp":
                     options += ["--hemisphere", "1"]
                 for kind in KINDS:
                     proc = self.invoke(arch, folder, "--workload", f"operators/{kind}.json", "--block-config", str(profile),
@@ -38,7 +38,7 @@ class ProjectionCLITest(unittest.TestCase):
                     self.assertEqual(len(summary["operator"]["outputs"]), 3 if kind == "qkv_projection" else 1)
                     if options:
                         self.assertEqual(r["memory"]["lifetime_validation"]["reserved_bytes"], 18)
-                    if arch == "tsp_cim":
+                    if arch == "cim_tsp":
                         self.assertEqual(r["boundary"]["selected_hemisphere"], 1)
 
     def test_invalid_shapes_options_and_profiles_preserve_outputs(self):
@@ -49,7 +49,7 @@ class ProjectionCLITest(unittest.TestCase):
             cfg = config("qkv_projection")
             cfg["query_heads"] = 3
             bad.write_text(json.dumps(cfg), encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
                 for args in (["--workload", str(bad)],
                              ["--workload", "operators/rmsnorm_int8.json", "--block-config", str(bad)],
                              ["--workload", "operators/qkv_projection.json", "--attention-config", str(bad)],

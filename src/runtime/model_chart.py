@@ -7,7 +7,7 @@ from xml.sax.saxutils import escape
 
 
 
-ARCHITECTURES = {"ascend": "Ascend", "tpu": "TPU", "tsp": "TSP", "tsp_cim": "TSP-CIM"}
+ARCHITECTURES = {"ascend": "Ascend", "tpu": "TPU", "tsp": "TSP", "cim_tsp": "CIM-TSP"}
 MODELS = {"llama3_70b": ("LLaMA3-70B", "#2465a8"), "deepseek_r1": ("DeepSeek-R1", "#c45c21")}
 
 

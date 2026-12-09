@@ -33,9 +33,9 @@
 
 ## 系统级互联与容量（Issue #6）
 
-系统层读取同一请求的计算 DAG 与通信事件，每个 rank 沿用绑定的本地 profile 和架构时钟。下表给出默认请求的活跃片数和网络放置。TSP-CIM 沿用原生 TSP 的物理网络、分片和路由。两者分别使用本架构的片内算子周期、工作区和半片峰值验算容量与时延。
+系统层读取同一请求的计算 DAG 与通信事件，每个 rank 沿用绑定的本地 profile 和架构时钟。下表给出默认请求的活跃片数和网络放置。CIM-TSP 沿用原生 TSP 的物理网络、分片和路由。两者分别使用本架构的片内算子周期、工作区和半片峰值验算容量与时延。
 
-| 模型 | Ascend 910 | TPU v4 | TSP | TSP-CIM |
+| 模型 | Ascend 910 | TPU v4 | TSP | CIM-TSP |
 | --- | --- | --- | --- | --- |
 | LLaMA backbone | 3 片同 HCCS 组，2 次 PP/步 | 3 片占 4 槽，2 次单跳 ICI | PP80 × TP4，320 片，40 个八片节点，160 次归约与 79 次 PP/步 | 同一 320 片网络 |
 | DeepSeek backbone | 2 片同组，1 次 PP/步，专家本地 | 2 片占 4 槽，1 次单跳 ICI | 第 30–33 层，256 片活跃，四层各占一架。每层一个八片 Attention 节点、七个八片专家节点。每步 3 次层间 PP | 同一 256 片放置和网络 |
@@ -49,9 +49,9 @@
 | 模型与架构 | 默认选择与理由 | 主要通信代价 |
 | --- | --- | --- |
 | LLaMA，Ascend / TPU | 整模和 backbone 都把 80 层分成 27、27、26 层，每段一片。在 HBM 总量下界 3 片上即可容纳本段完整层，KV 随层留在该片。 | 每步两次 PP 激活交接，整模两步之间另有 token 回传。 |
-| LLaMA，TSP / TSP-CIM | 单片 SRAM 容不下一层。按连续 Q 头和 FFN 列做 TP，每片保留本地 Q 头依赖的 KV 头。中间层 TP4 达到容量下界，整模首尾还要放词嵌入和词表投影，分别扩到 TP9。 | 每层的注意力输出和 FFN 输出各有一次 INT32 归约。整模首尾片组相邻，内部 TP4 从八片节点边界起排。 |
+| LLaMA，TSP / CIM-TSP | 单片 SRAM 容不下一层。按连续 Q 头和 FFN 列做 TP，每片保留本地 Q 头依赖的 KV 头。中间层 TP4 达到容量下界，整模首尾还要放词嵌入和词表投影，分别扩到 TP9。 | 每层的注意力输出和 FFN 输出各有一次 INT32 归约。整模首尾片组相邻，内部 TP4 从八片节点边界起排。 |
 | DeepSeek，Ascend / TPU | 四层 backbone 做 PP2，每片持两层和该段全部专家。整模用 PP1，一片承载注意力和长上下文 MLA 缓存，避免跨注意力片复制缓存。Ascend 按双片组分担专家，TPU 利用注意力片余量放 5 个路由专家，其余专家随共享专家放在 19 片组。两种放置分别达到 22、20 片的 HBM 下界。 | Backbone 每步只跨片交接一次。整模把激活发送到命中的专家分片，组内归约后把结果送回注意力片。 |
-| DeepSeek，TSP / TSP-CIM | 长上下文缓存限制每段层数。普通 MoE 层用 TP4 运行注意力，另用 50 片按不同组宽拆专家列，让 256 个路由专家和 1 个共享专家全部驻留。四层评估单独采用 TP8 注意力节点及七个八片专家组，每层 64 片。专家分派和返回在同架完成，组内归约在同一节点完成。 | 每个注意力片持一份 MLA 缓存。路由命中哪几个专家组决定分派、组内归约和返回的物理路径。 |
+| DeepSeek，TSP / CIM-TSP | 长上下文缓存限制每段层数。普通 MoE 层用 TP4 运行注意力，另用 50 片按不同组宽拆专家列，让 256 个路由专家和 1 个共享专家全部驻留。四层评估单独采用 TP8 注意力节点及七个八片专家组，每层 64 片。专家分派和返回在同架完成，组内归约在同一节点完成。 | 每个注意力片持一份 MLA 缓存。路由命中哪几个专家组决定分派、组内归约和返回的物理路径。 |
 
 按注意力头、前馈矩阵列分片并在输出端归约，可参照 Megatron-LM §3。注意力 TP 与 MoE 专家并行的实机推理实例见 DeepSeek-V3 §3.4.2，其 H800 集群还采用了数据并行和冗余专家。本工程针对 batch 1、专家单份驻留和四种目标架构，具体的 PP 边界、组宽及最少片数由本工程容量计算与回放给出。[Megatron-LM](https://arxiv.org/pdf/1909.08053) · [DeepSeek-V3 技术报告](https://arxiv.org/pdf/2412.19437)
 
@@ -63,13 +63,13 @@ DeepSeek 在两种 TSP 上的每个 MoE 层将 50 片依次分成 16/8/8/8/8/1/1
 
 **合成专家路由。** 每层每步用可复现的随机种子独立生成 512 个候选。每个候选从 8 个逻辑组抽 4 组，再从这些组中无放回抽 8 个专家。按 TSP 参考放置将命中至多 3 个物理专家组的候选划为集中，至少 5 个的划为分散。各档按跨架端点有效载荷排序，在最低和最高四分位中分别抽样，种子为 0–3。计量包括路由专家向每个远架分片交付的一份 INT8 激活，以及从远架首片返回的一份 FP32 结果。共享专家固定执行，单列在仿真中。此处跨架字节只计源宿机架不同的交付，不按网络路径重复计跳。若全层都在一架，两档在该层的跨架字节同为零。Ascend 与 TPU 回放在 TSP 参考放置上标记的轨迹，情景名称只描述 TSP 的位置关系。四情景的运行频率不作业务假设。[实现及报告字段](src/system/spread.py)
 
-Ascend 和 TPU 的 `endpoint_gbps` 按芯片的发送和接收方向分别共享。每个包在首跳预约发送带宽，在末跳预约接收带宽，预约持续到该跳发完。各包按其链路与端点中较低的标称速率预约，剩余额度充足时允许并发。有效载荷总速率上限为 `endpoint_gbps × efficiency`。例如默认 Ascend 同片向两个 HCCS 邻居发送时，共享 24 GB/s 的有效发送带宽。TSP 与 TSP-CIM 按物理端口方向预约，同时受下文的片上 SRAM 带宽约束。
+Ascend 和 TPU 的 `endpoint_gbps` 按芯片的发送和接收方向分别共享。每个包在首跳预约发送带宽，在末跳预约接收带宽，预约持续到该跳发完。各包按其链路与端点中较低的标称速率预约，剩余额度充足时允许并发。有效载荷总速率上限为 `endpoint_gbps × efficiency`。例如默认 Ascend 同片向两个 HCCS 邻居发送时，共享 24 GB/s 的有效发送带宽。TSP 与 CIM-TSP 按物理端口方向预约，同时受下文的片上 SRAM 带宽约束。
 
 **Ascend 910。** 每台服务器八片，四片组内全连 HCCS，同服务器跨组走共享 PCIe。跨服务器从每颗 NPU 的独立 100 Gbit/s 全双工 RoCE 口进入接入交换机。中心情景每八台服务器共用一个 leaf，各 leaf 用四个 100 Gbit/s 上行连接四个 spine。跨 leaf 按源、目的片号固定选一条等价路径。每 NPU 直出取自实测集群。HCCS 30 GB/s、PCIe 32 GB/s 取自华为图 23，与 ATC 2025 附录 A 正文一致。该附录表 7 将两项服务器内链路速率对调。跨组 PCIe 按同一总线仲裁，leaf 数量及上行配比按工程部署设定。本次最大 Ascend 放置用三台服务器，实际只经过一个 leaf。[华为图 23](https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=117) · [实测集群图 16 和表 7](https://www.usenix.org/system/files/atc25-zhou.pdf#page=21)
 
 **TPU v4。** 小切片为 mesh，完整 cube 及其扩展为规则 torus，沿长维优先路由，等长轴按 X、Y、Z 排序。torus 半圈等距时按源坐标奇偶选方向，绕回前后使用不同虚通道。将维度顺序推广到小 mesh 是本工程的假设。ICI 标称每向 50 GB/s，数据可按假定的 256 B 片段流水通过各跳。为每条有向虚通道分配 64 KiB 信用窗口，入跳开始时为整包扣信用，下游出跳发完后再经一跳传播时间归还；目的片把数据放入端点缓冲后归还。信用耗尽会推迟发送。本场景覆盖单 pod 的健康切片，最多 4,096 片，跨 pod 需要另建网络。[Google NSDI 2024，§2.3、§3.5、§4.1](https://www.usenix.org/system/files/nsdi24-zu.pdf)
 
-**TSP 与 TSP-CIM。** Decode 默认选图 6(b) 的八片环，每个相邻方向三条物理线。图 6(a) 的全互联用作八片归约参考，配置项 `layout.local_topology` 支持 `ring3` 和 `clique`。九节点一架，节点对双线相连，最末节点热备，不承担计算或中转。各架在活跃端口预算内，为每个其他机架分配相同条数的链路，剩余端口闲置。源、目的同节点或同架时，路由留在相应范围内。每架 8 个活跃节点各剩 16 个对外端口，共 128 个。50 架时每架到另外 49 架各布 2 条线，占 98 个端口，满足预算。架内短距电缆和跨架有源光缆有论文依据，具体端口配对为可复算的工程构造。TSP-CIM 沿用相同端口、线速和布线是本项目的对照假设，其芯片和整机仍缺少实物测量。报告在 `acceptance.json` 记录基线路由实际走过的最大跳数。DeepSeek 整模在两种 TSP 上均观察到 8 跳，包含推理环和调度选定的路径。论文所述五跳直径对应其指定拓扑的最短路。[Groq ISCA 2022 图 6、§2.3、§4](https://doi.org/10.1145/3470496.3527405)
+**TSP 与 CIM-TSP。** Decode 默认选图 6(b) 的八片环，每个相邻方向三条物理线。图 6(a) 的全互联用作八片归约参考，配置项 `layout.local_topology` 支持 `ring3` 和 `clique`。九节点一架，节点对双线相连，最末节点热备，不承担计算或中转。各架在活跃端口预算内，为每个其他机架分配相同条数的链路，剩余端口闲置。源、目的同节点或同架时，路由留在相应范围内。每架 8 个活跃节点各剩 16 个对外端口，共 128 个。50 架时每架到另外 49 架各布 2 条线，占 98 个端口，满足预算。架内短距电缆和跨架有源光缆有论文依据，具体端口配对为可复算的工程构造。CIM-TSP 沿用相同端口、线速和布线是本项目的对照假设，其芯片和整机仍缺少实物测量。报告在 `acceptance.json` 记录基线路由实际走过的最大跳数。DeepSeek 整模在两种 TSP 上均观察到 8 跳，包含推理环和调度选定的路径。论文所述五跳直径对应其指定拓扑的最短路。[Groq ISCA 2022 图 6、§2.3、§4](https://doi.org/10.1145/3470496.3527405)
 
 TSP 每条物理链路、每个端口方向独立预约。发送不超过 8 KiB 的张量走一条最短路。更大的张量最多分三条互不共享物理线的路径，候选至多比最短路多一跳。每条路径上的数据按向量边界分割，同一块向量按序发完。节点内全互联的两轮归约已按对端分散，不再对每一对额外分流。静态调度通过确定性的离线事件排序生成；端口选择和分块是工程调度策略。320 B 向量按 328 B C2C 帧计费，短尾补齐，SRAM 按有效载荷预留。取 12.5 GB/s 线速，用 RealScale 的单跳 600 ns 示例确定首个满向量的情景时延，其中 26.24 ns 为序列化，余下 573.76 ns 合并固定管线与传播时间。这里假设示例可映射为一个向量，且各媒介采用同一固定开销。报表单列编码后的帧字节跳数；完整 PHY/FEC 线上字节尚待标定。[Groq 图 10–11](https://doi.org/10.1145/3470496.3527405) · [RealScale 图 2，厂商发布地址](https://groq.com/GroqDocs/TechDoc_Scalability.pdf#page=6)
 
@@ -83,9 +83,9 @@ TSP 的 C2C 服务假设每个半片可提供一个 MEM slice 的方向带宽，
 
 ### 如何核对结果与部署余量
 
-- **片数和容量。** 默认模型下界与实际放置相等。查看 `capacity.tightest_rank` 及 `rank_peaks` 可定位瓶颈。以 DeepSeek 整模基线路由为例，最紧位置的可用余量分别为 Ascend 66,994,176 B、TPU 414,949,376 B、TSP 100,144 B、TSP-CIM 90,552 B。前两项是整片 HBM，后两项是单个半片 SRAM。实际部署还需要取得驱动和运行时保留空间，以及 CIM 设计实际可用于模型的 SRAM。Google 明确说明物理 HBM 与程序可分配 HBM 有差异。[Google TPU v4 容量说明](https://docs.cloud.google.com/tpu/docs/v4)
+- **片数和容量。** 默认模型下界与实际放置相等。查看 `capacity.tightest_rank` 及 `rank_peaks` 可定位瓶颈。以 DeepSeek 整模基线路由为例，最紧位置的可用余量分别为 Ascend 66,994,176 B、TPU 414,949,376 B、TSP 100,144 B、CIM-TSP 90,552 B。前两项是整片 HBM，后两项是单个半片 SRAM。实际部署还需要取得驱动和运行时保留空间，以及 CIM 设计实际可用于模型的 SRAM。Google 明确说明物理 HBM 与程序可分配 HBM 有差异。[Google TPU v4 容量说明](https://docs.cloud.google.com/tpu/docs/v4)
 - **通信和时延。** 例如 LLaMA 整模在 TPU 第一阶段边界发送 8,192 B 的 INT8 隐藏状态，走槽 0→1 的 ICI。两步之间 4 B 的 token 从 3→2→0 回传，在两个方向链路上各记 4 B。可按 `step.0/pp.0.1` 和 `step.1/token_ids` 在逐跳账本复算。`timing_status=assumed` 表示系统时延依赖设定的效率、启动、端点和片内服务参数。敏感性情景只覆盖所列参数，16 条 DeepSeek 路由的范围只描述这些合成样本。整模计时终点为 logits，外部选词、主机开销和权重冷启动另计。
-- **论文与仿真的可比范围。** Groq 图 16 给出八片 All-Reduce 的有效带宽，图中大消息约 75 GB/s。相同片数的工程对照在每片 8 MiB 时得到 41.97 GB/s（每片数据量除以耗时）和 73.44 GB/s（再乘 `2 × 7/8` 的总线归一化）。论文图中未说明采用哪种归一化，不能据此给出误差百分比。整模时延、尤其 TSP-CIM 的时延和加速比，仍需同负载的实机或原型测量。能耗与面积输出保留动作计数和片数，绝对值等系数齐备后计算。[Abts 等，ISCA 2022，§5.3、图 16](https://doi.org/10.1145/3470496.3527405)
+- **论文与仿真的可比范围。** Groq 图 16 给出八片 All-Reduce 的有效带宽，图中大消息约 75 GB/s。相同片数的工程对照在每片 8 MiB 时得到 41.97 GB/s（每片数据量除以耗时）和 73.44 GB/s（再乘 `2 × 7/8` 的总线归一化）。论文图中未说明采用哪种归一化，不能据此给出误差百分比。整模时延、尤其 CIM-TSP 的时延和加速比，仍需同负载的实机或原型测量。能耗与面积输出保留动作计数和片数，绝对值等系数齐备后计算。[Abts 等，ISCA 2022，§5.3、图 16](https://doi.org/10.1145/3470496.3527405)
 
 <a id="full-resident-minimum"></a>
 
@@ -94,13 +94,13 @@ TSP 的 C2C 服务假设每个半片可提供一个 MEM slice 的方向带宽，
 片数统计承担模型分片的芯片，热备、仅转发和空闲槽另计。Issue #6 验收使用 batch=1，运行两步 Decode，LLaMA 和 DeepSeek 的初始 KV 长度分别为 4,096 和 131,072。每案记录的上界来自通过逐片容量与通信回放的实际放置。
 
 - **Ascend 910 与 TPU v4。** 必须驻留的 INT8 矩阵权重与逻辑 KV 合计，LLaMA 为 71,223,803,904 B，DeepSeek 为 675,524,383,360 B。DeepSeek 的 MLA 逐头计入两条 Q 上投影、吸收的 K 投影、V 上投影和输出投影。单片 HBM 分别为 32,000,000,000 B 和 34,359,738,368 B，向上取整后，LLaMA 在两者上都是 3 片，DeepSeek 分别是 22 片和 20 片。
-- **LLaMA 的 TSP 与 TSP-CIM。** 两种架构分别枚举 TP 1–64，按原生半片库存核算权重、GQA 分片及复制的 KV、共享 RoPE 表和所在段的输入输出权重。对每种 TP 求一个段最多能驻留的层数，再对 80 层的所有连续 PP 边界求最低片数。两者的下界都是 330。回放的首尾段各用 9 片，中间 78 层各用 4 片。`resident_partition_proof.max_layers_by_tp` 记录每种 TP 的容量限制，`prefix_lower_bounds` 记录逐段可复核的前缀下界。[容量计算](src/system/placement.py)
+- **LLaMA 的 TSP 与 CIM-TSP。** 两种架构分别枚举 TP 1–64，按原生半片库存核算权重、GQA 分片及复制的 KV、共享 RoPE 表和所在段的输入输出权重。对每种 TP 求一个段最多能驻留的层数，再对 80 层的所有连续 PP 边界求最低片数。两者的下界都是 330。回放的首尾段各用 9 片，中间 78 层各用 4 片。`resident_partition_proof.max_layers_by_tp` 记录每种 TP 的容量限制，`prefix_lower_bounds` 记录逐段可复核的前缀下界。[容量计算](src/system/placement.py)
 
 <a id="deepseek-resident-minimum"></a>
 
 ### DeepSeek-R1 整模的 TSP 最少活跃片数
 
-默认 batch 1、初始 KV 长度 131,072、两步 Decode。权重和 KV 全驻留，PP 段按连续层划分，各段使用互不重叠的计算片，注意力头与组内专家列沿用模型的均衡切分。TSP、TSP-CIM 分别用各自的片内资源模型验算。3,173 片的可行部署为首个稠密层 16 片、后两个稠密层各 8 片、第 3–59 层各 54 片、带输出头的第 60 层 63 片，合计 `16 + 2 × 8 + 57 × 54 + 63 = 3173`。网络收发和转发缓冲纳入可行性回放。50 架的 400 个热备槽单独计数。
+默认 batch 1、初始 KV 长度 131,072、两步 Decode。权重和 KV 全驻留，PP 段按连续层划分，各段使用互不重叠的计算片，注意力头与组内专家列沿用模型的均衡切分。TSP、CIM-TSP 分别用各自的片内资源模型验算。3,173 片的可行部署为首个稠密层 16 片、后两个稠密层各 8 片、第 3–59 层各 54 片、带输出头的第 60 层 63 片，合计 `16 + 2 × 8 + 57 × 54 + 63 = 3173`。网络收发和转发缓冲纳入可行性回放。50 架的 400 个热备槽单独计数。
 
 下界覆盖可选的连续 PP 边界。每个注意力片至少保留每层 75,498,624 B 的 KV 和一份 33,554,944 B 的 RoPE 表，三层已超过 220 MiB 整片容量。对一层及两层段逐个检查注意力 TP，用原生逐半片权重、缓存和必须同时存活的张量约束剩余空间。对可能少用一片的 MoE 方案，允许注意力片与专家片共享专家组，按各片剩余容量乐观地计算任意组宽最多能装多少个专家。普通 MoE 层的 53 片和末层的 62 片都最多装 256 个，需求为 256 个路由专家加 1 个共享专家。对所有一层、两层划分做动态规划，所得下界同为 3,173，排除了 3,172 片及以下的部署。[下界计算](src/system/deepseek_minimum.py) · [系统验收](scripts/verify_issue6.py)
 
@@ -112,16 +112,16 @@ TSP 的 C2C 服务假设每个半片可提供一个 MEM slice 的方向带宽，
 
 **Ascend 与 TPU。** Backbone 必须驻留的矩阵权重和逻辑 KV 合计，LLaMA 为 69,122,457,600 B，DeepSeek 为 46,323,732,992 B。分别除以 Ascend 单片 32,000,000,000 B 或 TPU 单片 34,359,738,368 B 再向上取整，两者均得 LLaMA 至少 3 片、DeepSeek 至少 2 片。默认部署达到各自的下界。
 
-**LLaMA 的 TSP 与 TSP-CIM。** 设一个 PP 段覆盖 `k` 层、使用 `t` 片。对段内的每片、每个半片，设 `W` 和 `K` 为该半片每层必需的权重和 KV 字节，`R` 为段内共享的 RoPE 表，`C` 为半片容量。必须满足 `k × (W + K) + R ≤ C`。取所有半片的 `floor((C − R)/(W + K))` 的最小值，得到该宽度的层数上限 `L(t)`。两种架构分别用自己的原生分配量枚举所有合法宽度 1–64，逐项均有 `4 × L(t) ≤ t`。例如 TP1–3 均容不下一层，TP4 最多一层，TP8 最多两层。因此每段至少用 `4k` 片，覆盖 80 层至少用 320 片。实际回放每层 TP4、共 80 段，达到 320。每个宽度的结果见 `resident_partition_proof.max_layers_by_tp[].decoder_only`。
+**LLaMA 的 TSP 与 CIM-TSP。** 设一个 PP 段覆盖 `k` 层、使用 `t` 片。对段内的每片、每个半片，设 `W` 和 `K` 为该半片每层必需的权重和 KV 字节，`R` 为段内共享的 RoPE 表，`C` 为半片容量。必须满足 `k × (W + K) + R ≤ C`。取所有半片的 `floor((C − R)/(W + K))` 的最小值，得到该宽度的层数上限 `L(t)`。两种架构分别用自己的原生分配量枚举所有合法宽度 1–64，逐项均有 `4 × L(t) ≤ t`。例如 TP1–3 均容不下一层，TP4 最多一层，TP8 最多两层。因此每段至少用 `4k` 片，覆盖 80 层至少用 320 片。实际回放每层 TP4、共 80 段，达到 320。每个宽度的结果见 `resident_partition_proof.max_layers_by_tp[].decoder_only`。
 
-**DeepSeek 的 TSP 与 TSP-CIM。** 第 30–33 层都是 MoE 层。末步每个注意力片每层至少保留 75,498,624 B 的 MLA KV，同段共享一份 33,554,944 B 的 RoPE 表。三层共需至少 260,050,816 B，超过单片 230,686,720 B，因此每段只能覆盖一层或两层。
+**DeepSeek 的 TSP 与 CIM-TSP。** 第 30–33 层都是 MoE 层。末步每个注意力片每层至少保留 75,498,624 B 的 MLA KV，同段共享一份 33,554,944 B 的 RoPE 表。三层共需至少 260,050,816 B，超过单片 230,686,720 B，因此每段只能覆盖一层或两层。
 
 | 段覆盖层数 | 排除更少芯片的容量条件（两种架构分别计算） | 每段下界 |
 | ---: | --- | ---: |
 | 1 | 注意力 TP1–3 放不下片内必需张量。TP4 是 53 片时唯一还需检查专家分组的宽度。允许专家与注意力共用芯片，并乐观放宽各半片可用空间后，53 片最多容纳 256 个专家，需求为 256 个路由专家与 1 个共享专家。其余宽度由逐片库存或 TP 宽度本身排除。 | 54 片 |
 | 2 | 对所有总片数低于 108 的方案，注意力 TP1–63 放不下两层的片内必需张量。对 TP64–107，即使只计两层专家矩阵、各注意力片的 KV 和 RoPE，也至少需要 150 片整片容量。 | 108 片 |
 
-单层 TP4 的 256 个专家上限也可以用一个加权和复核。设一个专家组借用 `a` 个注意力片，另占 `d` 个专用片，允许每个注意力半片使用同类半片中最大的剩余空间（TSP 为 6,536,068 B，TSP-CIM 为 6,525,420 B）。专用半片可用 115,343,360 B。按组宽 `a+d` 均分每个专家的 2,048 列，将各半片空间除以对应列分片的原生权重大小，即可求出该组能容纳的专家数上限 `n`。对组宽 1–53、`0 ≤ a ≤ 4`、`0 ≤ d ≤ 49` 的所有合法组，逐项均有 `32n ≤ 8a + 167d`。各组占片互不重叠，故 53 片总共最多容纳 `floor((8 × 4 + 167 × 49) / 32) = 256` 个专家。
+单层 TP4 的 256 个专家上限也可以用一个加权和复核。设一个专家组借用 `a` 个注意力片，另占 `d` 个专用片，允许每个注意力半片使用同类半片中最大的剩余空间（TSP 为 6,536,068 B，CIM-TSP 为 6,525,420 B）。专用半片可用 115,343,360 B。按组宽 `a+d` 均分每个专家的 2,048 列，将各半片空间除以对应列分片的原生权重大小，即可求出该组能容纳的专家数上限 `n`。对组宽 1–53、`0 ≤ a ≤ 4`、`0 ≤ d ≤ 49` 的所有合法组，逐项均有 `32n ≤ 8a + 167d`。各组占片互不重叠，故 53 片总共最多容纳 `floor((8 × 4 + 167 × 49) / 32) = 256` 个专家。
 
 两层段的 150 片下界可直接复算。每层每个专家有 `3 × 7,168 × 2,048 = 44,040,192 B` 的 INT8 矩阵。用 `2 × 257 × 44,040,192 + 64 × (2 × 75,498,624 + 33,554,944)` 除以单片容量并向上取整，即得 150。分段证明只需要每个两层段至少使用 108 片。
 
@@ -166,7 +166,7 @@ flowchart LR
 | Ascend | [ascend.py](ascend.py) → [AscendConfigLoader](src/utils/ascend_config.py) → [AscendSpec](src/hardware/ascend.py) | [AscendSimulator.simulate](src/core/ascend/simulator.py) → [make_plan](src/core/ascend/tiling.py) → [Schedule](src/core/ascend/schedule.py) | [ascend_report](src/utils/ascend_report.py)，报告 schema 12 |
 | TPU v4 | [tpu.py](tpu.py) → [TPUConfigLoader](src/utils/tpu_config.py) → [TPUSpec](src/hardware/tpu.py) | [TPUSimulator.simulate](src/core/tpu/simulator.py) → [make_plan](src/core/tpu/tiling.py) | [tpu_report](src/utils/tpu_report.py)，报告 schema 14 |
 | 原生 TSP | [tsp.py](tsp.py) → [run_reference / simulate_reference](src/utils/tsp_reference.py)；runner 使用 [TSPConfigLoader](src/utils/tsp_config.py) 构造 [TSPSpec](src/hardware/tsp.py) | [TSPSimulator.simulate](src/core/tsp/simulator.py) → [TSPTilingEngine](src/core/tsp/tiling.py) | [tsp_report](src/utils/tsp_report.py)，报告 schema 10 |
-| CIM-TSP | [tsp_cim.py](tsp_cim.py) → [TSPCIMConfigLoader](src/utils/tsp_cim_config.py) → [TSPCIMSpec](src/hardware/tsp_cim.py) | [TSPCIMSimulator.simulate](src/core/tsp_cim/simulator.py) → [半片调度](src/core/tsp_cim/hemisphere.py) → [account_macro_tile](src/core/cim/simulator.py) → [CIMMacroModel / MacroContexts](src/core/cim/macro_model.py) | CLI 直接输出 JSON，报告 schema 10 |
+| CIM-TSP | [cim_tsp.py](cim_tsp.py) → [TSPCIMConfigLoader](src/utils/cim_tsp_config.py) → [TSPCIMSpec](src/hardware/cim_tsp.py) | [TSPCIMSimulator.simulate](src/core/cim_tsp/simulator.py) → [半片调度](src/core/cim_tsp/hemisphere.py) → [account_macro_tile](src/core/cim/simulator.py) → [CIMMacroModel / MacroContexts](src/core/cim/macro_model.py) | CLI 直接输出 JSON，报告 schema 10 |
 
 Ascend/TPU 的 `simulate` 直接接收 `Workload` 对象；TSP/CIM-TSP 内核接收 `M,K,N` 与策略参数，外层 runner/CLI 补回完整的 workload 元数据。四者返回普通字典，统一指标定义不意味着报告 schema 或 API 完全相同。
 
@@ -174,11 +174,11 @@ Ascend/TPU 的 `simulate` 直接接收 `Workload` 对象；TSP/CIM-TSP 内核接
 
 ### 配置依赖与公共实现
 
-Ascend、TPU、TSP 各加载一份自身的参考配置。CIM-TSP 的规格由三份配置组合：`tsp_cim.json` 提供替换后的 Core/Cluster/Plane 与 NIM/LW 设计，`cim_macro.json` 提供 Macro，`tsp.json` 提供共享 MEM、lane、stream、VXM、clock 规格及原生对比基线。Loader 解析引用，`TSPCIMSpec` 检查跨配置几何和 stream 预算一致性。
+Ascend、TPU、TSP 各加载一份自身的参考配置。CIM-TSP 的规格由三份配置组合：`cim_tsp.json` 提供替换后的 Core/Cluster/Plane 与 NIM/LW 设计，`cim_macro.json` 提供 Macro，`tsp.json` 提供共享 MEM、lane、stream、VXM、clock 规格及原生对比基线。Loader 解析引用，`TSPCIMSpec` 检查跨配置几何和 stream 预算一致性。
 
 ```mermaid
 flowchart LR
-    TC["tsp_cim.json"] --> CS["TSPCIMSpec"]
+    TC["cim_tsp.json"] --> CS["TSPCIMSpec"]
     NC["tsp.json"] --> CS
     MC["cim_macro.json"] --> CS
     CS --> CI["TSPCIMSimulator"]
@@ -237,7 +237,7 @@ flowchart LR
 
 - `TensorSpec(name, shape, dtype)` 描述逻辑存储字节；维度只接受正整数，空 shape 表示标量。支持 INT8/INT32/FP16/BF16/FP32 的存储描述，不分配数值数组，也不放宽旧 GEMM 精度检查。
 - `Gemm(M, K, N)` 或 `Gemm.from_tensors(A, B)` 仅执行二维 INT8 输入、INT32 累加与输出。前者默认 A/B/C，后者检查 K 一致性并保留调用方 Tensor 名称；可用 output_name 显式命名输出。适配原生报告时验证维度一致，原生 GEMM 报告保持不变。尚未实现 INT8 输出转换或批量 GEMM；独立 Vector 见下一节。
-- `simulate_gemm(task, architecture, spec, mode="count", **policy)` 接受 ascend/tpu/tsp/tsp_cim，检查 Spec 与架构匹配后调用原内核。分块/缓冲等 policy 原样传递，非法选项、容量不足和必需参数缺失不回退为默认维度或零时间。
+- `simulate_gemm(task, architecture, spec, mode="count", **policy)` 接受 ascend/tpu/tsp/cim_tsp，检查 Spec 与架构匹配后调用原内核。分块/缓冲等 policy 原样传递，非法选项、容量不足和必需参数缺失不回退为默认维度或零时间。
 - `adapt_gemm_report(architecture, report)` 可适配已运行的报告，验证原生模型、版本、范围、GEMM 逻辑工作量和完整动作集合。新增/删除动作或原生 schema 变化时需要重新审阅映射，不能静默漏计。
 - `OpResult` 直接提供 `latency_s`、`cycle_count`、`timing_status`、算子描述、边界、工作量、资源需求和动作账本。`to_dict()` 导出 schema 2；`action_counts` 只出现一次，不内嵌原生报告、完整配置或来源台账。
 - `resource_requirements` 每个资源只记录 `scope`、`required_bytes`、`capacity_bytes`、`requirement_basis` 及适用的 bypass 模式。分配/驻留/补齐/逻辑载荷的依据原样标明；各层容量不合池、不求和。没有容量信息时为 null。
@@ -345,7 +345,7 @@ schema 2 的 `composite.parameters` 新增四个 assumed 参数：SUB=1、MAX=1�
 
 ### 存储与架构映射
 
-`src/core/composite.py` 保存每行、每遍、每类块的高层执行图；`src/core/{ascend,tpu,tsp,tsp_cim}/composite.py` 分别选择本架构服务、容量和边界。RMSNorm 与 Softmax 不调用独立 Vector 的 HBM-to-HBM 仿真接口，也不调用 GEMM 或 Macro。所有行、块及阶段串行；相同块用重复次数表示，计算量不随 batch 展开成巨量事件。
+`src/core/composite.py` 保存每行、每遍、每类块的高层执行图；`src/core/{ascend,tpu,tsp,cim_tsp}/composite.py` 分别选择本架构服务、容量和边界。RMSNorm 与 Softmax 不调用独立 Vector 的 HBM-to-HBM 仿真接口，也不调用 GEMM 或 Macro。所有行、块及阶段串行；相同块用重复次数表示，计算量不随 batch 展开成巨量事件。
 
 Ascend/TPU 仍使用 HBM→UB/VMEM 路径并绕过 L2/CMEM。DMA 时间取两个端点较慢服务，端点动作分别计数。算法阶段计局部操作数读、共享计算、结果写；多个局部操作数读取按总字节共享端口。行标量每块读 4 B，随后广播，不物化为 D 元素张量；额外 shuffle 服务未建模。
 
@@ -527,9 +527,9 @@ B=2、V=19、H=7 时，HBM完整容量155 B、读22 B、写14 B；tile=4的局�
 
 `MLACacheSpec` 只描述共享 latent KV 和位置 K：`[B,1,C,rk]`、`[B,1,C,dr]`，这里的 1 表示共享存储，不等于 Hq。令旧长度 S、追加 a∈{0,1}，新长度 L=S+a≤C。逻辑容量为 `BC(rk+dr)` B；填充量为 `BS(rk+dr)` B；追加读/写各 `Ba(rk+dr)` B；独立 read 再读 `BL(rk+dr)` B。禁止空读取、越界追加、无操作与自动扩容，状态输出别名指向已有 backing。
 
-每个 batch 各分配一份 latent backing 和一份位置 K backing，供所有 query head 共用。TSP-CIM 将 latent 的 QK 和 PV 原生补齐形状统一写成 `[token, channel]`，逐轴取较大值，按所得 INT8 矩形面积预留半片 MEM，再按选中的 MEM slice 数做条带对齐。例如 `C=33, rk=48` 时，QK 需要 `[64,48]`，PV 需要 `[48,64]`，共用矩形为 `[64,64]`。使用 44 个 slice 时，每个 batch 的 latent 占 4,136 B。详细报告在 `cache_state.allocations.latent.padded_token_channel_shape` 给出条带对齐前的矩形形状。
+每个 batch 各分配一份 latent backing 和一份位置 K backing，供所有 query head 共用。CIM-TSP 将 latent 的 QK 和 PV 原生补齐形状统一写成 `[token, channel]`，逐轴取较大值，按所得 INT8 矩形面积预留半片 MEM，再按选中的 MEM slice 数做条带对齐。例如 `C=33, rk=48` 时，QK 需要 `[64,48]`，PV 需要 `[48,64]`，共用矩形为 `[64,64]`。使用 44 个 slice 时，每个 batch 的 latent 占 4,136 B。详细报告在 `cache_state.allocations.latent.padded_token_channel_shape` 给出条带对齐前的矩形形状。
 
-TSP-CIM 假设 QK 可按转置方向、PV 可按 token-major 方向读取同一矩形。两次 GEMM 各自计入原生读取和计算，切换方向的附加周期取零，两个视图共用这一份 MEM。追加、逻辑读取与 Softmax 使用有效 token 长度。其余三个后端的 latent 按两种原生视图中较大的字节数预留，四个后端的位置 K 均按单一 score 视图预留。新 token 和调用方的 reserved 空间同时驻留。Ascend/TPU 另有一个复用传输 tile，TSP/CIM 复用已有 stream 服务。
+CIM-TSP 假设 QK 可按转置方向、PV 可按 token-major 方向读取同一矩形。两次 GEMM 各自计入原生读取和计算，切换方向的附加周期取零，两个视图共用这一份 MEM。追加、逻辑读取与 Softmax 使用有效 token 长度。其余三个后端的 latent 按两种原生视图中较大的字节数预留，四个后端的位置 K 均按单一 score 视图预留。新 token 和调用方的 reserved 空间同时驻留。Ascend/TPU 另有一个复用传输 tile，TSP/CIM 复用已有 stream 服务。
 
 前处理与缓存是独立可执行块，连接形状兼容，但不自动拼成零成本流水；调用方仍须验证 position 与 cache length、布局和分配。独立缓存 read 每组件只读一次，后续调用 Attention 时，其 per-head GEMM 读取由 Attention 自己计入，不能从这里推断免费广播或跨 head 复用。
 
@@ -881,7 +881,7 @@ Macro              K16 × N32
 - writer 分布于各 Plane 的转置 SuperLane，每个 writer 的 256 B/cycle 是局部服务假设，不是整个 Plane 只有一条 256 B/cycle 写通路；所有写出仍受共享 MEM/stream 限制。
 - Macro 内部动作统计较细，但时间仍是压缩的 wave/行流水；没有逐 Core 滚动 IW、collector 容量或 NIM 转换调度。`bit_serial_cycles` 是各 Macro 的局部动作总和，不能与任务总周期直接比较。
 
-配置：[tsp_cim.json](configs/hardware/tsp_cim.json) 引用 [tsp.json](configs/hardware/tsp.json) 与 [cim_macro.json](configs/hardware/cim_macro.json)。实现：[静态映射与 wave 时间](src/core/tsp_cim/hemisphere.py)、[共享资源预约](src/core/tsp_cim/resources.py)、[拓扑派生](src/hardware/tsp_cim.py)。参数和公式见 [CIM-TSP 详细说明](#cim-tsp)。
+配置：[cim_tsp.json](configs/hardware/cim_tsp.json) 引用 [tsp.json](configs/hardware/tsp.json) 与 [cim_macro.json](configs/hardware/cim_macro.json)。实现：[静态映射与 wave 时间](src/core/cim_tsp/hemisphere.py)、[共享资源预约](src/core/cim_tsp/resources.py)、[拓扑派生](src/hardware/cim_tsp.py)。参数和公式见 [CIM-TSP 详细说明](#cim-tsp)。
 
 <a id="diagram-comparison"></a>
 
@@ -918,7 +918,7 @@ Macro              K16 × N32
 | TSP | 9 | 10 | 单半片；tile 320/320/640；有限缓冲后台权重预取与行流水；共享 VXM 操作代价 |
 | CIM-TSP | 7 | 10 | 单半片 8 域；默认 M 行组 320；静态 K/N wave；默认后台 LW，serialized 为显式对照；共用原生 VXM 服务 |
 
-Ascend/TPU 的边界为 HBM→HBM，TSP/CIM 为本侧 MEM→MEM。这些架构边界不能通过重命名字段假装相同；整模入口按片内分片组合局部时间，片外供给与链路服务时延仍待建模。TSP/CIM 的容量、MEM/stream 分配和 M 行组可匹配；原生固定采用后台预取，CIM 默认采用后台 LW，默认 `comparison.load_policy_matched=true`。该标记仅表示装载重叠策略类别一致，各自的权重缓冲、安装和切换机制仍不同。`tsp_cim.py --compare-load-policies` 保持任务及分配不变，分别报告原生预取、CIM 串行、CIM 后台装载的周期与计数一致性（原生字段为 native_prefetch_cycles）；串行对照用 `--load-overlap serialized` 显式选择。解析周期比不代表硬件实测加速比。
+Ascend/TPU 的边界为 HBM→HBM，TSP/CIM 为本侧 MEM→MEM。这些架构边界不能通过重命名字段假装相同；整模入口按片内分片组合局部时间，片外供给与链路服务时延仍待建模。TSP/CIM 的容量、MEM/stream 分配和 M 行组可匹配；原生固定采用后台预取，CIM 默认采用后台 LW，默认 `comparison.load_policy_matched=true`。该标记仅表示装载重叠策略类别一致，各自的权重缓冲、安装和切换机制仍不同。`cim_tsp.py --compare-load-policies` 保持任务及分配不变，分别报告原生预取、CIM 串行、CIM 后台装载的周期与计数一致性（原生字段为 native_prefetch_cycles）；串行对照用 `--load-overlap serialized` 显式选择。解析周期比不代表硬件实测加速比。
 
 CIM 的 `int32_writer_bpc` 表示每个转置 writer SuperLane/Plane 的 INT32 旁路服务假设，标为 `assumed`；`nim_conversion_lanes` 已移入规格归档，当前 GEMM 不执行 FP 转换。CIM 局部流水 3 cycle、上下文切换 1 cycle 已迁入 `execution.fixed_latency_cycles` 并被执行公式读取。
 
@@ -939,9 +939,9 @@ CIM 的 `int32_writer_bpc` 表示每个转置 writer SuperLane/Plane 的 INT32 �
 | `ascend.py` | 单 AI Core 的 Cube GEMM 路径 | 预排布 A/B 在 HBM → 补齐 INT32 C 在 HBM | 资源/依赖流水调度；所有服务从配置读取，缺速率时拒绝 |
 | `tpu.py` | 单 TensorCore 逻辑 GEMM | 逻辑 A/B 在 HBM → 逻辑 INT32 C 在 HBM | K 预取资源流水，块内 MXU 分批并行，串行策略可显式选择 |
 | `tsp.py` | 单 hemisphere | 已排布 A/B 在本侧 MEM → INT32 C/PSUM 在本侧 MEM | 支持压缩行服务公式；按任务使用配置值或显式代理 |
-| `tsp_cim.py` | 单 hemisphere | 本侧 MEM 的 INT8 A/B → MEM 的 INT32 C | 8 域静态 wave、受约束行流水与可选后台 LW；假设随报告披露 |
+| `cim_tsp.py` | 单 hemisphere | 本侧 MEM 的 INT8 A/B → MEM 的 INT32 C | 8 域静态 wave、受约束行流水与可选后台 LW；假设随报告披露 |
 
-CIM-TSP 物理 Core 为 4 Macro，具体层级由 `tsp_cim.json` 定义。issue #2 的四架构指 Ascend、TPU、原生 TSP、CIM-TSP。
+CIM-TSP 物理 Core 为 4 Macro，具体层级由 `cim_tsp.json` 定义。issue #2 的四架构指 Ascend、TPU、原生 TSP、CIM-TSP。
 
 一次 MAC 按 2 op；有效运算为 `2MKN`。尾块补齐、物理活动和有效运算分别报告。容量采用 byte/KiB/MiB/GiB；GB/s 为十进制，Gbit/s 与 byte/s 转换须乘 8。规格峰值用实际声明的作用域和时钟推导；不把单核/单侧周期除以芯片资源数量。不同输入输出边界、执行范围和动作层级的结果不能直接排名性能或能效。
 
@@ -1010,7 +1010,7 @@ TSP 自 schema 3 起，时间参数的 value 均为固定能力或固定延迟�
 
 四个 CLI 默认使用 `timing`，报告同时包含计数与解析时延；`--mode count` 仅统计工作量，核心模拟器与原生比较 API 的默认 count 不变。
 
-四个 CLI 成功运行后默认写入工程根目录的 `results/<架构>.json`，文件名分别为 `ascend.json`、`tpu.json`、`tsp.json`、`tsp_cim.json`；输出父目录自动创建，终端同时显示报告路径。同一架构再次成功运行会覆盖对应文件，任务检查或仿真失败时不写入报告。`--output` 可覆盖默认位置，显式相对路径仍相对于启动时的工作目录；默认位置不随工作目录变化。JSON 字段、计数和模型边界保持原义。
+四个 CLI 成功运行后默认写入工程根目录的 `results/<架构>.json`，文件名分别为 `ascend.json`、`tpu.json`、`tsp.json`、`cim_tsp.json`；输出父目录自动创建，终端同时显示报告路径。同一架构再次成功运行会覆盖对应文件，任务检查或仿真失败时不写入报告。`--output` 可覆盖默认位置，显式相对路径仍相对于启动时的工作目录；默认位置不随工作目录变化。JSON 字段、计数和模型边界保持原义。
 
 | 内容 | 当前 JSON 位置及差异 |
 | --- | --- |
@@ -1792,7 +1792,7 @@ program = macro.program_context()           # 512 B, 16 wordlines
 
 ## 6. CIM-TSP Core / Cluster / Plane
 
-配置：[tsp_cim.json](configs/hardware/tsp_cim.json)。实现：[TSPCIMSpec](src/hardware/tsp_cim.py)、[半片执行](src/core/tsp_cim/hemisphere.py)、[模拟器](src/core/tsp_cim/simulator.py)、[入口](tsp_cim.py)。固定执行一个 hemisphere，包含 8 个独立 Cluster domain；整片规格和峰值独立报告。
+配置：[cim_tsp.json](configs/hardware/cim_tsp.json)。实现：[TSPCIMSpec](src/hardware/cim_tsp.py)、[半片执行](src/core/cim_tsp/hemisphere.py)、[模拟器](src/core/cim_tsp/simulator.py)、[入口](cim_tsp.py)。固定执行一个 hemisphere，包含 8 个独立 Cluster domain；整片规格和峰值独立报告。
 
 <a id="cim-sources"></a>
 
@@ -1833,7 +1833,7 @@ Core 内四个 Macro 保存不同 N 分片，结果并列，不互相相加。�
 
 ### 参数、派生带宽与 SRAM 库存
 
-[tsp_cim.json](configs/hardware/tsp_cim.json) 使用 schema 7，每项参数都有 value、unit、scope、status、source、source_version、conditions、verification。表中详稿章节均指上面的固定 blob；评审材料用于交叉核对。当前是冻结的 INT8 profile，几何不一致、单位/作用域错误、布尔或非整数计数、遗漏字段及旧 overlay 字段均拒绝。
+[cim_tsp.json](configs/hardware/cim_tsp.json) 使用 schema 7，每项参数都有 value、unit、scope、status、source、source_version、conditions、verification。表中详稿章节均指上面的固定 blob；评审材料用于交叉核对。当前是冻结的 INT8 profile，几何不一致、单位/作用域错误、布尔或非整数计数、遗漏字段及旧 overlay 字段均拒绝。
 
 | 参数 | 值 | 作用域 / 来源 | 解释 |
 | --- | --- | --- | --- |
@@ -1877,11 +1877,11 @@ MEM 容量/切片/tile/bank、lane、stream 方向宽度、SR 坐标、VXM ALU�
 
 220 MiB MEM 加 12.5 MiB Macro 权重 SRAM 得到 232.5 MiB 已知小计，不能解释为全芯片物理 SRAM 总量。物理总量、额外局部 SRAM 汇总和 collector 容量占位已删除；当前仍未验证 collector 分配容量。Issue #4 的容量调度与 Issue #5 的成本模型需要按实际组件、复制数量及访问路径定义存储，不能用这些粗略汇总替代。没有面积密度/系数时不输出 mm² 或 TOPS/mm²。
 
-当前库存还报告 5120 VXM ALU、88 MEM slice 和 1760 memory tile。4 个 NIM、80 个 NIM tile、256 条转换 lane 的结构依据已移入 [CIM-TSP 规格归档](configs/archive/tsp_cim.json)，当前库存 API 不再输出这些数量。memory tile 容量已经包括双 bank，容量不再乘以 2。不再输出始终为 null 且没有消费路径的 SXM 实体数、stream 物理端点数和 clock/control domain 数量占位；删除不表示这些物理资源不存在。
+当前库存还报告 5120 VXM ALU、88 MEM slice 和 1760 memory tile。4 个 NIM、80 个 NIM tile、256 条转换 lane 的结构依据已移入 [CIM-TSP 规格归档](configs/archive/cim_tsp.json)，当前库存 API 不再输出这些数量。memory tile 容量已经包括双 bank，容量不再乘以 2。不再输出始终为 null 且没有消费路径的 SXM 实体数、stream 物理端点数和 clock/control domain 数量占位；删除不表示这些物理资源不存在。
 
 ### 默认半片执行：静态 wave、共享资源与行流水
 
-实现位于 [hemisphere.py](src/core/tsp_cim/hemisphere.py) 和 [resources.py](src/core/tsp_cim/resources.py)。2026-11-17 从远端 `main` 实际读取并核对两份指定文档：commit `c641844c1d213d02a7d961d889838cae9b9dc8aa`，胶片 blob `aa8f3377d1203ec070a46fe3038627af730ce78b`，详稿 blob `acf4798e3d0a5ed57bec576849d6c3ffb4679ab7`，均与此前冻结文件一致。
+实现位于 [hemisphere.py](src/core/cim_tsp/hemisphere.py) 和 [resources.py](src/core/cim_tsp/resources.py)。2026-11-17 从远端 `main` 实际读取并核对两份指定文档：commit `c641844c1d213d02a7d961d889838cae9b9dc8aa`，胶片 blob `aa8f3377d1203ec070a46fe3038627af730ce78b`，详稿 blob `acf4798e3d0a5ed57bec576849d6c3ffb4679ab7`，均与此前冻结文件一致。
 
 半片资源为 `2 Plane × 4 Cluster domain × 400 Macro = 3200 Macro`，INT8 峰值 204800 MAC/cycle，与原生半片规格相同。当前只执行 INT8/INT32 GEMM；FP/BFP、不同精度混合任务和全芯片执行不在本次范围。
 
@@ -1923,7 +1923,7 @@ wave 的行流水在时间上串行衔接；默认 background 模式下，下一
 
 CIM 硬件 schema 3 → 4：`int32_writer_bpc` 数值仍为 256，scope 改为 `writer_superlane_plane`，来源条件补充 §3.4.6，旧 scope/schema 拒绝加载；其余硬件值不变，Macro profile 仍为 schema 2。旧 scope 的完整配置及原审阅证据存入台账 `prior_writer_scope`。
 
-报告 schema 4 → 5：默认 model 为 `tsp_cim_hemisphere_reference`，scope 为 `single_hem`；新增 memory、schedule、共享资源预约和域级统计。`int32_writer_bpc_per_plane` 派生项改名为 `int32_writer_bpc_per_writer_superlane_plane`，新增半片 writer 结构目标；这不是额外物理资源。所有原生、Ascend、TPU 的配置和执行公式保持不变。
+报告 schema 4 → 5：默认 model 为 `cim_tsp_hemisphere_reference`，scope 为 `single_hem`；新增 memory、schedule、共享资源预约和域级统计。`int32_writer_bpc_per_plane` 派生项改名为 `int32_writer_bpc_per_writer_superlane_plane`，新增半片 writer 结构目标；这不是额外物理资源。所有原生、Ascend、TPU 的配置和执行公式保持不变。
 
 CLI 用 `--hemisphere 0/1` 选择半片；`--mem-slices ... --streams N --reserved-bytes N` 配置公共资源。API 默认 mode 为 count，CLI 默认 mode 为 timing。
 
@@ -1953,7 +1953,7 @@ CIM 硬件从 schema 2 升至 3，删除 `physical_sram_bytes`、`additional_loc
 | TPU | [tpu.py](src/hardware/tpu.py)、[配置](configs/hardware/tpu_v4_reference.json) | [core/tpu](src/core/tpu/) | [tests/tpu](tests/tpu/) |
 | 原生 TSP | [tsp.py](src/hardware/tsp.py)、[参数校验](src/hardware/parameters.py)、[配置](configs/hardware/tsp.json) | [tiling](src/core/tsp/tiling.py)、[simulator](src/core/tsp/simulator.py) | [baseline](tests/tsp/test_baseline.py) |
 | CIM Macro 支持模型 | [macro.py](src/hardware/macro.py)、[profile](configs/hardware/cim_macro.json) | [Macro](src/core/cim/macro_model.py)、[动作聚合](src/core/cim/simulator.py) | [tests/cim](tests/cim/) |
-| CIM-TSP | [tsp_cim.py](src/hardware/tsp_cim.py)、[配置](configs/hardware/tsp_cim.json) | [半片模型](src/core/tsp_cim/hemisphere.py)、[资源日历](src/core/tsp_cim/resources.py)、[simulator](src/core/tsp_cim/simulator.py) | [topology](tests/tsp_cim/test_topology.py)、[config](tests/tsp_cim/test_config.py)、[半片执行](tests/tsp_cim/test_hemisphere.py) |
+| CIM-TSP | [cim_tsp.py](src/hardware/cim_tsp.py)、[配置](configs/hardware/cim_tsp.json) | [半片模型](src/core/cim_tsp/hemisphere.py)、[资源日历](src/core/cim_tsp/resources.py)、[simulator](src/core/cim_tsp/simulator.py) | [topology](tests/cim_tsp/test_topology.py)、[config](tests/cim_tsp/test_config.py)、[半片执行](tests/cim_tsp/test_hemisphere.py) |
 | 公共模块 | [workload](src/utils/workload.py)、[原生参考](src/utils/tsp_reference.py)、各架构 config/report 模块 | 各架构入口保持独立 | [workload](tests/common/test_workload.py)、[inventory](tests/common/test_hardware_inventory.py) |
 
 <a id="directory-migration"></a>
@@ -1965,18 +1965,18 @@ CIM 硬件从 schema 2 升至 3，删除 `physical_sram_bytes`、`additional_loc
 | 原位置 | 现位置 |
 | --- | --- |
 | `src/core/tsp_simulator.py`、`tsp_tiling.py` | [core/tsp/](src/core/tsp/) 下的 `simulator.py`、`tiling.py` |
-| `src/core/tsp_cim_simulator.py`、`tsp_cim_tiling.py` | [core/tsp_cim/](src/core/tsp_cim/) 的半片模型；旧单域 tiling 已删除，MEM 分配复用原生 TSP 分块器 |
+| `src/core/cim_tsp_simulator.py`、`cim_tsp_tiling.py` | [core/cim_tsp/](src/core/cim_tsp/) 的半片模型；旧单域 tiling 已删除，MEM 分配复用原生 TSP 分块器 |
 | `src/core/simulator.py`、`cim_macro_model.py` | [core/cim/](src/core/cim/) 下的 `simulator.py`、`macro_model.py`；通用组类及专用 `tiling.py` 已移除 |
-| 原 `src/utils/config.py` / `cim_config.py` | 通用 `ConfigLoader` 已移除；Macro 引用解析函数原样保留在 [tsp_cim_config.py](src/utils/tsp_cim_config.py) |
+| 原 `src/utils/config.py` / `cim_config.py` | 通用 `ConfigLoader` 已移除；Macro 引用解析函数原样保留在 [cim_tsp_config.py](src/utils/cim_tsp_config.py) |
 | `src/hardware/tsp_parameters.py` | [parameters.py](src/hardware/parameters.py)，明确是 TSP、Macro、CIM-TSP 共用校验 |
 | `tests/test_tsp_baseline.py` | [tests/tsp/test_baseline.py](tests/tsp/test_baseline.py) |
-| `tests/test_tsp_cim_config.py`、`test_tsp_cim_count.py`、`test_tsp_cim_topology.py` | [tests/tsp_cim/](tests/tsp_cim/) 下的 `test_config.py`、`test_count.py`、`test_topology.py` |
+| `tests/test_cim_tsp_config.py`、`test_cim_tsp_count.py`、`test_cim_tsp_topology.py` | [tests/cim_tsp/](tests/cim_tsp/) 下的 `test_config.py`、`test_count.py`、`test_topology.py` |
 | `tests/cim_macro/` | [tests/cim/](tests/cim/)，覆盖 Macro 和 CIM-TSP 集成 |
 | 根层 workload、inventory、source audit 三个测试文件 | [tests/common/](tests/common/)，保留原文件名 |
 
 四架构及 Macro 相关导出保留；通用实验专用的 `CIMCoreSimulator`、`TilingEngine`、`ConfigLoader` 导出随入口移除。直接导入旧内部模块的外部脚本需按表更新，例如 `src.core.tsp_simulator` 改为 `src.core.tsp.simulator`，或使用 `from src.core.tsp import TSPSimulator`。不保留重复实现或旧路径转发文件。
 
-测试文件移动一层后，相应的工程根目录定位同步上移一层；公共 CLI 测试按文件路径加载 `tsp.py`、`tsp_cim.py`，避免与同名测试包冲突。通用实验的测试改为验证现存 CIM-TSP 与共享 Macro；验收继续检查四架构，并将非 GEMM 负例覆盖到四个入口。备份及本次等价性核对记录保存在工程外维护资料目录。
+测试文件移动一层后，相应的工程根目录定位同步上移一层；公共 CLI 测试按文件路径加载 `tsp.py`、`cim_tsp.py`，避免与同名测试包冲突。通用实验的测试改为验证现存 CIM-TSP 与共享 Macro；验收继续检查四架构，并将非 GEMM 负例覆盖到四个入口。备份及本次等价性核对记录保存在工程外维护资料目录。
 
 ### 相对 `e5d3bfa` 的行为变化
 
@@ -2017,9 +2017,9 @@ CIM 硬件从 schema 2 升至 3，删除 `physical_sram_bytes`、`additional_loc
 | CIM-TSP 上层（历史） | 旧 supercell overlay、sheet/stack/hop helper 被 Core/Cluster/Plane 规格替代；当时默认单域 K320×N640；`--cluster` 选择物理域，`--tile-m` 是逻辑行组，拒绝 chip 执行 |
 | CIM-TSP 时间估算（2026-11-16） | schema 3 保留 `timing.compute_occupancy` 和三项 LW 派生量；原先拒绝的 `--mode timing` 改为显式假设下的串行阶段估算。count 的 timing.status 从 unavailable_system_model 改为 not_computed，原计数不变；不改变目录/配置或采用 800 MHz、全芯片 writer 作为单域标定值 |
 | 原生比较 | 统一调用公共 runner，传递本次半片分配与 mode；timing 报告解析周期比，未经硬件标定的 speedup/energy_ratio 保持 null |
-| 成本与 DSE | 旧 energy/area 配置、共享 `area_model.py`、`src/dse/` 和旧 `src/utils/report.py` 已移除；旧成本加载/导出 API 不可用。`tsp_cim.py` 删除只会报错的 `--energy/--area` 占位选项，按未知参数拒绝 |
+| 成本与 DSE | 旧 energy/area 配置、共享 `area_model.py`、`src/dse/` 和旧 `src/utils/report.py` 已移除；旧成本加载/导出 API 不可用。`cim_tsp.py` 删除只会报错的 `--energy/--area` 占位选项，按未知参数拒绝 |
 | 数据格式 | 公共目录仅保留 `KNOWN_FORMATS` 名称集合；移除未使用的 `DataFormatSpec`、`FORMAT_SPECS`、`get_format_spec()` 及尾数/保护位/共享指数开销数值。名称被识别不代表架构支持该精度；各入口按 workload 声明精度执行或明确拒绝，显式覆盖写入报告 |
-| 无效 verbose 接口 | `tsp_cim.py` 移除原来被接受但未使用的 `--verbose`，现在按未知参数退出 2；调用方应删除该选项。`TSPCIMSimulator` 构造函数同步移除 `verbose`；`tsp.py --verbose` 保留 |
+| 无效 verbose 接口 | `cim_tsp.py` 移除原来被接受但未使用的 `--verbose`，现在按未知参数退出 2；调用方应删除该选项。`TSPCIMSimulator` 构造函数同步移除 `verbose`；`tsp.py --verbose` 保留 |
 | TSP 辅助 API | 移除无调用方的 `summarize_topology()` 及仅被它调用的 `plane_tandem_factor()`。库存/派生量通过 `area_inventory()`、`derived()` 获取；测试使用的 `describe_supercell_usage()` 保留 |
 | 运行依赖 | 移除未使用的 NumPy、pandas、python-dateutil、tzdata 依赖；运行、测试和验收均使用标准库，`requirements.txt` 仅保留说明 |
 | 测试 | 旧能耗/面积数值回归由新规格、动作、库存和未知状态测试替代；`tests/common/test_hardware_inventory.py` 检查库存与未评估面积 |
@@ -2039,10 +2039,10 @@ JSON schema 各自版本化：Ascend 硬件/报告为 9/12，TPU 为 12/14，TSP
 
 | 编号 | 交付物 | 实际位置 | 如何查看 |
 |---|---|---|---|
-| D1 | 四架构配置和参数来源表 | [Ascend 配置](configs/hardware/ascend910_reference.json)、[TPU 配置](configs/hardware/tpu_v4_reference.json)、[TSP 配置](configs/hardware/tsp.json)、[CIM-TSP 配置](configs/hardware/tsp_cim.json)，另有共享 [Macro profile](configs/hardware/cim_macro.json)；[99 项有效参数来源台账](calibration/parameter_source_audit.json) | 配置查看 value/unit/scope/status/source/version；台账查看原文页码、章节、版本及缺口理由 |
+| D1 | 四架构配置和参数来源表 | [Ascend 配置](configs/hardware/ascend910_reference.json)、[TPU 配置](configs/hardware/tpu_v4_reference.json)、[TSP 配置](configs/hardware/tsp.json)、[CIM-TSP 配置](configs/hardware/cim_tsp.json)，另有共享 [Macro profile](configs/hardware/cim_macro.json)；[99 项有效参数来源台账](calibration/parameter_source_audit.json) | 配置查看 value/unit/scope/status/source/version；台账查看原文页码、章节、版本及缺口理由 |
 | D2 | 架构设计及 MXM 替换说明 | 本文[总览](#simulator-structure)、[Ascend](#ascend)、[TPU](#tpu)、[TSP](#tsp)、[Macro](#cim-macro)、[CIM-TSP](#cim-tsp)章节，及[迁移说明](#migration) | 查看数据路径、执行边界、Core/Cluster/Plane 拓扑、Macro 编程/复用、PSUM 归约与公共原生基线 |
-| D3 | 派生算力、容量、带宽与面积库存测试 | [Ascend](tests/ascend/test_config.py)、[TPU](tests/tpu/test_config.py)、[TSP](tests/tsp/test_baseline.py)、[CIM 拓扑/库存](tests/tsp_cim/test_topology.py)、[Macro](tests/cim/test_model.py) | [逐项结果](validation/issue2/run/tests.json)中找 A2 对应的完整 test ID；[原始测试日志](validation/issue2/run/unittest.txt)保留断言失败信息 |
-| D4 | 四入口 INT8 GEMM 冒烟 | [统一任务](validation/issue2/run/workload.json)，输出分别为 [Ascend](validation/issue2/run/ascend.json)、[TPU](validation/issue2/run/tpu.json)、[TSP](validation/issue2/run/tsp.json)、[CIM-TSP](validation/issue2/run/tsp_cim.json) | [命令与检查结果](validation/issue2/run/commands.json)记录实际子进程参数、退出码、stdout/stderr 和输出校验 |
+| D3 | 派生算力、容量、带宽与面积库存测试 | [Ascend](tests/ascend/test_config.py)、[TPU](tests/tpu/test_config.py)、[TSP](tests/tsp/test_baseline.py)、[CIM 拓扑/库存](tests/cim_tsp/test_topology.py)、[Macro](tests/cim/test_model.py) | [逐项结果](validation/issue2/run/tests.json)中找 A2 对应的完整 test ID；[原始测试日志](validation/issue2/run/unittest.txt)保留断言失败信息 |
+| D4 | 四入口 INT8 GEMM 冒烟 | [统一任务](validation/issue2/run/workload.json)，输出分别为 [Ascend](validation/issue2/run/ascend.json)、[TPU](validation/issue2/run/tpu.json)、[TSP](validation/issue2/run/tsp.json)、[CIM-TSP](validation/issue2/run/cim_tsp.json) | [命令与检查结果](validation/issue2/run/commands.json)记录实际子进程参数、退出码、stdout/stderr 和输出校验 |
 
 ### 五条条件如何判断通过
 
@@ -2067,7 +2067,7 @@ $env:PYTHONUTF8 = "1"
 .\.venv\Scripts\python.exe scripts/verify_issue2.py
 ```
 
-脚本仅运行 `tests/ascend`、`tpu`、`tsp`、`tsp_cim`、`cim`、`common` 的原生模型测试，再执行四架构显式 count 冒烟、四架构默认 timing 正例、缺参负例和四入口拒绝未支持的 `operation="transformer"` 请求检查；该负例不表示四入口拒绝已登记的 Vector 或复合算子。默认覆盖写入 `validation/issue2/run/` 的本轮结果，可用 `--output-dir results/my_issue2_run` 输出到其他目录。每个 CLI 使用临时输出路径，避免上一次的成功 JSON 被误当成本次结果。
+脚本仅运行 `tests/ascend`、`tpu`、`tsp`、`cim_tsp`、`cim`、`common` 的原生模型测试，再执行四架构显式 count 冒烟、四架构默认 timing 正例、缺参负例和四入口拒绝未支持的 `operation="transformer"` 请求检查；该负例不表示四入口拒绝已登记的 Vector 或复合算子。默认覆盖写入 `validation/issue2/run/` 的本轮结果，可用 `--output-dir results/my_issue2_run` 输出到其他目录。每个 CLI 使用临时输出路径，避免上一次的成功 JSON 被误当成本次结果。
 
 读取 `acceptance.json` 时检查：`local_acceptance_passed=true`、五项 status 均为 `passed` 或 `passed_with_recorded_review`、`unit_tests.status_counts` 全为 passed，以及 `snapshot_unchanged_during_run=true`。脚本只有满足这些条件才退出 0。A1/A5 若缺少审阅记录或代码/文档/配置快照变化，会返回 `needs_review` 和非零退出码，不自动续用旧审阅结论。
 

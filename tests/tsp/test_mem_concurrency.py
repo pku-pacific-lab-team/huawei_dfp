@@ -4,10 +4,10 @@ import unittest
 
 from src.hardware.tsp import TSPSpec
 from src.core.tsp.simulator import TSPSimulator
-from src.core.tsp_cim.simulator import TSPCIMSimulator
-from src.core.tsp_cim.hemisphere import HemisphereTiming
+from src.core.cim_tsp.simulator import TSPCIMSimulator
+from src.core.cim_tsp.hemisphere import HemisphereTiming
 from src.utils.tsp_config import TSPConfigLoader
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 
 
 POLICY = "independent_assumed_conflict_free"

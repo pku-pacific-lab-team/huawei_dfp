@@ -4,7 +4,7 @@ Hardware module - CIM Macro specifications and data formats
 from .macro import CIMMacroSpec
 from .dataformat import KNOWN_FORMATS
 from .tsp import TSPSpec
-from .tsp_cim import CIMCoreSpec, CIMClusterSpec, CIMPlaneSpec, TSPCIMSpec
+from .cim_tsp import CIMCoreSpec, CIMClusterSpec, CIMPlaneSpec, TSPCIMSpec
 
 __all__ = [
     "CIMMacroSpec",

@@ -89,7 +89,7 @@ def system_matrix(args):
                         if model == "deepseek_r1":
                             sim_kwargs.update(ep=args.ep, etp=args.etp)
                     elif (args.placement_profile == "min_chips" and args.backbone and model == "deepseek_r1"
-                          and arch in ("tsp", "tsp_cim")):
+                          and arch in ("tsp", "cim_tsp")):
                         sim_kwargs["stages"] = compact_tsp_stages(load_model(model), backbone=True)
                     elif args.placement_profile == "high_compute":
                         sim_kwargs["stages"] = high_compute_stages(model, arch, backbone=args.backbone)

@@ -121,7 +121,7 @@ class ProjectionTest(unittest.TestCase):
 
     def test_resident_norm_accounts_for_striped_scalars_and_scratch(self):
         op = RMSNormINT8(TensorSpec("x", (1, 7), "INT8"), TensorSpec("w", (7,), "FP32"))
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             result = simulate_block(op, arch, self.hardware[arch], mem_slices=[0, 1, 2], streams=2,
                                     reserved_bytes=17, tile_elements=3, include_details=True)
             life = result.native_report["memory"]["lifetime_validation"]

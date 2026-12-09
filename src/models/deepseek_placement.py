@@ -11,7 +11,7 @@ def simulated_layers(c, backbone):
 
 
 def uniform_stages(c, arch, pp=None, tp=None, ep=None, etp=None, *, backbone=False):
-    small = arch in ("tsp", "tsp_cim")
+    small = arch in ("tsp", "cim_tsp")
     layers = simulated_layers(c, backbone)
     if backbone:
         defaults = (len(layers), 16, 56, 1) if small else (2, 1, 1, 1)
@@ -88,7 +88,7 @@ def rack_aligned_tsp_stages(c):
 
 def recommended_stages(c, arch, *, backbone=False):
     layers = simulated_layers(c, backbone)
-    if arch not in ("tsp", "tsp_cim"):
+    if arch not in ("tsp", "cim_tsp"):
         return uniform_stages(c, arch, pp=(len(layers) + 1) // 2, tp=1, ep=1, etp=1, backbone=backbone)
     if backbone:
         return rack_aligned_tsp_stages(c)

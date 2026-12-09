@@ -15,14 +15,14 @@ from src.models.energy import profile_bindings
 from src.operators.energy_mapping import ACTION_FIELDS, action_selector
 
 
-ARCHITECTURES = ("ascend", "tpu", "tsp", "tsp_cim")
+ARCHITECTURES = ("ascend", "tpu", "tsp", "cim_tsp")
 MODELS = ("llama3_70b", "deepseek_r1")
 OPERATORS = ("gemm", *sorted(p.stem for p in (ROOT / "configs/workload/operators").glob("*.json")))
 VARIANTS = {
     "ascend": ("cross_k", ()),
     "tpu": ("cmem_bypass", ("--cmem-mode", "bypass", "--schedule", "serial")),
     "tsp": ("cross_k", ()),
-    "tsp_cim": ("cross_k_serialized", ("--load-overlap", "serialized")),
+    "cim_tsp": ("cross_k_serialized", ("--load-overlap", "serialized")),
 }
 
 

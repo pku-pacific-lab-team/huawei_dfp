@@ -36,7 +36,7 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual(len([b for b,_ in fabric.adj[0] if b==1]),3)
         self.assertFalse(set(fabric.order) & fabric.spares)
         self.assertTrue(all(len(fabric.adj[c]) <= 11 for c in range(fabric.slots)))
-        self.assertEqual(fabric.describe()["topology_hash"],Fabric(load_config("tsp_cim"),320).describe()["topology_hash"])
+        self.assertEqual(fabric.describe()["topology_hash"],Fabric(load_config("cim_tsp"),320).describe()["topology_hash"])
         with self.assertRaisesRegex(ValueError,"Duplicate physical port"):
             fabric._connect(0,1,"local",ports=(0,0))
         cfg = load_config("tsp")
@@ -76,7 +76,7 @@ class NetworkTests(unittest.TestCase):
         stages = recommended_stages(load_model("deepseek_r1"), "tsp", backbone=True)
         report = dict(model="deepseek_r1", model_scope="backbone", stages=stages,
                       chips=[dict(chip_id=c) for stage in stages for c in stage["chips"]])
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             fabric, slots, counts = place(report, load_config(arch), chip_budget=256)
             self.assertEqual((counts["active_chips"], counts["allocated_groups"], fabric.slots),
                              (256, 32, 288))

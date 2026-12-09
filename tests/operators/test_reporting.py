@@ -69,7 +69,7 @@ class ReportingTest(unittest.TestCase):
                 self.assertLessEqual(memory["required_bytes"], memory["capacity_bytes"])
 
     def test_actions_preserve_roles_units_and_provenance_in_separate_view(self):
-        result = simulate_gemm(Gemm(1, 17, 33), "tsp_cim", self.hardware["tsp_cim"], include_details=True)
+        result = simulate_gemm(Gemm(1, 17, 33), "cim_tsp", self.hardware["cim_tsp"], include_details=True)
         summary, details = result.to_dict(), result.to_detailed_dict()
         actions = summary["action_counts"]
         self.assertEqual(set(actions), {a.id for a in result.action_ledger.entries})

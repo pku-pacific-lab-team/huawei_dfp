@@ -130,11 +130,11 @@
     "useful_ops": 16384,
     "scope": "single_hem"
   },
-  "tsp_cim": {
-    "entry": "tsp_cim.py",
+  "cim_tsp": {
+    "entry": "cim_tsp.py",
     "arguments": [
       "D:\\PROJECT\\huawei_dfp\\.venv\\Scripts\\python.exe",
-      "D:\\PROJECT\\huawei_dfp\\tsp_cim.py",
+      "D:\\PROJECT\\huawei_dfp\\cim_tsp.py",
       "--workload",
       "D:\\PROJECT\\huawei_dfp\\validation\\issue2\\run\\workload.json",
       "--mode",
@@ -168,9 +168,9 @@
       "collector_limit_explicit": true
     },
     "passed": true,
-    "stdout": "tsp_cim.stdout.txt",
-    "stderr": "tsp_cim.stderr.txt",
-    "report": "tsp_cim.json",
+    "stdout": "cim_tsp.stdout.txt",
+    "stderr": "cim_tsp.stderr.txt",
+    "report": "cim_tsp.json",
     "useful_ops": 16384,
     "scope": "single_hem"
   },
@@ -450,10 +450,10 @@
     "scope": "single_tensorcore"
   },
   "cim_system_timing": {
-    "entry": "tsp_cim.py",
+    "entry": "cim_tsp.py",
     "arguments": [
       "D:\\PROJECT\\huawei_dfp\\.venv\\Scripts\\python.exe",
-      "D:\\PROJECT\\huawei_dfp\\tsp_cim.py",
+      "D:\\PROJECT\\huawei_dfp\\cim_tsp.py",
       "--workload",
       "D:\\PROJECT\\huawei_dfp\\validation\\issue2\\run\\workload.json",
       "--output",
@@ -565,11 +565,11 @@
     "stdout": "tsp_non_gemm.stdout.txt",
     "stderr": "tsp_non_gemm.stderr.txt"
   },
-  "tsp_cim_non_gemm": {
-    "entry": "tsp_cim.py",
+  "cim_tsp_non_gemm": {
+    "entry": "cim_tsp.py",
     "arguments": [
       "D:\\PROJECT\\huawei_dfp\\.venv\\Scripts\\python.exe",
-      "D:\\PROJECT\\huawei_dfp\\tsp_cim.py",
+      "D:\\PROJECT\\huawei_dfp\\cim_tsp.py",
       "--workload",
       "D:\\PROJECT\\huawei_dfp\\validation\\issue2\\run\\workload.json",
       "--workload",
@@ -585,7 +585,7 @@
       "explicit_error": true
     },
     "passed": true,
-    "stdout": "tsp_cim_non_gemm.stdout.txt",
-    "stderr": "tsp_cim_non_gemm.stderr.txt"
+    "stdout": "cim_tsp_non_gemm.stdout.txt",
+    "stderr": "cim_tsp_non_gemm.stderr.txt"
   }
 }

@@ -24,12 +24,12 @@ class CompositeCLITest(unittest.TestCase):
     def test_four_entries_both_modes_from_another_directory(self):
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / "nested/result.json"
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
                 for kind in ("rmsnorm", "softmax"):
                     for mode in ("count", "timing"):
                         with self.subTest(arch=arch, kind=kind, mode=mode):
-                            options = ["--mem-slices", "0", "1", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "tsp_cim"} else []
-                            if arch == "tsp_cim":
+                            options = ["--mem-slices", "0", "1", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "cim_tsp"} else []
+                            if arch == "cim_tsp":
                                 options += ["--hemisphere", "1"]
                             p = self.run_entry(arch, folder, "--workload", f"operators/{kind}.json", "--mode", mode,
                                                "--vector-tile-elements", "80", "--output", str(output), *options)
@@ -39,7 +39,7 @@ class CompositeCLITest(unittest.TestCase):
                             self.assertEqual(r["execution_contract"]["selected_tile_elements"], 80)
                             self.assertEqual(r["execution_contract"]["schedule"], "serial_rows_passes_tiles")
                             self.assertEqual(r["latency"]["status"], "not_evaluated" if mode == "count" else "analytical_estimate")
-                            if arch == "tsp_cim":
+                            if arch == "cim_tsp":
                                 self.assertEqual(r["boundary"]["selected_hemisphere"], 1)
                                 self.assertEqual(r["native_report"]["memory"]["reserved_per_slice_bytes"], 9)
 
@@ -56,7 +56,7 @@ class CompositeCLITest(unittest.TestCase):
             self.assertGreater(result["native_report"]["timing"]["elapsed_cycles"]["by_stage"]["reduction_dependency"], 0)
             bad.write_text(json.dumps(dict(schema_version=1, operation="rmsnorm", inputs=[dict(name="x", shape=[2, 4], dtype="FP32")])), encoding="utf-8")
             for arch, args in (("ascend", ["--buf", "1"]), ("tpu", ["--cmem-mode", "bypass"]),
-                               ("tsp", ["--scope", "chip"]), ("tsp_cim", ["--compare-mxm"])):
+                               ("tsp", ["--scope", "chip"]), ("cim_tsp", ["--compare-mxm"])):
                 p = self.run_entry(arch, folder, "--workload", "operators/softmax.json", "--output", str(output), *args)
                 self.assertEqual(p.returncode, 2, p.stderr)
                 self.assertEqual(output.read_bytes(), saved)

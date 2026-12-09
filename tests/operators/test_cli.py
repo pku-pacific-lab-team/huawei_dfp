@@ -15,7 +15,7 @@ class OperatorReportCLITest(unittest.TestCase):
             folder = Path(directory)
             workload = folder / "workload.json"
             workload.write_text(json.dumps({"gemm": {"M": 1, "K": 17, "N": 33}, "data_format": "INT8"}), encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
                 for mode in ("count", "timing"):
                     with self.subTest(arch=arch, mode=mode):
                         reports = []
@@ -38,7 +38,7 @@ class OperatorReportCLITest(unittest.TestCase):
             workload, target = folder / "bad.json", folder / "existing.json"
             workload.write_text(json.dumps({"operation": "softmax", "data_format": "FP32"}), encoding="utf-8")
             target.write_text("preserve", encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
                 process = subprocess.run([sys.executable, str(ROOT / f"{arch}.py"), "--workload", str(workload),
                     "--report-format", "operator", "--output", str(target)], cwd=folder,
                     capture_output=True, text=True, encoding="utf-8", timeout=30)

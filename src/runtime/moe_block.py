@@ -26,14 +26,14 @@ class Execution:
         if not isinstance(self.block, BlockExecution):
             raise ValueError("Expected BlockExecution")
         self.allocation = None
-        if arch in {"tsp", "tsp_cim"}:
-            native = spec.native_reference_spec if arch == "tsp_cim" else spec
+        if arch in {"tsp", "cim_tsp"}:
+            native = spec.native_reference_spec if arch == "cim_tsp" else spec
             self.allocation = resident_allocation(native, mem_slices, streams, reserved_bytes, hemisphere, label="MoE")
             self.capacity = native.mem_slice_capacity_bytes * len(self.allocation.slices)
             self.stripe = lambda size: align(size, len(self.allocation.slices))
         else:
             if mem_slices is not None or streams is not None or reserved_bytes != 0 or hemisphere != 0:
-                raise ValueError("MEM allocation options require TSP or TSP-CIM")
+                raise ValueError("MEM allocation options require TSP or CIM-TSP")
             self.capacity = int(positive(spec.chip["hbm_usable_bytes"] if arch == "ascend" else spec.values["hbm_usable_bytes"], "HBM capacity"))
             self.stripe = lambda size: size
         self.reserved = self.stripe(reserved_bytes)
@@ -69,7 +69,7 @@ class Execution:
         if self.allocation:
             policy.update(mem_slices=list(self.allocation.slices), streams=self.allocation.streams,
                           reserved_bytes=live - sum(self.stripe(v) for v in sizes.values()))
-            if self.arch == "tsp_cim":
+            if self.arch == "cim_tsp":
                 policy["hemisphere"] = self.allocation.hemisphere
         result = simulate_gemm(gate, self.arch, self.spec, mode=self.mode, include_details=True, **policy)
         actual = (result.native_report["memory"]["resident_bytes"] if self.allocation else

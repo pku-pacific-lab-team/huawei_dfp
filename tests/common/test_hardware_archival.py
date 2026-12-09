@@ -10,15 +10,15 @@ import unittest
 from src.core.ascend.simulator import AscendSimulator
 from src.core.tpu.simulator import TPUSimulator
 from src.core.tsp.simulator import TSPSimulator
-from src.core.tsp_cim.simulator import TSPCIMSimulator
+from src.core.cim_tsp.simulator import TSPCIMSimulator
 from src.hardware.ascend import AscendSpec
 from src.hardware.tpu import TPUSpec
 from src.hardware.tsp import TSPSpec
-from src.hardware.tsp_cim import TSPCIMSpec
+from src.hardware.cim_tsp import TSPCIMSpec
 from src.utils.ascend_config import AscendConfigLoader
 from src.utils.tpu_config import TPUConfigLoader
 from src.utils.tsp_config import TSPConfigLoader
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 from src.utils.workload import parse_workloads
 
 
@@ -28,7 +28,7 @@ ARCHIVED = {
     'tpu_v4_reference': (TPUSpec, 11, ['parameters.nominal_int8_tops', 'parameters.vpus_per_tensorcore',
                                      'parameters.vpu_lanes', 'parameters.vpu_alus_per_lane']),
     'tsp': (TSPSpec, 8, ['parameters.nominal_int8_tops']),
-    'tsp_cim': (TSPCIMSpec, 6, ['parameters.nim_units_per_plane', 'parameters.nim_tiles_per_plane',
+    'cim_tsp': (TSPCIMSpec, 6, ['parameters.nim_units_per_plane', 'parameters.nim_tiles_per_plane',
                               'parameters.nim_channels_per_tile', 'parameters.nim_conversion_lanes']),
 }
 
@@ -64,7 +64,7 @@ class HardwareArchivalTest(unittest.TestCase):
 
     def test_old_schemas_and_reintroduced_archived_inputs_are_rejected(self):
         for name, (spec, old_schema, paths) in ARCHIVED.items():
-            config = (TSPCIMConfigLoader().load_hardware_config() if name == 'tsp_cim' else
+            config = (TSPCIMConfigLoader().load_hardware_config() if name == 'cim_tsp' else
                       json.loads((ROOT/'configs/hardware'/f'{name}.json').read_text(encoding='utf-8')))
             archive = json.loads((ROOT/'configs/archive'/f'{name}.json').read_text(encoding='utf-8'))
             old = copy.deepcopy(config)

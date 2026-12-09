@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "architecture": "tsp_cim",
+  "architecture": "cim_tsp",
   "operating_point": {
     "process_nm": 12,
     "clock_hz": 1000000000

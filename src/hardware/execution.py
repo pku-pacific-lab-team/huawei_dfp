@@ -8,7 +8,7 @@ PROFILES = {
     "tpu": ("single_tensorcore", "HBM", {"resource_pipeline", "serial"}, {"serialized"},
             {"transfer_startup"}),
     "tsp": ("single_hem", "local_MEM", {"row_pipeline"}, {"background"}, set()),
-    "tsp_cim": ("single_hem", "local_MEM", {"static_wave_pipeline"}, {"serialized", "background"},
+    "cim_tsp": ("single_hem", "local_MEM", {"static_wave_pipeline"}, {"serialized", "background"},
                 {"local_pipeline", "context_switch"}),
 }
 
@@ -39,11 +39,11 @@ def read_execution(raw, architecture):
     tile = raw["default_tile_mkn"]
     if not isinstance(tile, list) or len(tile) != 3 or any(type(x) is not int or x <= 0 for x in tile):
         raise ValueError("execution.default_tile_mkn must contain positive M/K/N integers")
-    if architecture in {"tsp", "tsp_cim"} and tile[1:] != [320, 640]:
+    if architecture in {"tsp", "cim_tsp"} and tile[1:] != [320, 640]:
         raise ValueError("execution: TSP reference default K/N must be 320/640")
     if type(raw["buffer_slots"]) is not int or raw["buffer_slots"] not in (1, 2):
         raise ValueError("execution.buffer_slots must be 1 or 2")
-    if architecture in {"tsp", "tsp_cim"} and raw["buffer_slots"] != 1:
+    if architecture in {"tsp", "cim_tsp"} and raw["buffer_slots"] != 1:
         raise ValueError("execution: resident TSP model requires one A/B/C allocation")
     values = raw["fixed_latency_cycles"]
     if not isinstance(values, dict) or set(values) != latencies or any(type(x) is not int or x < 0 for x in values.values()):
@@ -58,7 +58,7 @@ def read_execution(raw, architecture):
         "ascend": {"default_l1_k", "route_resources"},
         "tpu": {"fill_drain", "output_blocks", "input_sharing"},
         "tsp": {"inter_tile_overlap", "mem_read_write"},
-        "tsp_cim": {"mapping", "wave_barrier", "mem_read_write"},
+        "cim_tsp": {"mapping", "wave_barrier", "mem_read_write"},
     }[architecture]
     if not isinstance(rules, dict) or set(rules) != expected:
         raise ValueError("execution.rules: unsupported rule fields")
@@ -69,7 +69,7 @@ def read_execution(raw, architecture):
         raise ValueError("execution.rules: unsupported analytical policy")
     fixed = {
         "tsp": {"inter_tile_overlap": "weight_prefetch_and_writeback", "mem_read_write": "independent_assumed_conflict_free"},
-        "tsp_cim": {"mapping": "kn_round_robin_no_m_replication", "wave_barrier": "drain",
+        "cim_tsp": {"mapping": "kn_round_robin_no_m_replication", "wave_barrier": "drain",
                     "mem_read_write": "independent_assumed_conflict_free"},
     }
     if architecture == "tsp" and rules["inter_tile_overlap"] == "weight_prefetch":

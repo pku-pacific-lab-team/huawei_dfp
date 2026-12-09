@@ -92,8 +92,8 @@ class InterfaceFinalizationTest(unittest.TestCase):
 
     def test_connections_do_not_infer_physical_device_or_cross_hemisphere_reuse(self):
         op = Softmax(TensorSpec("x", (2, 7), "FP32"))
-        a = simulate_composite(op, "tsp_cim", self.hardware["tsp_cim"], hemisphere=0, include_details=True)
-        b = simulate_composite(op, "tsp_cim", self.hardware["tsp_cim"], hemisphere=1, include_details=True)
+        a = simulate_composite(op, "cim_tsp", self.hardware["cim_tsp"], hemisphere=0, include_details=True)
+        b = simulate_composite(op, "cim_tsp", self.hardware["cim_tsp"], hemisphere=1, include_details=True)
         self.assertEqual(plan_connection(a, b)["residency"]["status"], "transfer_required")
         same = plan_connection(a, a)
         self.assertEqual(same["conversion"]["status"], "not_required")

@@ -7,22 +7,22 @@ from src.operators import Gemm, adapt_gemm_report, simulate_gemm
 from src.core.ascend.simulator import AscendSimulator
 from src.core.tpu.simulator import TPUSimulator
 from src.core.tsp.simulator import TSPSimulator
-from src.core.tsp_cim.simulator import TSPCIMSimulator
+from src.core.cim_tsp.simulator import TSPCIMSimulator
 from src.utils.ascend_config import AscendConfigLoader
 from src.utils.tpu_config import TPUConfigLoader
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 
 
 def specs():
     loader = TSPCIMConfigLoader()
     cim = loader.create_tsp_spec(loader.load_hardware_config())
     return {"ascend": AscendConfigLoader().load_hardware(), "tpu": TPUConfigLoader().load_hardware(),
-            "tsp": cim.native_reference_spec, "tsp_cim": cim}
+            "tsp": cim.native_reference_spec, "cim_tsp": cim}
 
 
 def native(arch, spec, op, mode):
     simulators = {"ascend": AscendSimulator, "tpu": TPUSimulator,
-                  "tsp": TSPSimulator, "tsp_cim": TSPCIMSimulator}
+                  "tsp": TSPSimulator, "cim_tsp": TSPCIMSimulator}
     sim = simulators[arch](spec)
     work = op.to_workload()
     r = sim.simulate(work, mode=mode) if arch in {"ascend", "tpu"} else sim.simulate(*work.shape, mode=mode)
@@ -68,12 +68,12 @@ class GemmAdapterTest(unittest.TestCase):
         self.assertEqual(results["tpu"]["work_counts"]["logical"]["operations"], 2 * 17 * 33)
         self.assertEqual(results["tpu"]["work_counts"]["issued"]["operations"], 2 * tpu["matrix_mac"]["count"])
         self.assertEqual((ascend["cube_mac"]["count"], ascend["cube_mac"]["basis"]), (16 * 32 * 48, "padded"))
-        cim = results["tsp_cim"]["action_ledger"]
+        cim = results["cim_tsp"]["action_ledger"]
         matrix = [a for a in cim["grouped_counts"] if a["category"] == "matrix"]
         self.assertEqual(len(matrix), 1)
         self.assertEqual(matrix[0]["count"], 32 * 64)
         self.assertEqual(sum(a["role"] == "summary" for a in cim["entries"]), 4)
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             self.assertFalse(any(a["category"] == "offchip_memory" for a in results[arch]["action_ledger"]["entries"]))
             self.assertEqual(results[arch]["coverage"]["offchip_memory"], "outside_native_boundary")
         routes = [a for a in results["ascend"]["action_ledger"]["entries"] if a["category"] == "onchip_transfer"]
@@ -99,7 +99,7 @@ class GemmAdapterTest(unittest.TestCase):
             simulate_gemm(Gemm(1, 1, 1), "tsp", self.specs["tpu"], include_details=True)
 
     def test_capacity_and_missing_timing_still_fail_in_native_kernel(self):
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             with self.subTest(arch=arch), self.assertRaisesRegex(ValueError, "unsupported_capacity"):
                 simulate_gemm(Gemm(1, 8192, 28672), arch, self.specs[arch], include_details=True)
         from src.hardware.tpu import TPUSpec
@@ -113,9 +113,9 @@ class GemmAdapterTest(unittest.TestCase):
             simulate_gemm(Gemm(1, 1, 1), "tpu", hardware, mode="timing", include_details=True)
 
     def test_adapter_and_export_do_not_mutate_or_alias_native_report(self):
-        report = native("tsp_cim", self.specs["tsp_cim"], Gemm(1, 17, 33), "count")
+        report = native("cim_tsp", self.specs["cim_tsp"], Gemm(1, 17, 33), "count")
         original = copy.deepcopy(report)
-        result = adapt_gemm_report("tsp_cim", report, include_details=True)
+        result = adapt_gemm_report("cim_tsp", report, include_details=True)
         self.assertEqual(report, original)
         report["counts"]["useful_ops"] = -1
         out = inspect_result(result)
@@ -123,12 +123,12 @@ class GemmAdapterTest(unittest.TestCase):
         self.assertEqual(inspect_result(result)["native_report"], original)
 
     def test_adapter_recovers_result_buffer_payload_from_earlier_cim_report(self):
-        report = native("tsp_cim", self.specs["tsp_cim"], Gemm(1, 321, 33), "count")
+        report = native("cim_tsp", self.specs["cim_tsp"], Gemm(1, 321, 33), "count")
         for direction in ("read", "write"):
             key = f"result_buffer_{direction}_bytes"
             report["counts"].pop(key)
             report["action_counts"].pop(key)
-        result = inspect_result(adapt_gemm_report("tsp_cim", report, include_details=True))
+        result = inspect_result(adapt_gemm_report("cim_tsp", report, include_details=True))
         for direction in ("read", "write"):
             key = f"result_buffer_{direction}_bytes"
             self.assertEqual(result["action_counts"][key]["count"], 2 * 33 * 4)

@@ -10,7 +10,7 @@ from src.core.tsp.simulator import TSPSimulator
 from src.core.tsp.tiling import TSPTilingEngine
 from src.hardware.tsp import TSPSpec
 from src.utils.tsp_config import TSPConfigLoader
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 from src.utils.tsp_reference import run_reference
 from src.utils.workload import parse_workloads
 
@@ -256,7 +256,7 @@ class TSPReferenceTest(unittest.TestCase):
         self.assertEqual(narrow["timing"]["max_row_interval_cycles"],40)
 
     def test_native_comparison_uses_identical_runner(self):
-        from src.core.tsp_cim.simulator import TSPCIMSimulator
+        from src.core.cim_tsp.simulator import TSPCIMSimulator
         loader=TSPCIMConfigLoader()
         spec=loader.create_tsp_spec(loader.load_hardware_config())
         self.assertEqual(spec.mem_total_bytes,self.spec.mem_total_bytes)
@@ -364,7 +364,7 @@ class TSPReferenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"conflict"):
             loader.create_tsp_spec(cfg)
         with tempfile.TemporaryDirectory() as directory:
-            raw=json.loads((ROOT/"configs/hardware/tsp_cim.json").read_text(encoding="utf-8"))
+            raw=json.loads((ROOT/"configs/hardware/cim_tsp.json").read_text(encoding="utf-8"))
             raw["native_reference"]=str(ROOT/"configs/hardware/tsp.json")
             raw["macro_reference"]=str(ROOT/"configs/hardware/cim_macro.json")
             raw["streams"]={"n_streams_per_direction":64}

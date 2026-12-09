@@ -24,9 +24,9 @@ LOCAL = {
     'ascend': ['hbm', 'l2', 'l1_l0a', 'l1_l0b', 'l0c_ub', 'ub_read_write', 'hbm+l2'],
     'tpu': ['hbm', 'vmem', 'cmem_read', 'cmem_write', 'hbm+vmem'],
     'tsp': ['mem_read', 'mem_write', 'streams', 'mem_read+mem_write+streams'],
-    'tsp_cim': ['mem_read', 'mem_write', 'streams', 'mem_read+mem_write+streams', 'writer'],
+    'cim_tsp': ['mem_read', 'mem_write', 'streams', 'mem_read+mem_write+streams', 'writer'],
 }
-ACTIVE = dict(ascend=3, tpu=3, tsp=330, tsp_cim=330)
+ACTIVE = dict(ascend=3, tpu=3, tsp=330, cim_tsp=330)
 
 
 def adjust(record, factor):
@@ -63,7 +63,7 @@ def hardware(arch, knobs, factor, temp):
         for name in knobs:
             adjust(config['parameters'][name + '_bandwidth_bytes_per_second'], factor)
         return TPUSpec(config), folder
-    if arch == 'tsp_cim' and knobs == ['writer']:
+    if arch == 'cim_tsp' and knobs == ['writer']:
         # Probe the service rate only. Keep the reviewed writer/plane geometry.
         values = dict(spec.values)
         values['int32_writer_bpc'] = int(values['int32_writer_bpc'] * factor)
@@ -148,7 +148,7 @@ def main():
         for name in names:
             for factor in (2, 0.5):
                 # A CIM reference requires at least 16 streams per plane.
-                if arch == 'tsp_cim' and 'streams' in name and factor < 1:
+                if arch == 'cim_tsp' and 'streams' in name and factor < 1:
                     continue
                 jobs.append((arch, name, factor))
     with ProcessPoolExecutor(max_workers=3) as pool:

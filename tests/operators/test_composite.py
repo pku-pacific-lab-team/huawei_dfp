@@ -8,8 +8,8 @@ from src.hardware.vector import VectorExecution, load_vector_execution
 from src.hardware.ascend import AscendSpec
 from src.hardware.tpu import TPUSpec
 from src.hardware.tsp import TSPSpec
-from src.hardware.tsp_cim import TSPCIMSpec
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.hardware.cim_tsp import TSPCIMSpec
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 from src.utils.operator_workload import parse_composite_workload
 from tests.operators.test_gemm import specs
 from tests.operators.test_vector import synthetic, execution, raw
@@ -30,7 +30,7 @@ class CompositeTest(unittest.TestCase):
              patch("src.core.ascend.simulator.AscendSimulator.simulate", side_effect=AssertionError("GEMM")), \
              patch("src.core.tpu.simulator.TPUSimulator.simulate", side_effect=AssertionError("GEMM")), \
              patch("src.core.tsp.simulator.TSPSimulator.simulate", side_effect=AssertionError("GEMM")), \
-             patch("src.core.tsp_cim.simulator.TSPCIMSimulator.simulate", side_effect=AssertionError("GEMM")), \
+             patch("src.core.cim_tsp.simulator.TSPCIMSimulator.simulate", side_effect=AssertionError("GEMM")), \
              patch("src.core.cim.macro_model.CIMMacroModel.compute", side_effect=AssertionError("Macro")):
             for arch, spec in self.hardware.items():
                 for kind in ("rmsnorm", "softmax"):
@@ -187,7 +187,7 @@ class CompositeTest(unittest.TestCase):
         spec = TSPCIMSpec(cfg)
         for kind in ("rmsnorm", "softmax"):
             a = inspect_result(simulate_composite(task(kind), "tsp", spec.native_reference_spec, mode="timing", tile_elements=8, include_details=True))
-            b = inspect_result(simulate_composite(task(kind), "tsp_cim", spec, mode="timing", tile_elements=8, hemisphere=1, include_details=True))
+            b = inspect_result(simulate_composite(task(kind), "cim_tsp", spec, mode="timing", tile_elements=8, hemisphere=1, include_details=True))
             self.assertEqual(a["latency"], b["latency"])
             self.assertEqual(a["native_report"]["counts"], b["native_report"]["counts"])
             self.assertFalse(b["boundary"]["macro_execution_included"])

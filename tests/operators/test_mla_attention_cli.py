@@ -27,9 +27,9 @@ class MLAAttentionCLITest(unittest.TestCase):
             profile["parameters"]["to_fp32_cost"]["value"] = 30
             block.write_text(json.dumps(profile), encoding="utf-8")
             attention.write_text(json.dumps(load_attention_execution().config), encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
-                opts = ["--mem-slices", "0", "1", "2", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "tsp_cim"} else []
-                if arch == "tsp_cim":
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
+                opts = ["--mem-slices", "0", "1", "2", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "cim_tsp"} else []
+                if arch == "cim_tsp":
                     opts += ["--hemisphere", "1"]
                 p = self.invoke(arch, folder, "--workload", str(workload), "--mode", "timing", "--block-config", str(block),
                     "--attention-config", str(attention), "--vector-tile-elements", "2", "--output", str(out), "--details-output", str(details), *opts)
@@ -42,7 +42,7 @@ class MLAAttentionCLITest(unittest.TestCase):
                 self.assertGreater(result["cycle_count"], 0)
                 if opts:
                     self.assertEqual(native["memory"]["lifetime_validation"]["global_allocations"]["reserved"], 18)
-                if arch == "tsp_cim":
+                if arch == "cim_tsp":
                     self.assertEqual(result["boundary"]["selected_hemisphere"], 1)
 
     def test_context_only_read_only_from_another_directory(self):
@@ -53,7 +53,7 @@ class MLAAttentionCLITest(unittest.TestCase):
                 cfg.pop(name)
             cfg.update(append_tokens=0, position=1)
             workload.write_text(json.dumps(cfg), encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
                 p = self.invoke(arch, folder, "--workload", str(workload), "--mode", "count", "--output", str(out))
                 self.assertEqual(p.returncode, 0, p.stderr)
                 result = json.loads(out.read_text(encoding="utf-8"))
@@ -66,7 +66,7 @@ class MLAAttentionCLITest(unittest.TestCase):
             out, details, bad = (Path(folder) / n for n in ("r.json", "d.json", "bad.json"))
             out.write_text("summary", encoding="utf-8")
             details.write_text("details", encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
                 for change in ({"position": 3}, {"scale_multiplier": 2, "scale_source": None},
                                {"append_tokens": 0}, {"kv_up_weight": {"name": "w", "shape": [3, 7, 9], "dtype": "INT8"}}):
                     cfg = config("mla_decode_attention")

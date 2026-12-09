@@ -25,7 +25,7 @@ def nodes(step):
 
 class LlamaBlockTest(unittest.TestCase):
     def test_batch_two_preserves_kv_append_and_matrix_work(self):
-        for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+        for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
             report = _run_block(TINY, DecodeRequest(2, 6, 1), arch, load_hardware(arch), 2, 0, "count")
             self.assertEqual(report["step_totals"][0]["logical_kv_append_bytes"], 2*2*2*8)
             for steps in report["profiles"].values():
@@ -42,7 +42,7 @@ class LlamaBlockTest(unittest.TestCase):
         # Two private KV groups plus an unpaired group. An odd query-row count
         # also splits the last softmax row. Verify both append parities.
         config = dict(TINY, hidden_size=24, num_attention_heads=3, num_key_value_heads=3)
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             r = _run_block(config, DecodeRequest(1, 2, 2), arch, load_hardware(arch), 1, 0, "timing")
             for length, step in zip((3,4), next(iter(r["profiles"].values())), strict=True):
                 ops = nodes(step)
@@ -247,7 +247,7 @@ class LlamaBlockTest(unittest.TestCase):
 
     def test_four_real_rank_shards_count_and_timing(self):
         request = DecodeRequest(1,127,2)
-        for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+        for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
             with self.subTest(arch=arch):
                 spec = load_hardware(arch)
                 previous = run_llama_block(request, arch, spec, mode="count")

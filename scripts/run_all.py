@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 from scripts.verification import discover, fingerprints, run_tests, save
 
 
-ARCHITECTURES = ("ascend", "tpu", "tsp", "tsp_cim")
+ARCHITECTURES = ("ascend", "tpu", "tsp", "cim_tsp")
 OPERATIONS = ("int32_add", "fp32_add", "fp32_mul", "fp32_exp", "fp32_rsqrt", "rmsnorm", "softmax",
               "residual", "swiglu", "swiglu_ffn", "kv_cache", "decode_attention",
               "rmsnorm_int8", "qkv_projection", "attention_output_projection", "rope", "embedding", "vocabulary_projection",
@@ -67,7 +67,7 @@ def source_snapshot(root=ROOT):
                             ("validation/issue3/baselines", "*.json")):
         paths.update((root / folder).rglob(pattern))
     paths.update(p for p in (root / name for name in (
-        "ascend.py", "tpu.py", "tsp.py", "tsp_cim.py", "README.md", "ARCHITECTURE.md", "requirements.txt",
+        "ascend.py", "tpu.py", "tsp.py", "cim_tsp.py", "README.md", "ARCHITECTURE.md", "requirements.txt",
         "validation/README.md", "validation/report_output_review.md", "validation/issue2/review.json", "validation/issue3/README.md",
         "validation/issue3/scope.json", "validation/issue3/model_coverage.json", "validation/issue2/review_context.json")) if p.exists())
     return fingerprints(paths, root)

@@ -17,11 +17,11 @@ class BackboneTest(unittest.TestCase):
             ("ascend", "llama3_70b", range(80), 3, 3, 163840),
             ("tsp", "llama3_70b", range(80), 320, 80, 163840),
             ("tpu", "llama3_70b", range(80), 3, 3, 163840),
-            ("tsp_cim", "llama3_70b", range(80), 320, 80, 163840),
+            ("cim_tsp", "llama3_70b", range(80), 320, 80, 163840),
             ("ascend", "deepseek_r1", range(30, 34), 2, 2, 2304),
             ("tpu", "deepseek_r1", range(30, 34), 2, 2, 2304),
             ("tsp", "deepseek_r1", range(30, 34), 256, 4, 2304),
-            ("tsp_cim", "deepseek_r1", range(30, 34), 256, 4, 2304),
+            ("cim_tsp", "deepseek_r1", range(30, 34), 256, 4, 2304),
         ]
         for arch, model, layers, chips, pp, kv_bytes in cases:
             with self.subTest(arch=arch, model=model), tempfile.TemporaryDirectory() as folder:
@@ -30,7 +30,7 @@ class BackboneTest(unittest.TestCase):
                 self.assertEqual(len(report["chips"]), chips)
                 self.assertEqual(len(report["stages"]), pp)
                 self.assertEqual([i for stage in report["stages"] for i in range(*stage["layers"])], list(layers))
-                tsp_moe = model == "deepseek_r1" and arch in ("tsp", "tsp_cim")
+                tsp_moe = model == "deepseek_r1" and arch in ("tsp", "cim_tsp")
                 if tsp_moe:
                     for i, stage in enumerate(report["stages"]):
                         ids = list(range(i * 64, (i + 1) * 64))

@@ -6,12 +6,12 @@ from unittest.mock import patch
 
 import verify_decode_bandwidth as bw
 from src.core.tsp.simulator import TSPSimulator
-from src.core.tsp_cim.hemisphere import HemisphereTiming
-from src.core.tsp_cim.simulator import TSPCIMSimulator
+from src.core.cim_tsp.hemisphere import HemisphereTiming
+from src.core.cim_tsp.simulator import TSPCIMSimulator
 
 
 def audit(shape):
-    spec = bw.load_hardware('tsp_cim')
+    spec = bw.load_hardware('cim_tsp')
     sim = TSPCIMSimulator(spec)
     schedule = HemisphereTiming.schedule
     waves = []

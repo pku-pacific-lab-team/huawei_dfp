@@ -4,9 +4,9 @@ import unittest
 from src.core.ascend.simulator import AscendSimulator
 from src.core.tpu.simulator import TPUSimulator
 from src.core.tsp.simulator import TSPSimulator
-from src.core.tsp_cim.simulator import TSPCIMSimulator
+from src.core.cim_tsp.simulator import TSPCIMSimulator
 from src.utils.ascend_config import AscendConfigLoader
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 from tests.tpu.support import spec, workload
 
 
@@ -19,7 +19,7 @@ class TimingBreakdownsTest(unittest.TestCase):
             "ascend": AscendSimulator(AscendConfigLoader().load_hardware("ascend910_reference.json")),
             "tpu": TPUSimulator(spec(cmem_mode="tiled")),
             "tsp": TSPSimulator(cim.native_reference_spec),
-            "tsp_cim": TSPCIMSimulator(cim),
+            "cim_tsp": TSPCIMSimulator(cim),
         }
 
     def run_model(self, name, shape=(512, 256, 512), **options):
@@ -46,7 +46,7 @@ class TimingBreakdownsTest(unittest.TestCase):
             self.assertEqual(view["total_cycles"], timing["total_cycles"])
 
     def test_four_models_keep_service_and_elapsed_meanings_distinct(self):
-        for name, expected in (("ascend", 43588), ("tpu", 8140), ("tsp", 588), ("tsp_cim", 4307)):
+        for name, expected in (("ascend", 43588), ("tpu", 8140), ("tsp", 588), ("cim_tsp", 4307)):
             with self.subTest(model=name):
                 report = self.run_model(name, mode="timing")
                 timing = report["timing"]
@@ -100,7 +100,7 @@ class TimingBreakdownsTest(unittest.TestCase):
         self.assertGreater(native["weight_load_overlap_cycles"], 0)
         for policy, expected, wait in (("background", 1214, 160), ("serialized", 1374, 320)):
             with self.subTest(policy=policy):
-                timing = self.run_model("tsp_cim", shape, mode="timing", load_overlap=policy)["timing"]
+                timing = self.run_model("cim_tsp", shape, mode="timing", load_overlap=policy)["timing"]
                 self.assert_view(timing, "service_cycles", "not_decomposed")
                 self.assert_view(timing, "elapsed_cycles", "available")
                 self.assertEqual(timing["total_cycles"], expected)

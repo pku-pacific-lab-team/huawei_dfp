@@ -16,11 +16,11 @@ Issue #6 验收使用 batch=1、两步 Decode。通用模型入口支持正整�
 
 DeepSeek 默认在 TSP 紧凑放置上划分四种合成情景，分别组合物理专家组集中或分散、分派与返回的跨架字节较低或较高。每类四个固定种子，每个 Decode 步、每个 MoE 层分别抽取 8 个专家。四架构回放相同的专家轨迹，backbone 使用整模对应层的轨迹。三张图的 DeepSeek 回放柱只展示 16 条轨迹的等权平均每步时延，外推柱按 backbone 均值乘以 61/4。LLaMA 回放柱取单次回放值。四种情景在业务流量中的占比未知。
 
-默认生成的 DeepSeek 案例在 `system.json` 的 `route_scenarios` 中保存每条轨迹的情景名、种子、逐层逐步的专家编号、参考放置上命中的物理专家组数累计值、跨架载荷字节和系统时延。`summary.csv` 按情景给出均值及范围。`route_scenario_comparison.json` 给出逐种子的外推误差、四情景各自的 TSP/TSP-CIM 平均时延之比及 16 对整模样本中的最低加速比。DeepSeek 的 `summary.system_us_per_step` 和 `actions.jsonl` 对应输入报告的基线路由，默认取固定 `spread` 路由。通过 `--input-dir` 复用外部输入时，直接回放输入报告指定的路由。旧版偏移矩阵可按原统计口径重新绘图。[情景生成与核对](src/system/spread.py)
+默认生成的 DeepSeek 案例在 `system.json` 的 `route_scenarios` 中保存每条轨迹的情景名、种子、逐层逐步的专家编号、参考放置上命中的物理专家组数累计值、跨架载荷字节和系统时延。`summary.csv` 按情景给出均值及范围。`route_scenario_comparison.json` 给出逐种子的外推误差、四情景各自的 TSP/CIM-TSP 平均时延之比及 16 对整模样本中的最低加速比。DeepSeek 的 `summary.system_us_per_step` 和 `actions.jsonl` 对应输入报告的基线路由，默认取固定 `spread` 路由。通过 `--input-dir` 复用外部输入时，直接回放输入报告指定的路由。旧版偏移矩阵可按原统计口径重新绘图。[情景生成与核对](src/system/spread.py)
 
 默认请求、权重与 KV 全驻留时，各模型的默认活跃计算片数如下。
 
-| 模型 | 范围 | Ascend 910 | TPU v4 | TSP | TSP-CIM |
+| 模型 | 范围 | Ascend 910 | TPU v4 | TSP | CIM-TSP |
 | --- | --- | ---: | ---: | ---: | ---: |
 | LLaMA3-70B | 整模 | 3 | 3 | 330 | 330 |
 | LLaMA3-70B | Backbone，80 个 Decoder 层 | 3 | 3 | 320 | 320 |
@@ -53,8 +53,8 @@ TPU 默认 tile 为 256/128/256，可使用 4 MXU；双输入槽允许 K 预取�
 ```bash
 python tpu.py --schedule resource_pipeline --buffers 2
 python tpu.py --schedule serial
-python tsp_cim.py --compare-mxm --compare-load-policies
-python tsp_cim.py --load-overlap serialized
+python cim_tsp.py --compare-mxm --compare-load-policies
+python cim_tsp.py --load-overlap serialized
 ```
 
 <a id="llama-single-request"></a>
@@ -68,7 +68,7 @@ python tsp_cim.py --load-overlap serialized
 | Ascend 910 | 3 | 117.82 | 8.49 |
 | TPU v4 | 3 | 106.68 | 9.37 |
 | TSP | 330 | 4.20 | 237.89 |
-| TSP-CIM | 330 | 3.99 | 250.43 |
+| CIM-TSP | 330 | 3.99 | 250.43 |
 
 四项均使用同一源码指纹 `4f419fbaf0ca` 和自动分块。可用 `python scripts/run_models.py --system --arch tpu --model llama3_70b --auto-tile` 回放 TPU 单案。[容量定义与放置](ARCHITECTURE.md#full-resident-minimum) · [TPU 逐步时延与 FFN 分块](validation/issue6/tpu-joint-decode.md)
 
@@ -76,11 +76,11 @@ python tsp_cim.py --load-overlap serialized
 
 整模和 backbone 的命令行计时默认启用自动分块。例如 `python tpu.py --model deepseek_r1` 会在同一请求、放置和路由下比较软件分块，输出默认与选中方案的计算关键路径时延、容量峰值和逐算子候选。[软件分块搜索与报告字段](validation/issue4/README.md#整模软件分块搜索)
 
-Issue #4 的四个架构入口均支持 `--model llama3_70b` 和 `--model deepseek_r1`。默认运行单请求的两步 Decode，LLaMA3-70B 从 4,096 个已有 KV 位置开始，DeepSeek-R1 从 131,072 个开始。Ascend 和 TPU 的 DeepSeek-R1 使用相同的 PP31、TP1、EP1 放置。TSP 和 TSP-CIM 均按片均分注意力头，LLaMA 使用 PP78、336 片，DeepSeek-R1 使用 PP61、EP52、4,942 片，共享专家与路由器同片。运行 `python scripts/verify_issue4.py` 可复现四架构、两模型的独立验收。[默认分片表、路由文件和报告字段](validation/issue4/README.md)
+Issue #4 的四个架构入口均支持 `--model llama3_70b` 和 `--model deepseek_r1`。默认运行单请求的两步 Decode，LLaMA3-70B 从 4,096 个已有 KV 位置开始，DeepSeek-R1 从 131,072 个开始。Ascend 和 TPU 的 DeepSeek-R1 使用相同的 PP31、TP1、EP1 放置。TSP 和 CIM-TSP 均按片均分注意力头，LLaMA 使用 PP78、336 片，DeepSeek-R1 使用 PP61、EP52、4,942 片，共享专家与路由器同片。运行 `python scripts/verify_issue4.py` 可复现四架构、两模型的独立验收。[默认分片表、路由文件和报告字段](validation/issue4/README.md)
 
 整模 `count` 和 `timing` 报告的 `energy` 字段默认按各架构系数表汇总芯片执行能耗。报告包含每 token、每芯片、每 Decode 步和按动作及计费类别拆分的能耗。可用 `--coefficient-profile` 指定同架构的替代系数表。`run_models.py --system` 再按物理回放加上多芯片通信能耗，在 `system.json` 和 `summary.csv` 输出系统 J/token 及按端到端时延计算的平均建模功率。[能耗口径与复现方式](validation/issue5/README.md#系统能耗评估)
 
-在四个架构入口的 `--model` 命令中加 `--backbone` 可直接输入隐藏状态，仿真 LLaMA 全部 80 个 Decoder 层（第 0–79 层）或 DeepSeek 的四个连续 MoE 层（第 30–33 层），输出最后一层的隐藏状态。Ascend 和 TPU 默认用 3 片运行 LLaMA、2 片运行 DeepSeek。TSP 和 TSP-CIM 的 LLaMA 每层用 4 片，共 320 片。DeepSeek 每层用 8 片执行 Attention，另有 56 片按七个八片专家组执行 MoE，四层共 256 片。[放置与计算周期](validation/issue4/README.md#主体层仿真)
+在四个架构入口的 `--model` 命令中加 `--backbone` 可直接输入隐藏状态，仿真 LLaMA 全部 80 个 Decoder 层（第 0–79 层）或 DeepSeek 的四个连续 MoE 层（第 30–33 层），输出最后一层的隐藏状态。Ascend 和 TPU 默认用 3 片运行 LLaMA、2 片运行 DeepSeek。TSP 和 CIM-TSP 的 LLaMA 每层用 4 片，共 320 片。DeepSeek 每层用 8 片执行 Attention，另有 56 片按七个八片专家组执行 MoE，四层共 256 片。[放置与计算周期](validation/issue4/README.md#主体层仿真)
 
 `timing` 报告同时给出关键路径总周期、总秒数及 `by_operator`。可直接查看 RMSNorm、Attention、FFN 和残差分别占用的关键路径时延与已建模动态能耗。[算子汇总字段与八组切片复现命令](validation/issue5/README.md#报告字段与复现)
 
@@ -100,7 +100,7 @@ python scripts/run_models.py --backbone  # 主体层计算报告
 | `ascend.py` | 单 AI Core 的 Cube GEMM 路径 | 容量约束、分块及动作计数；资源/依赖流水 timing，容量允许时双缓冲 |
 | `tpu.py` | 单 TensorCore | MXU → TensorCore → Chip 规格与分层库存；单核逻辑计数；支持容量约束 K 预取流水与串行对照，块内最多 4 MXU 并行 |
 | `tsp.py` | 单 hemisphere | 220 MiB 整片 MEM 参考规格；单侧驻留计数；支持显式代理下的行流水 timing，配置参数优先 |
-| `tsp_cim.py` | 单 hemisphere | 2 Plane、8 Cluster domains、3200 Macro；K/N 静态 wave、MEM 容量检查、共享带宽、默认后台 LW 和行流水；整片库存单独报告 |
+| `cim_tsp.py` | 单 hemisphere | 2 Plane、8 Cluster domains、3200 Macro；K/N 静态 wave、MEM 容量检查、共享带宽、默认后台 LW 和行流水；整片库存单独报告 |
 
 四个入口默认 timing，同时输出动作计数和任务时间。GEMM 共用 workload 精度选择规则；Vector/复合块在输入 Tensor 中声明 dtype。上表的原生 GEMM 时间按所列单元计算。四架构的整模计算关键路径和已建模动态能耗由 `--model` 入口生成。原生 TSP 与 CIM 比较调用同一个参考实现。
 
@@ -155,12 +155,12 @@ Issue #3 另输出每算子一行的 `results/run_all_<范围>_operators.csv`；
 python ascend.py
 python tpu.py
 python tsp.py
-python tsp_cim.py
+python cim_tsp.py
 ```
 
 直接运行以上四条命令会生成四份包含任务、操作数、搬运量、总周期、时间、阶段分解、规格来源及假设的 JSON 报告；能耗和实际面积仍明确标记未评估。只统计工作量时可显式添加 `--mode count`。
 
-省略 `--workload` 使用默认尺寸。Ascend/TPU 的精度选项是 `--format`，TSP/CIM-TSP 是 `--formats`。硬件和 workload 可使用配置文件名或显式路径；选项完整列表见各入口 `--help`。`tsp_cim.py` 已移除无效的 `--verbose`，旧命令应删去该选项；`tsp.py --verbose` 继续可用。
+省略 `--workload` 使用默认尺寸。Ascend/TPU 的精度选项是 `--format`，TSP/CIM-TSP 是 `--formats`。硬件和 workload 可使用配置文件名或显式路径；选项完整列表见各入口 `--help`。`cim_tsp.py` 已移除无效的 `--verbose`，旧命令应删去该选项；`tsp.py --verbose` 继续可用。
 
 ### 算子结果接口（Issue #3 第一批）
 
@@ -168,7 +168,7 @@ python tsp_cim.py
 
 ```powershell
 python tpu.py --report-format operator --output results/tpu_operator.json
-python tsp_cim.py --mode count --report-format operator --output results/tsp_cim_operator.json
+python cim_tsp.py --mode count --report-format operator --output results/cim_tsp_operator.json
 ```
 
 统一报告使用独立 **schema 2**：保留算子输入输出、`operator.attributes`、顶层 `latency_s` / `cycle_count` / `timing_status`、容量需求、执行边界和一份 `action_counts`。count 模式的时间为 null；缺时钟但可计算周期时为 `cycles_only`。能耗保持未评估。容量按各资源的 scope 和 requirement_basis 分列，不能跨层相加；动作保留单位、dtype、basis 和 role，reference/summary 不能作为新增工作量重复累加。
@@ -225,7 +225,7 @@ assert "explicit_conversion_model" in edge["requirements"]
 python ascend.py --workload operators/fp32_add.json
 python tpu.py --workload operators/fp32_exp.json
 python tsp.py --workload operators/int32_add.json --mem-slices 0 1 --streams 2
-python tsp_cim.py --workload operators/fp32_rsqrt.json --hemisphere 1
+python cim_tsp.py --workload operators/fp32_rsqrt.json --hemisphere 1
 ```
 
 Vector 默认 timing，`--mode count` 只计工作量。输出固定使用统一 operator report，可省略 `--report-format` 或显式选 `operator`，显式 `legacy` 会报错。`--vector-tile-elements` 覆盖块上限，Ascend/TPU 的 UB/VMEM 不足时自动缩小块；HBM 或 TSP 本侧完整输入输出容量不足会拒绝任务。`--format(s)`、GEMM tile、buffers、schedule、CMEM、loop-order、trace、比较与扫描选项不适用于 Vector，显式提供会报错。GEMM 任务不接受 Vector 专用选项。
@@ -251,7 +251,7 @@ EXP/RSQRT 复用现有等价工作量代理，仍与基础操作共享一个计�
 python ascend.py --workload operators/rmsnorm.json
 python tpu.py --workload operators/softmax.json --vector-tile-elements 80
 python tsp.py --workload operators/rmsnorm.json --mem-slices 0 1 --streams 2
-python tsp_cim.py --workload operators/softmax.json --hemisphere 1
+python cim_tsp.py --workload operators/softmax.json --hemisphere 1
 ```
 
 复合块沿用 `--mode count|timing`、`--vector-config`、`--vector-tile-elements` 和统一 operator report；GEMM 专用选项继续拒绝。schema 2 profile 的 `composite` 区域显式记录 SUB/MAX/RCP 代价 1/1/7 和每轮归约至少 1 cycle 的未标定假设。schema 2 的该区域缺失、null 或非完整字典都会在加载时拒绝，包括只运行独立 Vector 的情况。旧 schema 1 不足以运行复合块；迁移须完整添加该区域的策略、四个参数及来源元数据。
@@ -278,7 +278,7 @@ RMSNorm 两遍读取输入，Softmax 用输出区暂存指数值再归一化。�
 python ascend.py --workload operators/residual.json
 python tpu.py --workload operators/swiglu.json --vector-tile-elements 80
 python tsp.py --workload operators/swiglu_ffn.json --mem-slices 0 1 --streams 2
-python tsp_cim.py --workload operators/swiglu_ffn.json --hemisphere 1 --details-output results/details/tsp_cim_ffn.json
+python cim_tsp.py --workload operators/swiglu_ffn.json --hemisphere 1 --details-output results/details/cim_tsp_ffn.json
 ```
 
 Python API 使用 `Residual`、`SwiGLU`、`SwiGLUFFN` 与 `simulate_block(op, architecture, spec, mode="timing")`。三个 GEMM 复用原生内核，FFN 按 gate → up → SwiGLU → down → 输出存储边界依次执行。默认将 INT32 累加经 FP32 边界转换为 INT8；选择 FP32 输出时只执行最后的 INT32→FP32 转换，中间激活仍存为 INT8。每个子块在 HBM（Ascend/TPU）或本侧 MEM（TSP/CIM）中物化结果；父块保留全部子块读写，不额外加收“连接流量”。输入与权重在整块期间常驻，中间张量在最后一次使用后释放，容量按同时存活峰值检查。
@@ -295,7 +295,7 @@ Python API 使用 `Residual`、`SwiGLU`、`SwiGLUFFN` 与 `simulate_block(op, ar
 python ascend.py --workload operators/kv_cache.json
 python tpu.py --workload operators/decode_attention.json --details-output results/details/tpu_decode_attention.json
 python tsp.py --workload operators/decode_attention.json --mem-slices 0 1 --streams 2
-python tsp_cim.py --workload operators/decode_attention.json --hemisphere 1
+python cim_tsp.py --workload operators/decode_attention.json --hemisphere 1
 ```
 
 ```python
@@ -330,7 +330,7 @@ next_cache = op.cache_access.cache_after  # length=6；只推进不可变描述�
 python ascend.py --workload operators/rmsnorm_int8.json
 python tpu.py --workload operators/qkv_projection.json --details-output results/details/tpu_qkv.json
 python tsp.py --workload operators/attention_output_projection.json --mem-slices 0 1 --streams 2
-python tsp_cim.py --workload operators/rmsnorm_int8.json --hemisphere 1
+python cim_tsp.py --workload operators/rmsnorm_int8.json --hemisphere 1
 ```
 
 QKV workload 还须提供 `query_heads`、`kv_heads`、`head_dim`，Hq 必须是 Hkv 的整数倍；可用 `output_names=["q","k","v"]` 指定三个互异输出名，其他两种块使用 `output_name`。矩阵权重按 `[in,out]` 描述，无 bias。INT32 累加结果经过显式边界工作代理存为 INT8；该投影块的 Q/K 输出尚未经过 RoPE，需连接独立的 RoPE 块。
@@ -351,7 +351,7 @@ QKV workload 还须提供 `query_heads`、`kv_heads`、`head_dim`，Hq 必须是
 python ascend.py --workload operators/rope.json --vector-tile-elements 4
 python tpu.py --workload operators/embedding.json
 python tsp.py --workload operators/vocabulary_projection.json --mem-slices 0 1 --streams 2
-python tsp_cim.py --workload operators/rope.json --hemisphere 1 --details-output results/details/tsp_cim_rope.json
+python cim_tsp.py --workload operators/rope.json --hemisphere 1 --details-output results/details/cim_tsp_rope.json
 ```
 
 RoPE 只处理单 token、整条 head 的相邻通道对，D 必须为偶数，整个 batch 使用同一 position；V 不旋转。sin/cos 表由调用方预先提供，本块统计完整表驻留和每个 head 的行读取，不计算三角函数或表生成。`--vector-tile-elements` 至少为 2，奇数上限向下取完整通道对；内部 FP32 旋转后显式转换回 INT8。`output_names` 可指定两个互异输出名。
@@ -377,7 +377,7 @@ python tsp.py --workload operators/mla_cache.json --mode timing --mem-slices 0 1
 
 ```powershell
 python tpu.py --workload operators/mla_decode_attention.json --mode timing
-python tsp_cim.py --workload operators/mla_decode_attention.json --mode timing --mem-slices 0 1 2 --streams 2 --hemisphere 1
+python cim_tsp.py --workload operators/mla_decode_attention.json --mode timing --mem-slices 0 1 2 --streams 2 --hemisphere 1
 ```
 
 `MLADecodeAttention` / `simulate_mla_attention` 接收已完成前处理的两路 Query、压缩缓存、新 token 和 `kv_up_weight[Hq,dn+dv,rk]`。每个 head 依次执行 Q→latent、内容打分、位置打分、latent 加权求和及 latent→V 五次原生 GEMM；两路 score 分别转 FP32，再合并、缩放和 Softmax。缓存追加一次；latent 缓存被每个 head 用于两次矩阵读取，位置缓存读取一次。
@@ -390,7 +390,7 @@ python tsp_cim.py --workload operators/mla_decode_attention.json --mode timing -
 
 ```powershell
 python tpu.py --workload operators/moe_experts.json --mode timing
-python tsp_cim.py --workload operators/moe_experts.json --mode timing --mem-slices 0 1 2 --streams 2 --hemisphere 1
+python cim_tsp.py --workload operators/moe_experts.json --mode timing --mem-slices 0 1 2 --streams 2 --hemisphere 1
 ```
 
 `MoERoutingPlan` / `MoEExperts` / `simulate_moe_experts` 接收调用方给定的 `[B,top_k]` 专家索引。每个 token 的专家 ID 必须互异、在范围内；每个专家按实际收到的 token 数执行原生 FFN，空专家不执行。样例分配为 `[3,1,2,0,0]`，共享分支按 `shared_experts × intermediate_size` 构造一个加宽 FFN。
@@ -417,8 +417,8 @@ Combine 接受 FP32 experts[B,k,H]、weights[B,k] 和可选 shared[B,H]，流式
 
 成功运行后默认保存到**工程根目录**的 `results/`，并在终端打印 `[Report]` 路径。从其他工作目录启动时，默认位置仍然是本工程的 `results/`。
 
-- GEMM：`ascend.json`、`tpu.json`、`tsp.json` 或 `tsp_cim.json`。
-- 全部非 GEMM 算子：`<架构>_<算子>.json`，例如 `ascend_fp32_add.json`、`tpu_mla_decode_attention.json`、`tsp_cim_moe.json`。不同算子分别保存，不覆盖原有 GEMM 报告。
+- GEMM：`ascend.json`、`tpu.json`、`tsp.json` 或 `cim_tsp.json`。
+- 全部非 GEMM 算子：`<架构>_<算子>.json`，例如 `ascend_fp32_add.json`、`tpu_mla_decode_attention.json`、`cim_tsp_moe.json`。不同算子分别保存，不覆盖原有 GEMM 报告。
 
 目录会自动创建，同一架构与算子再次成功运行会覆盖对应文件；count/timing 共用该默认文件名，任务检查或仿真失败时不写入报告。需要保留多次结果时，用 `--output` 指定不同文件名。显式提供的相对路径以当前工作目录为基准，绝对路径直接使用：
 
@@ -426,7 +426,7 @@ Combine 接受 FP32 experts[B,k,H]、weights[B,k] 和可选 shared[B,H]，流式
 python ascend.py --mode count --output results/ascend_count.json
 python tpu.py --mode count --output results/tpu_count.json
 python tsp.py --mode count --output results/tsp_count.json
-python tsp_cim.py --mode count --compare-mxm --output results/tsp_cim_count.json
+python cim_tsp.py --mode count --compare-mxm --output results/cim_tsp_count.json
 ```
 
 四个入口都会自动创建输出父目录，终端输出继续保留。`results/`、`tmp/` 是 Git 忽略的生成目录。JSON 的任务、范围、计数、来源与缺参含义见 [报告口径](ARCHITECTURE.md#conventions)；各架构 schema 保持独立。
@@ -475,8 +475,8 @@ python tsp_cim.py --mode count --compare-mxm --output results/tsp_cim_count.json
 python ascend.py --format INT8 --tile 64 128 64 --l1-k 256
 python tpu.py --format INT8 --tile 128 128 128
 python tsp.py --formats INT8 --tile 320 320 640 --loop-order KNM
-python tsp_cim.py --hemisphere 1 --tile-m 32 --mem-slices 0 1 2 3 --streams 8 --compare-loops
-python tsp_cim.py --formats INT8 --sweep-m 1 4 16 --compare-mxm
+python cim_tsp.py --hemisphere 1 --tile-m 32 --mem-slices 0 1 2 3 --streams 8 --compare-loops
+python cim_tsp.py --formats INT8 --sweep-m 1 4 16 --compare-mxm
 ```
 
 CIM-TSP 固定执行 `single_hem`，`--hemisphere 0/1` 选择半片；`--tile-m` 默认 min(M,320)。完整 A/B/C 按 K16/N32 补齐后检查所选 MEM 容量，超过容量明确拒绝。`--mem-slices`、`--streams` 和 `--reserved-bytes` 控制本侧公共资源。单域执行及其串行计时已删除，CLI 不再接受 `--scope`、`--cluster`；API 不再接受 `scope`、`plane`、`cluster`。调用方删除这些参数，通过 `hemisphere` 选择半片。
@@ -539,10 +539,10 @@ python tpu.py
 CIM-TSP 也可直接用现有参考配置运行简化任务时间模型：
 
 ```powershell
-python tsp_cim.py
+python cim_tsp.py
 ```
 
-报告默认写入 `results/tsp_cim.json`。`timing.elapsed_cycles.by_stage` 为不重叠的 `load_wait + row_pipeline`，后台 LW 不重复相加；`timing.resources` 报告 MEM 与方向 stream 的预算和最高预约速率。默认任务为 **4307 cycle，约 4.786 μs**，仅有一个 K/N 分片，不能占满 8 个域。`M1/K320/N5120` 使用全部 8 个域，为 **202 cycle**；两者均为当前假设下的分析结果。完整公式见 [CIM-TSP 说明](ARCHITECTURE.md#cim-tsp)。
+报告默认写入 `results/cim_tsp.json`。`timing.elapsed_cycles.by_stage` 为不重叠的 `load_wait + row_pipeline`，后台 LW 不重复相加；`timing.resources` 报告 MEM 与方向 stream 的预算和最高预约速率。默认任务为 **4307 cycle，约 4.786 μs**，仅有一个 K/N 分片，不能占满 8 个域。`M1/K320/N5120` 使用全部 8 个域，为 **202 cycle**；两者均为当前假设下的分析结果。完整公式见 [CIM-TSP 说明](ARCHITECTURE.md#cim-tsp)。
 
 四个入口默认采用 timing；显式 `--mode timing` 与默认行为相同。Ascend 缺 Cube、核内搬运服务、HBM 带宽或时钟时，或 TSP 缺本次任务必需服务时，明确报错；Ascend count/timing 均检查 HBM 可用容量。TPU 若缺时钟、阵列几何、MAC 速率或 HBM/VMEM 带宽，也会报错；count 不因此补时间。TSP 拒绝 `--scope chip`；CIM-TSP 仅提供半片执行，不提供 scope 选项。Macro 只提供动作计数，任务时间由上层执行模型估算；其显式假设不代表 Macro 物理时序已经标定。
 
@@ -587,7 +587,7 @@ Issue #2 测试覆盖与验证记录维护在 [原生模型验证状态](ARCHITE
 huawei_dfp/
 ├── README.md / ARCHITECTURE.md       # 使用入口 / 统一技术说明
 ├── ascend.py / tpu.py                # Ascend / TPU 独立入口
-├── tsp.py / tsp_cim.py               # TSP / CIM-TSP 入口
+├── tsp.py / cim_tsp.py               # TSP / CIM-TSP 入口
 ├── configs/hardware/                # 架构参考规格与共享 Macro profile
 ├── configs/archive/                 # 已退出运行配置的硬件规格与来源
 ├── configs/workload/                # 公共 GEMM 任务
@@ -604,13 +604,13 @@ huawei_dfp/
 │   ├── ascend/                     # 分块、L2 缓存与流水调度
 │   ├── tpu/                        # 分块、CMEM 与两级预取流水
 │   ├── tsp/                        # 分块与权重预取流水
-│   ├── tsp_cim/                    # 半芯片 wave 调度与资源约束
+│   ├── cim_tsp/                    # 半芯片 wave 调度与资源约束
 │   └── cim/                        # Macro 聚合 simulator + macro_model
 ├── src/utils/                       # 按架构前缀命名的 config/report；公共 workload
 ├── calibration/                     # 参数来源核验台账
 ├── tests/                           # 与执行内核对应的回归测试
 │   ├── ascend/ / tpu/              # Ascend / TPU
-│   ├── tsp/ / tsp_cim/             # 原生 TSP / CIM-TSP
+│   ├── tsp/ / cim_tsp/             # 原生 TSP / CIM-TSP
 │   ├── cim/                        # Macro 与 CIM-TSP 集成
 │   ├── common/                     # 任务、输出路径、库存和参数来源
 │   ├── operators/                  # Issue #3 算子与兼容性测试
@@ -635,7 +635,7 @@ huawei_dfp/
     └── archive/                    # 历史验证、基线与过程材料归档
 ```
 
-目录约定：`src/core/<架构>/simulator.py` 负责执行统计；Ascend、TPU、原生 TSP 的 `tiling.py` 负责分块，CIM-TSP 的半芯片映射和调度位于 `hemisphere.py`；共享 Macro 实现归入 `src/core/cim/macro_model.py`。硬件规格继续放在 `src/hardware/<架构>.py`，共享字段校验为 `parameters.py`；配置和报告按 `<架构>_config.py`、`<架构>_report.py` 命名，Macro 引用由 `tsp_cim_config.py` 解析。各架构按实际需要提供报告模块，CIM-TSP 入口直接输出 JSON。
+目录约定：`src/core/<架构>/simulator.py` 负责执行统计；Ascend、TPU、原生 TSP 的 `tiling.py` 负责分块，CIM-TSP 的半芯片映射和调度位于 `hemisphere.py`；共享 Macro 实现归入 `src/core/cim/macro_model.py`。硬件规格继续放在 `src/hardware/<架构>.py`，共享字段校验为 `parameters.py`；配置和报告按 `<架构>_config.py`、`<架构>_report.py` 命名，Macro 引用由 `cim_tsp_config.py` 解析。各架构按实际需要提供报告模块，CIM-TSP 入口直接输出 JSON。
 
 算子调用按 `CLI / operators.simulate_* → runtime → core → 结果适配` 分层。Vector/归一化内核返回原生结果，外层统一生成 `OpResult`；`utils/operator_workload.py` 只解析任务。调用入口、仿真公式和报告路径保持兼容；结果 JSON 已迁移为 schema 2，具体职责见[算子执行分层](ARCHITECTURE.md#operator-layering)。
 

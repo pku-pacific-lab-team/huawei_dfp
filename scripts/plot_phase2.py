@@ -26,8 +26,8 @@ from src.system.placement import high_compute_stages
 from src.system.topology import load_config
 
 OUT = ROOT / "deliverables" / "phase2" / "figures"
-ARCH = ("ascend", "tpu", "tsp", "tsp_cim")
-NAMES = ("Ascend 910", "TPU v4", "TSP", "TSP-CIM")
+ARCH = ("ascend", "tpu", "tsp", "cim_tsp")
+NAMES = ("Ascend 910", "TPU v4", "TSP", "CIM-TSP")
 MODELS = ("llama3_70b", "deepseek_r1")
 COLORS = ("#44638c", "#a6673b", "#348477", "#674a85")
 INK = "#172d3a"
@@ -81,7 +81,7 @@ def specs_and_deployment(hbm_chips=64):
             peak = hw.peak_tops() if arch == "tsp" else hw.derived()["int8_tops_chip"]["value"]
             peaks.append(peak)
             memory = f"{native.mem_total_bytes/2**20:g} MiB MEM"
-            if arch == "tsp_cim":
+            if arch == "cim_tsp":
                 memory += f" + {hw.inventory()['macro_weight_resident_bytes']/2**20:g} MiB 权重 SRAM"
             stores.append(memory)
             rates = [native.mem_n_slices * native.values[f"mem_{key}_bpc"] * clock / 1e12
@@ -157,9 +157,9 @@ def load_cases(hbm_chips=64):
     ref = [s["trace_sha256"] for s in reps["deepseek_r1","tsp"]["samples"]]
     assert all([s["trace_sha256"] for s in reps["deepseek_r1",a]["samples"]] == ref for a in ARCH)
     for r in (*cases.values(), *reps.values()):
-        if (r["model"], r["architecture"], r["status"]) == ("llama3_70b", "tsp_cim", "ok"):
+        if (r["model"], r["architecture"], r["status"]) == ("llama3_70b", "cim_tsp", "ok"):
             if r.get("cross_step_gate_pinning") is not False:
-                raise ValueError(f"Rerun the LLaMA TSP-CIM case with cold weight contexts: {r['request']}")
+                raise ValueError(f"Rerun the LLaMA CIM-TSP case with cold weight contexts: {r['request']}")
     return cases, reps
 
 def style(ax):
@@ -258,7 +258,7 @@ def energy(out=OUT):
         ax.set_xticks(x, [str(b) for b in batches])
         ax.set_xlabel(xlabel)
         ax.set_ylabel("整批 FFN 动态能量（mJ）")
-    fig.text(.075, .055, "每组从左到右为 Ascend 910、TPU v4、TSP、TSP-CIM。柱顶数字为整批输入调用一次 FFN 的动态总能量。12 nm、1 GHz、INT8。", fontsize=9)
+    fig.text(.075, .055, "每组从左到右为 Ascend 910、TPU v4、TSP、CIM-TSP。柱顶数字为整批输入调用一次 FFN 的动态总能量。12 nm、1 GHz、INT8。", fontsize=9)
     save(fig, 4, out)
     return data
 
@@ -305,8 +305,8 @@ def breakdown(reps, out=OUT, suffix=""):
     save(fig,5,out)
 
 def sow(point, chip_peak):
-    hw = load_hardware("tsp_cim")
-    profile = json.loads((ROOT / "configs/energy/profiles/tsp_cim.json").read_bytes())
+    hw = load_hardware("cim_tsp")
+    profile = json.loads((ROOT / "configs/energy/profiles/cim_tsp.json").read_bytes())
     mac, = [c for c in profile["coefficients"] if c["boundary"] == "cim_mac" and c["action"] == "int8_mac"
             and c["unit"] == "pJ/MAC" and c["status"] == "available"]
     process = f"{profile['operating_point']['process_nm']} nm"
@@ -314,7 +314,7 @@ def sow(point, chip_peak):
     return [
         ["CIM Cluster（单核）", process, clock,
          f"{hw.derived()['int8_tops_cluster_domain']['value']:g}", "待定", f"{2/mac['value']:.2f}"],
-        ["TSP-CIM（16 核 Die）", process, clock,
+        ["CIM-TSP（16 核 Die）", process, clock,
          chip_peak, "待定", f"{point['effective_tops_per_w']:.3f}"],
     ]
 
@@ -352,10 +352,10 @@ def main(hbm_chips=64):
     latency(cases, out, suffix)
     energies=energy(out)
     breakdown(reps, out, suffix)
-    die_points = sorted((r for r in energies if r["architecture"] == "tsp_cim"
+    die_points = sorted((r for r in energies if r["architecture"] == "cim_tsp"
                          and r["workload"] == "llama3_8b_ffn"), key=lambda r: r["batch"])
     representative, = [r for r in die_points if r["batch"] == 8]
-    chip_spec, = [row for row in specs if row[0] == "TSP-CIM"]
+    chip_spec, = [row for row in specs if row[0] == "CIM-TSP"]
     targets = sow(representative, chip_spec[1])
     inputs = sorted(p for folder in ("hardware", "system", "models", "execution", "energy")
                     for p in (ROOT/"configs"/folder).rglob("*.json"))
@@ -380,11 +380,11 @@ def main(hbm_chips=64):
     llama_lengths, deepseek_lengths = ("、".join(map(str, KV_LENGTHS[m])) for m in MODELS)
     differences_us = []
     for n in KV_LENGTHS["deepseek_r1"]:
-        native, cim = (cases["deepseek_r1", a, 1, n]["ms_per_step"] for a in ("tsp", "tsp_cim"))
+        native, cim = (cases["deepseek_r1", a, 1, n]["ms_per_step"] for a in ("tsp", "cim_tsp"))
         differences_us.append(f"{(cim - native) * 1000:+.2f}")
-    long_native, long_cim = (reps["deepseek_r1",a]["ms_per_step"] for a in ("tsp","tsp_cim"))
-    llama_native, llama_cim = (reps["llama3_70b", a]["ms_per_step"] for a in ("tsp", "tsp_cim"))
-    llama_pairs = [(cases["llama3_70b", "tsp", b, n], cases["llama3_70b", "tsp_cim", b, n])
+    long_native, long_cim = (reps["deepseek_r1",a]["ms_per_step"] for a in ("tsp","cim_tsp"))
+    llama_native, llama_cim = (reps["llama3_70b", a]["ms_per_step"] for a in ("tsp", "cim_tsp"))
+    llama_pairs = [(cases["llama3_70b", "tsp", b, n], cases["llama3_70b", "cim_tsp", b, n])
                    for b in BATCHES for n in KV_LENGTHS["llama3_70b"]]
     llama_deltas = [cim["ms_per_step"] - native["ms_per_step"] for native, cim in llama_pairs
                     if native["status"] == cim["status"] == "ok"]
@@ -394,23 +394,23 @@ def main(hbm_chips=64):
         6: markdown_table(["评估对象","工艺","频率","INT8 峰值（TOPS）","AE（TOPS/mm²）","EE（TOPS/W）"], targets),
     }
     notes = [
-        "INT8 峰值按 1 MAC = 2 ops 折算并取整。MEM 带宽取独立读、写通路的合计。HBM 使用参考配置的接口带宽。TSP-CIM 的权重 SRAM 专供阵列驻留权重。",
+        "INT8 峰值按 1 MAC = 2 ops 折算并取整。MEM 带宽取独立读、写通路的合计。HBM 使用参考配置的接口带宽。CIM-TSP 的权重 SRAM 专供阵列驻留权重。",
         f"PP 表示流水级数，TP 表示张量并行片数（DeepSeek 中为注意力片数），EP 表示专家组数，ETP 表示每组片数。Ascend 和 TPU 的注意力与专家复用同一批 {hbm_chips} 片。两种 TSP 每级分别为注意力和专家配片，括号内的加号表示两者片数相加。LLaMA 整模 Decode 覆盖全部 80 个 Decoder 层，省略词嵌入、末端归一化和词表投影。",
         f"两个模型的 batch 均取 {'、'.join(map(str, BATCHES))}。LLaMA 的初始 KV 长度取 {llama_lengths} token，DeepSeek 取 {deepseek_lengths} token。"
         f"纵轴采用以 10 为底的对数刻度，柱顶对应实际时延（ms）。{len(cases)} 个工作点中，{counts['ok']} 个得到时延，{counts['capacity_exceeded']} 个超出固定部署容量，在横轴下方以 × 标出。\n\n"
-        "TSP-CIM 执行 LLaMA 时，模型权重存放在片上 MEM。每次矩阵运算从空的阵列权重槽开始，四个槽在该次运算内轮换和复用。每个 Decode 步都从 MEM 重新装载 FFN gate 权重。"
-        f"两种 TSP 均能运行的 {len(llama_deltas)} 个 LLaMA 工作点中，TSP-CIM 有 {sum(delta < 0 for delta in llama_deltas)} 个工作点时延更低。\n\n"
-        f"DeepSeek 在 batch = 1 时，按 KV 从短到长排列，TSP-CIM 相对 TSP 的四层时延差（TSP-CIM 减 TSP）依次为 {'、'.join(differences_us)} µs。"
-        f"在图 5 的 KV = 131072 代表点，TSP 和 TSP-CIM 分别为 {long_native:.3f} 和 {long_cim:.3f} ms。",
+        "CIM-TSP 执行 LLaMA 时，模型权重存放在片上 MEM。每次矩阵运算从空的阵列权重槽开始，四个槽在该次运算内轮换和复用。每个 Decode 步都从 MEM 重新装载 FFN gate 权重。"
+        f"两种 TSP 均能运行的 {len(llama_deltas)} 个 LLaMA 工作点中，CIM-TSP 有 {sum(delta < 0 for delta in llama_deltas)} 个工作点时延更低。\n\n"
+        f"DeepSeek 在 batch = 1 时，按 KV 从短到长排列，CIM-TSP 相对 TSP 的四层时延差（CIM-TSP 减 TSP）依次为 {'、'.join(differences_us)} µs。"
+        f"在图 5 的 KV = 131072 代表点，TSP 和 CIM-TSP 分别为 {long_native:.3f} 和 {long_cim:.3f} ms。",
         "LLaMA3-8B 单层 FFN 的隐藏维和中间维分别为 4096、14336，DeepSeek-R1 单专家为 7168、2048。横轴分别表示一次送入该 FFN 和一次送达该专家的 token 数。纵轴为一次 SwiGLU FFN 调用处理这批输入的动态总能量（mJ），包含 gate、up、激活和 down 投影。柱顶数字给出整批调用的实际总值。",
-        f"LLaMA 在 batch = 1、初始 KV = 4096 时，TSP 和 TSP-CIM 的整模单步 Decode 时延分别为 {llama_native:.3f} 和 {llama_cim:.3f} ms。DeepSeek 统计连续四层执行一次。"
+        f"LLaMA 在 batch = 1、初始 KV = 4096 时，TSP 和 CIM-TSP 的整模单步 Decode 时延分别为 {llama_native:.3f} 和 {llama_cim:.3f} ms。DeepSeek 统计连续四层执行一次。"
         "图中按关键路径分为 Attention、FFN / MoE、其余算子和片间通信。每个算子计入自身的计算、未隐藏的搬运等待和片内流水控制时间。"
         "例如，QK 的流水填充计入 Attention，FFN 投影的权重切换计入 FFN / MoE，归一化和残差的耗时计入其余算子。"
         "片间通信包含 TP 归约、PP 传输、专家分派与返回、结果广播，以及通信占用共享端口导致本地算子延迟启动的等待。每段关键路径时间只计一次。",
         "单个独立 Cluster 任务域对应一核。单核与整片的 TOPS 均为 INT8 理论峰值，整片取整方式与表 1 一致。单核 EE 采用阵列 MAC 动态口径，按每 MAC 的 2 个操作除以动作能量换算，覆盖阵列内部计算。整片 EE 采用单片执行 8-token LLaMA3-8B FFN 的有效运算数除以整段 FFN 的动态能量，包含已建模的存储与搬运。\n\n"
         "SOW 目标为单核 AE > 2 TOPS/mm²、单核 EE > 20 TOPS/W、16 核 Die 输出算力 128 TOPS、Die EE > 2 TOPS/W。"
         f"上述 FFN 工作点的有效输出为 {representative['effective_tops']:.2f} TOPS，平均动态功耗为 {representative['average_dynamic_power_w']:.2f} W。"
-        "[单片指标计算](../../../src/models/single_chip_energy.py) · [CIM 能耗系数](../../../configs/energy/profiles/tsp_cim.json)",
+        "[单片指标计算](../../../src/models/single_chip_energy.py) · [CIM 能耗系数](../../../configs/energy/profiles/cim_tsp.json)",
     ]
     if hbm_chips == 8:
         eight_chip_scan = [r for r in cases.values() if r["architecture"] in ("ascend","tpu")]
@@ -431,9 +431,9 @@ def main(hbm_chips=64):
         if i == 4:
             md.extend(["Ascend、TPU 和原生 TSP 的数字 MAC 按 0.209232 pJ/MAC 计费，约合 9.56 TOPS/W。"
                        "CIM 阵列的 MAC 动作从 7 nm 参考按 √(12/7) 缩放至 0.086423 pJ/MAC，约合 23.14 TOPS/W。"
-                       "Ascend 和 TPU 的计费 MAC 数剔除 M 维填充，TSP-CIM 计入权重流传输。FFN 动态能量汇总各类已建模动作，静态与漏电功耗未计入。"
+                       "Ascend 和 TPU 的计费 MAC 数剔除 M 维填充，CIM-TSP 计入权重流传输。FFN 动态能量汇总各类已建模动作，静态与漏电功耗未计入。"
                        "[PR #13](https://github.com/pku-pacific-lab-team/huawei_dfp/pull/13) · [动作计费映射](../../../configs/energy/action_mapping.json)", "",
-                       "单片 TSP-CIM 执行 LLaMA3-8B FFN 的四档输入规模如下，其中 8-token 工作点用于表 6 的整片动态能效。", ""])
+                       "单片 CIM-TSP 执行 LLaMA3-8B FFN 的四档输入规模如下，其中 8-token 工作点用于表 6 的整片动态能效。", ""])
             rows = [[str(r["batch"]), f"{r['elapsed_us']:.3f}", f"{r['effective_tops']:.2f}",
                      f"{r['average_dynamic_power_w']:.2f}", f"{r['effective_tops_per_w']:.3f}"] for r in die_points]
             md.extend(markdown_table(["送入 FFN 的 token 数","执行时间（μs）","有效算力（TOPS）","平均动态功耗（W）","动态能效（TOPS/W）"], rows))
@@ -443,7 +443,7 @@ def main(hbm_chips=64):
     md.extend([
                "## 复现", "", "在工程根目录用 PowerShell 运行以下命令。绘图依赖 Matplotlib、NumPy 和中文字体。硬件、网络和动态能耗分别使用 [硬件配置](../../../configs/hardware/)、[互连配置](../../../configs/system/) 和 [能耗系数](../../../configs/energy/profiles/)。", "",
                "```powershell",
-               "foreach ($arch in 'ascend','tpu','tsp','tsp_cim') {",
+               "foreach ($arch in 'ascend','tpu','tsp','cim_tsp') {",
                "    python scripts/phase2_cases.py $arch llama3_70b" + chip_arg,
                "    python scripts/phase2_cases.py $arch deepseek_r1" + chip_arg,
                "    python scripts/phase2_cases.py $arch llama3_70b --batch 1 --length 4096 --breakdown" + chip_arg,

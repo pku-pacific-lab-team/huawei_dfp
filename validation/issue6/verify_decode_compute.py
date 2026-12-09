@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 import verify_decode_bandwidth as bandwidth
 from src.core.tsp import simulator as native
-from src.core.tsp_cim.hemisphere import HemisphereTiming
-from src.core.tsp_cim.simulator import TSPCIMSimulator
+from src.core.cim_tsp.hemisphere import HemisphereTiming
+from src.core.cim_tsp.simulator import TSPCIMSimulator
 from src.hardware.tpu import TPUSpec
 from src.models.chip import load_hardware
 from src.models.config import DecodeRequest
@@ -52,7 +52,7 @@ def hardware(arch, name, factor):
         bandwidth.adjust(native['parameters'][key], factor if name == 'vector' else 1/factor)
         settings[key] = native['parameters'][key]['value']
         spec = type(spec)(config)
-    elif arch == 'tsp_cim' and name in ('macro_service', 'steady_only'):
+    elif arch == 'cim_tsp' and name in ('macro_service', 'steady_only'):
         # Hypothetical timing only. The reviewed INT8 Macro always takes 8 beats.
         macro = spec.macro_spec
         base = macro.values['input_ii_cycles']
@@ -145,11 +145,11 @@ def main():
     jobs.extend((arch, 'matrix', rate) for arch in ('ascend', 'tpu') for rate in (0.5, 2))
     jobs.extend([('tpu', 'matrix+vmem', 2), ('tsp', 'row_ii', 0.5),
                  ('tsp', 'first_result', 2), ('tsp', 'first_result', 0.5),
-                 ('tsp_cim', 'macro_service', 2), ('tsp_cim', 'macro_service', 0.5),
-                 ('tsp_cim', 'steady_only', 2)])
-    jobs.extend([('tsp', 'baseline_fixed_reservation', 1), ('tsp_cim', 'baseline_fixed_reservation', 1),
-                 ('tsp', 'row_ii_fixed_reservation', 0.5), ('tsp_cim', 'macro_service_fixed_reservation', 2),
-                 ('tsp_cim', 'steady_only_fixed_reservation', 2)])
+                 ('cim_tsp', 'macro_service', 2), ('cim_tsp', 'macro_service', 0.5),
+                 ('cim_tsp', 'steady_only', 2)])
+    jobs.extend([('tsp', 'baseline_fixed_reservation', 1), ('cim_tsp', 'baseline_fixed_reservation', 1),
+                 ('tsp', 'row_ii_fixed_reservation', 0.5), ('cim_tsp', 'macro_service_fixed_reservation', 2),
+                 ('cim_tsp', 'steady_only_fixed_reservation', 2)])
     results = {arch: {} for arch in bandwidth.ACTIVE}
     with ProcessPoolExecutor(max_workers=3) as pool:
         futures = {pool.submit(experiment, *job): job for job in jobs}

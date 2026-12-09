@@ -22,9 +22,9 @@ class MoEBlockCLITest(unittest.TestCase):
             block = copy.deepcopy(load_block_execution().config)
             block["parameters"]["fp32_rcp_cost"]["value"] = 70
             profile.write_text(json.dumps(block), encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
-                opts = ["--mem-slices", "0", "1", "2", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "tsp_cim"} else []
-                if arch == "tsp_cim":
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
+                opts = ["--mem-slices", "0", "1", "2", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "cim_tsp"} else []
+                if arch == "cim_tsp":
                     opts += ["--hemisphere", "1"]
                 for kind in ("moe_router", "moe_combine", "moe"):
                     for mode in ("count", "timing"):
@@ -37,7 +37,7 @@ class MoEBlockCLITest(unittest.TestCase):
                         self.assertEqual(native["block_execution_profile"], block)
                         self.assertEqual(result["work_counts"]["logical"]["operations"], {"moe_router":330,"moe_combine":60,"moe":3414}[kind])
                         self.assertEqual(result["cycle_count"] is None, mode == "count")
-                        if arch == "tsp_cim":
+                        if arch == "cim_tsp":
                             self.assertEqual(result["boundary"]["selected_hemisphere"], 1)
 
     def test_invalid_nested_scenarios_and_profiles_preserve_outputs(self):
@@ -49,7 +49,7 @@ class MoEBlockCLITest(unittest.TestCase):
             cfg = config("moe"); cfg["experts"]["routing"]["assignments"][0] = [1, 1]; bad.append(cfg)
             cfg = config("moe_router"); cfg["route_scale"] = 0; bad.append(cfg)
             cfg = config("moe_combine"); cfg["weights"]["shape"] = [3, 1]; bad.append(cfg)
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
                 for cfg in bad:
                     workload.write_text(json.dumps(cfg), encoding="utf-8")
                     p = self.invoke(arch, folder, "--workload", str(workload), "--output", str(out), "--details-output", str(detail))

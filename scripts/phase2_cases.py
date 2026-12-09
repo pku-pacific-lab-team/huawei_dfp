@@ -48,7 +48,7 @@ def run_case(model, arch, batch, length, *, breakdown=False, hbm_chips=64):
     try:
         with reuse_route_profiles():
             report = sim(request, arch, hardware, **options)
-            if model == "llama3_70b" and arch == "tsp_cim":
+            if model == "llama3_70b" and arch == "cim_tsp":
                 case["cross_step_gate_pinning"] = any(
                     node.get("weight_residency", {}).get("pinned_per_domain", 0) > 0
                     for profile in report["profiles"].values() for node in profile["nodes"]
@@ -90,7 +90,7 @@ def run_case(model, arch, batch, length, *, breakdown=False, hbm_chips=64):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("arch", choices=("ascend", "tpu", "tsp", "tsp_cim"))
+    parser.add_argument("arch", choices=("ascend", "tpu", "tsp", "cim_tsp"))
     parser.add_argument("model", choices=tuple(SIMULATORS))
     parser.add_argument("--batch", type=int, nargs="+", default=BATCHES)
     parser.add_argument("--length", type=int, nargs="+", help="Initial KV lengths (defaults to the model's scan grid)")

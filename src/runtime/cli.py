@@ -55,7 +55,7 @@ def operator_options(args, architecture):
         policy["block_execution_file"] = args.block_config
     if args.attention_config is not None:
         policy["attention_execution_file"] = args.attention_config
-    if architecture in {"tsp", "tsp_cim"}:
+    if architecture in {"tsp", "cim_tsp"}:
         policy.update(mem_slices=args.mem_slices, streams=args.streams,
                       reserved_bytes=args.reserved_bytes, hemisphere=getattr(args, "hemisphere", 0))
     return policy

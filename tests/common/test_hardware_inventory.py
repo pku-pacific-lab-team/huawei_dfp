@@ -2,7 +2,7 @@
 import unittest
 from src.core.tsp.simulator import TSPSimulator
 from src.utils.tsp_config import TSPConfigLoader
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 
 
 class HardwareInventoryTest(unittest.TestCase):

@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "model": "tsp_cim_archived_specifications",
+  "model": "cim_tsp_archived_specifications",
   "description": "Reference-only specifications archived from the active execution profile. Not a simulation configuration; the runtime does not load or merge this file.",
   "archived_at": "2026-11-18 America/Los_Angeles",
   "archived_from": {
-    "path": "configs/hardware/tsp_cim.json",
+    "path": "configs/hardware/cim_tsp.json",
     "schema_version": 6
   },
   "parameters": {

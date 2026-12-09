@@ -22,9 +22,9 @@ class MoECLITest(unittest.TestCase):
             block = copy.deepcopy(load_block_execution().config)
             block["parameters"]["to_fp32_cost"]["value"] = 30
             profile.write_text(json.dumps(block), encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
-                opts = ["--mem-slices", "0", "1", "2", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "tsp_cim"} else []
-                if arch == "tsp_cim":
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
+                opts = ["--mem-slices", "0", "1", "2", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "cim_tsp"} else []
+                if arch == "cim_tsp":
                     opts += ["--hemisphere", "1"]
                 for mode in ("count", "timing"):
                     p = self.invoke(arch, folder, "--workload", "operators/moe_experts.json", "--mode", mode,
@@ -42,7 +42,7 @@ class MoECLITest(unittest.TestCase):
                         self.assertGreater(result["cycle_count"], 0)
                     if opts:
                         self.assertEqual(native["memory"]["lifetime_validation"]["global_allocations"]["reserved"], 18)
-                    if arch == "tsp_cim":
+                    if arch == "cim_tsp":
                         self.assertEqual(result["boundary"]["selected_hemisphere"], 1)
 
     def test_routed_only_and_fp32_standalone_ffn_from_another_directory(self):
@@ -52,7 +52,7 @@ class MoECLITest(unittest.TestCase):
             for key in ("shared_experts", "shared_gate_weight", "shared_up_weight", "shared_down_weight", "output_names"):
                 cfg.pop(key)
             workload.write_text(json.dumps(cfg), encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
                 p = self.invoke(arch, folder, "--workload", str(workload), "--mode", "count", "--output", str(out))
                 self.assertEqual(p.returncode, 0, p.stderr)
                 result = json.loads(out.read_text(encoding="utf-8"))
@@ -70,7 +70,7 @@ class MoECLITest(unittest.TestCase):
             out, details, bad, blockfile = (Path(folder) / n for n in ("out.json", "detail.json", "bad.json", "block.json"))
             out.write_text("summary", encoding="utf-8")
             details.write_text("details", encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
                 for change in ({"routing": {"expert_count": 5, "assignments": [[0, 0]] * 3}},
                                {"routing": {"expert_count": 5, "assignments": [[0, 5]] * 3}},
                                {"shared_experts": 0}, {"route_scale": 2.5}, {"output_names": ["tokens", "shared"]}):

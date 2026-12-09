@@ -22,7 +22,7 @@ REQUEST = DecodeRequest(1, 3, 2)
 
 class LlamaModelTest(unittest.TestCase):
     def test_ffn_weights_are_loaded_on_each_decode_step(self):
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             with self.subTest(arch=arch):
                 report = _run_model(TINY, REQUEST, arch, load_hardware(arch), PLAN, "count", backbone=True)
                 for chip in report["chips"]:
@@ -201,14 +201,14 @@ class LlamaModelTest(unittest.TestCase):
         self.assertEqual(sum(error.tensors.values()), peak)
 
     def test_real_model_all_architectures(self):
-        for arch in ("ascend","tpu","tsp","tsp_cim"):
+        for arch in ("ascend","tpu","tsp","cim_tsp"):
             with self.subTest(arch=arch):
                 spec = load_hardware(arch)
                 r = run_llama_model(DecodeRequest(1,8190,2), arch, spec, mode="timing")
                 config = r["configuration"]
                 self.assertEqual(config["execution"]["gemm"], spec.execution)
                 hw = config["hardware"]
-                if arch == "tsp_cim":
+                if arch == "cim_tsp":
                     self.assertEqual(hw["topology"], dict(spec.values))
                     self.assertEqual(hw["macro"], dict(spec.macro_spec.values))
                     self.assertEqual(hw["shared_system"]["mem_read_bpc"], spec.native_reference_spec.values["mem_read_bpc"])
@@ -218,7 +218,7 @@ class LlamaModelTest(unittest.TestCase):
                     self.assertEqual(hw, spec.values)
                 layers = [layer for stage in r["stages"] for layer in range(*stage["layers"])]
                 self.assertEqual(layers, list(range(80)))
-                small = arch in ("tsp", "tsp_cim")
+                small = arch in ("tsp", "cim_tsp")
                 self.assertEqual(len(r["chips"]), 336 if small else 3)
                 self.assertEqual([len(s["chips"]) for s in r["stages"]], [16] + [4]*76 + [16] if small else [1]*3)
                 layer_counts = [s["layers"][1] - s["layers"][0] for s in r["stages"]]
