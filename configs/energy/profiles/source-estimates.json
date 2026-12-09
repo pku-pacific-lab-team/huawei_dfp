@@ -173,7 +173,7 @@
     "pe_register_bits_per_mac": 88,
     "pe_register_energy_pj_per_mac": 0.7919999999999999,
     "energy_pj_per_mac": 1.417075,
-    "excluded": "Named SRAM banks, stream interconnects, inter-chip links, and static leakage/background power."
+    "excluded": "Named SRAM banks, stream interconnects, inter-chip links, and static leakage power."
   },
   "vector_operations": {
     "int32_add": {

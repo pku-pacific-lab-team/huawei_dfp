@@ -38,7 +38,7 @@ def _read_json(path):
 
 
 def load_static_power(architecture, path=None):
-    """Load on-chip leakage and system static background power per chip."""
+    """Load modeled on-chip static leakage power per chip."""
     profile_path = STATIC_POWER_PROFILE if path is None else Path(path)
     data = _read_json(profile_path)
     if not isinstance(data, dict) or data.get("schema_version") != 1:
@@ -47,10 +47,9 @@ def load_static_power(architecture, path=None):
     if not isinstance(arch_table, dict) or architecture not in arch_table:
         raise ValueError(f"Missing static power entry for architecture {architecture}: {profile_path}")
     entry = arch_table[architecture]
-    for key in ("onchip_leakage_w_per_chip", "system_background_w_per_chip", "total_static_w_per_chip"):
-        val = entry.get(key)
-        if type(val) not in (int, float) or not isfinite(val) or val < 0:
-            raise ValueError(f"Invalid static power value {key} for {architecture}: {profile_path}")
+    val = entry.get("onchip_leakage_w_per_chip")
+    if type(val) not in (int, float) or not isfinite(val) or val < 0:
+        raise ValueError(f"Invalid onchip_leakage_w_per_chip for {architecture}: {profile_path}")
     rel = profile_path.relative_to(ROOT).as_posix() if profile_path.is_relative_to(ROOT) else str(profile_path)
     return dict(profile=rel, operating_point=data.get("operating_point"), **entry)
 

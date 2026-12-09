@@ -74,7 +74,7 @@ class SystemEnergyTests(TestCase):
                 self.assertEqual(missing["status"], "partial")
                 self.assertIn("Missing link energy coefficient", [gap["reason"] for gap in missing["unavailable_traffic"]])
 
-    def test_system_static_power_layers_and_energy_efficiency(self):
+    def test_system_onchip_leakage_and_energy_efficiency(self):
         fabric = Fabric(load_config("tsp"), 4)
         traffic = LinkTraffic(fabric, {0: 0, 1: 1})
         report = dict(
@@ -90,11 +90,9 @@ class SystemEnergyTests(TestCase):
         self.assertEqual(st["status"], "available")
         self.assertEqual(st["active_chips"], 2)
         self.assertAlmostEqual(st["onchip_leakage_joules"], 2 * st["onchip_leakage_w_per_chip"] * 0.01)
-        self.assertAlmostEqual(st["system_background_joules"], 2 * st["system_background_w_per_chip"] * 0.01)
-        self.assertAlmostEqual(st["total_static_joules"], 2 * 55.0 * 0.01)
+        self.assertNotIn("system_background_joules", st)
         self.assertAlmostEqual(energy["dynamic_energy_joules"], 0.04)
-        self.assertAlmostEqual(energy["dynamic_plus_leakage_joules"], 0.04 + st["onchip_leakage_joules"])
-        self.assertAlmostEqual(energy["modeled_energy_joules"], 0.04 + st["total_static_joules"])
+        self.assertAlmostEqual(energy["modeled_energy_joules"], 0.04 + st["onchip_leakage_joules"])
         # Logical ops = 2 * 100e9 = 200e9 -> 0.2 TOP -> dyn EE = 0.2 / 0.04 = 5.0 TOPS/W
         self.assertAlmostEqual(energy["energy_efficiency"]["dynamic_tops_per_w"], 5.0)
         self.assertAlmostEqual(energy["energy_efficiency"]["total_tops_per_w"], 0.2 / energy["modeled_energy_joules"])

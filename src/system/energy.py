@@ -149,40 +149,23 @@ def summarize_system_energy(report, counts, traffic, storage_level, elapsed_ns, 
     n_chips = len(report.get("chips", ())) if active_chips is None else active_chips
     static_cfg = load_static_power(architecture)
     leak_w_per_chip = static_cfg["onchip_leakage_w_per_chip"]
-    bg_w_per_chip = static_cfg["system_background_w_per_chip"]
-    total_static_w_per_chip = static_cfg["total_static_w_per_chip"]
+    leak_power_w = n_chips * leak_w_per_chip
     if elapsed_seconds is not None and n_chips > 0:
-        leak_power_w = n_chips * leak_w_per_chip
-        bg_power_w = n_chips * bg_w_per_chip
-        total_static_power_w = leak_power_w + bg_power_w
         leak_j = leak_power_w * elapsed_seconds
-        bg_j = bg_power_w * elapsed_seconds
-        static_j = total_static_power_w * elapsed_seconds
         static_status = "available"
     else:
-        leak_power_w = n_chips * leak_w_per_chip
-        bg_power_w = n_chips * bg_w_per_chip
-        total_static_power_w = leak_power_w + bg_power_w
-        leak_j = bg_j = static_j = 0.0
+        leak_j = 0.0
         static_status = "not_applicable" if n_chips == 0 else "unavailable_without_timing"
-    dynamic_plus_leakage = dynamic_total + leak_j
-    total = dynamic_total + static_j
+    total = dynamic_total + leak_j
     static_block = dict(
         status=static_status,
         profile=static_cfg["profile"],
         operating_point=static_cfg["operating_point"],
         active_chips=n_chips,
         onchip_leakage_w_per_chip=leak_w_per_chip,
-        system_background_w_per_chip=bg_w_per_chip,
-        total_static_w_per_chip=total_static_w_per_chip,
         onchip_leakage_power_w=leak_power_w,
-        system_background_power_w=bg_power_w,
-        total_static_power_w=total_static_power_w,
         onchip_leakage_joules=leak_j,
-        system_background_joules=bg_j,
-        total_static_joules=static_j,
         onchip_leakage_breakdown_w_per_chip=static_cfg["onchip_leakage_breakdown_w"],
-        system_background_basis=static_cfg["system_background_basis"],
     )
     step_totals = report.get("step_totals") or ()
     useful_ops = 2 * sum(st.get("logical_useful_macs", 0) for st in step_totals) if step_totals else None
@@ -191,15 +174,13 @@ def summarize_system_energy(report, counts, traffic, storage_level, elapsed_ns, 
     energy_efficiency = dict(
         logical_useful_ops=useful_ops,
         dynamic_tops_per_w=_tops_w(dynamic_total),
-        dynamic_plus_leakage_tops_per_w=_tops_w(dynamic_plus_leakage),
         total_tops_per_w=_tops_w(total),
         tokens_per_joule_dynamic=tokens / dynamic_total if dynamic_total > 0 else None,
-        tokens_per_joule_dynamic_plus_leakage=tokens / dynamic_plus_leakage if dynamic_plus_leakage > 0 else None,
         tokens_per_joule_total=tokens / total if total > 0 else None,
     )
     return dict(
         schema_version=1,
-        scope="Baseline routing and timing in this system replay (dynamic + on-chip leakage + system static background)",
+        scope="Baseline routing and timing in this system replay (dynamic + on-chip leakage)",
         modeled_energy_joules=total,
         status=summary["status"],
         chip=chip,
@@ -207,13 +188,10 @@ def summarize_system_energy(report, counts, traffic, storage_level, elapsed_ns, 
         static=static_block,
         dynamic_energy_joules=dynamic_total,
         dynamic_energy_joules_per_token=dynamic_total / tokens,
-        dynamic_plus_leakage_joules=dynamic_plus_leakage,
-        dynamic_plus_leakage_joules_per_token=dynamic_plus_leakage / tokens,
         token_count=tokens,
         elapsed_seconds=elapsed_seconds,
         modeled_energy_joules_per_token=total / tokens,
         average_dynamic_power_w=dynamic_total / elapsed_seconds if elapsed_seconds else None,
-        average_dynamic_plus_leakage_power_w=dynamic_plus_leakage / elapsed_seconds if elapsed_seconds else None,
         average_modeled_power_w=total / elapsed_seconds if elapsed_seconds else None,
         energy_efficiency=energy_efficiency,
     )

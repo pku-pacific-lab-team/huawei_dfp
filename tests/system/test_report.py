@@ -78,11 +78,11 @@ class ReportTests(unittest.TestCase):
         dynamic_pj = self.compute["energy"]["modeled_dynamic_energy_pj"] + comm_pj
         elapsed_s = self.case["compute_and_network"]["system_ns"] * 1e-9
         static = energy["static"]
-        expected_static_j = self.case["summary"]["active_chips"] * static["total_static_w_per_chip"] * elapsed_s
-        expected_total_j = dynamic_pj * 1e-12 + expected_static_j
+        expected_leak_j = self.case["summary"]["active_chips"] * static["onchip_leakage_w_per_chip"] * elapsed_s
+        expected_total_j = dynamic_pj * 1e-12 + expected_leak_j
         self.assertAlmostEqual(comm["modeled_energy_joules"] / (comm_pj * 1e-12), 1.)
         self.assertAlmostEqual(energy["dynamic_energy_joules"] / (dynamic_pj * 1e-12), 1.)
-        self.assertAlmostEqual(static["total_static_joules"], expected_static_j)
+        self.assertAlmostEqual(static["onchip_leakage_joules"], expected_leak_j)
         self.assertAlmostEqual(energy["modeled_energy_joules"] / expected_total_j, 1.)
         self.assertEqual(energy["status"], "available")
         self.assertEqual(counts["energy_joules"], comm["modeled_energy_joules"])

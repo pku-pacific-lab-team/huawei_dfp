@@ -297,7 +297,7 @@ def source_links(records, srams, target_period_ns):
             + energies["accumulator", "access"]["ert_energy_pj_per_access"]
             + pe_register_energy
         ),
-        "excluded": "Named SRAM banks, stream interconnects, inter-chip links, and static leakage/background power.",
+        "excluded": "Named SRAM banks, stream interconnects, inter-chip links, and static leakage power.",
     }
     links = {}
     for architecture, component in DIGITAL_MACS:

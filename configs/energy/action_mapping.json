@@ -5,7 +5,7 @@
   "boundaries": {
     "digital_mac": {
       "includes": "Systolic PE dynamic energy per active INT8 MAC (without M-padding): one 8x8 multiply, one INT32 accumulate, and PE-internal pipeline register accesses (activation 8-bit 1R+1W, stationary weight 8-bit 1R, partial sum 32-bit 1R+1W = 88 register bits/MAC).",
-      "excludes": "Named SRAM banks, stream interconnects, inter-chip links, and static leakage/background power."
+      "excludes": "Named SRAM banks, stream interconnects, inter-chip links, and static leakage power."
     },
     "vector_op": {
       "includes": "One modeled scalar operation of the named dtype and its datapath-local register activity.",
