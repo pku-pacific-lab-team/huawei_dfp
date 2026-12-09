@@ -39,7 +39,7 @@ class ProjectionTest(unittest.TestCase):
                 DecodeRequest(*args)
 
     def test_real_projection_matches_native_for_every_backend_and_mode(self):
-        for arch, units in (("ascend", 32), ("tpu", 2), ("tsp", 2), ("tsp_cim", 2)):
+        for arch, units in (("ascend", 32), ("tpu", 2), ("tsp", 2), ("cim_tsp", 2)):
             spec = load_hardware(arch)
             local_n = 7168 // units
             for mode in ("count", "timing"):

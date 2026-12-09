@@ -233,7 +233,7 @@ def run_llama_model(request, architecture, spec, *, stages=None, pp=None, tp=Non
     if stages is None and pp is None and tp is None and not backbone:
         stages = recommended_plan(config["num_hidden_layers"], architecture)
     elif stages is None:
-        small = architecture in ("tsp", "tsp_cim")
+        small = architecture in ("tsp", "cim_tsp")
         if backbone:
             default_pp, default_tp = (config["num_hidden_layers"], 4) if small else (3, 1)
         else:

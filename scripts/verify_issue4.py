@@ -31,7 +31,7 @@ def source_snapshot(root):
                                "tests/models/**/*.py")
              for p in root.glob(pattern)]
     for folder, names in (("models", ("llama3_70b", "deepseek_r1")),
-                          ("hardware", ("ascend910_reference", "tpu_v4_reference", "tsp", "tsp_cim", "cim_macro")),
+                          ("hardware", ("ascend910_reference", "tpu_v4_reference", "tsp", "cim_tsp", "cim_macro")),
                           ("execution", ("blocks", "vector", "attention"))):
         paths.extend(root / "configs" / folder / (name + ".json") for name in names)
     paths.extend(root.glob("configs/energy/profiles/*.json"))
@@ -147,7 +147,7 @@ def audit_token_shards(profile, final_length):
 
 def audit(model, r, comm, *, routing="spread"):
     is_r1 = model == "deepseek_r1"
-    small = r["architecture"] in ("tsp", "tsp_cim")
+    small = r["architecture"] in ("tsp", "cim_tsp")
     initial = 131072 if is_r1 else 4096
     lengths = [initial + 1, initial + 2]
     if is_r1 and small:
@@ -337,7 +337,7 @@ def case(arch, model, out):
                 return dict(busiest_group_tokens=max(rows), remote_payload_bytes=size)
 
             a, b = distribution(clustered, network), distribution(count, cm)
-            small = arch in ("tsp", "tsp_cim")
+            small = arch in ("tsp", "cim_tsp")
             # Both routes select expert zero, local to the router. All seven other
             # hits are remote on TSP and local on the two HBM architectures.
             payload = 7 * 7168 * (1 + 4) if small else 0
@@ -365,7 +365,7 @@ def main(argv=None):
     report = dict(status="passed" if passed else "failed", source_version={**version, **before},
                   model_tests=counts, cases={}, placement_alignment={})
     stages = {}
-    for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+    for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
         for model in ("llama3_70b", "deepseek_r1"):
             key = f"{arch}/{model}"
             try:
@@ -375,7 +375,7 @@ def main(argv=None):
                 report["cases"][key] = dict(status="failed", error=str(exc))
                 report["status"] = "failed"
             print(key, report["cases"][key]["status"], flush=True)
-    for a, b in (("ascend", "tpu"), ("tsp", "tsp_cim")):
+    for a, b in (("ascend", "tpu"), ("tsp", "cim_tsp")):
         for model in ("llama3_70b", "deepseek_r1"):
             left, right = f"{a}/{model}", f"{b}/{model}"
             aligned = left in stages and right in stages and stages[left] == stages[right]

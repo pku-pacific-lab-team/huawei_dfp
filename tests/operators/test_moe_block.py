@@ -129,7 +129,7 @@ class MoEBlockTest(unittest.TestCase):
         self.assertTrue(b.native_report["routing"]["router_work_included"])
 
     def test_resident_reservations_striping_and_no_hbm(self):
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             r = self.run_op(arch=arch, mem_slices=[0, 1, 2], streams=2, reserved_bytes=17, hemisphere=1, tile_elements=3)
             life = r.native_report["memory"]["lifetime_validation"]
             self.assertEqual(life["persistent_allocations"]["reserved"], 18)

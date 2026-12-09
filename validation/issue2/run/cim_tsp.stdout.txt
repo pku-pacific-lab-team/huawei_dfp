@@ -1,10 +1,10 @@
 [Effective workload] {"operation": "gemm", "M": 16, "K": 32, "N": 16, "data_format": "INT8", "accumulation_dtype": "INT32", "output_dtype": "INT32", "declared_data_format": "INT8", "format_overridden": false, "useful_ops": 16384}
 {
   "schema_version": 10,
-  "model": "tsp_cim_hemisphere_reference",
+  "model": "cim_tsp_hemisphere_reference",
   "mode": "count",
-  "reference_id": "tsp-cim-core-cluster-plane-int8-v1:5901cf2926a353ad8d0aaa3dfef1df1b11eb54a9765739c6e92ff044224c455d",
-  "macro_reference_id": "tsp-cim-int8-macro-v1:ff939e2334f000db95981a1573ebfb4e9be044ba3ee6a10cca229efff28be79c",
+  "reference_id": "cim-tsp-core-cluster-plane-int8-v1:5901cf2926a353ad8d0aaa3dfef1df1b11eb54a9765739c6e92ff044224c455d",
+  "macro_reference_id": "cim-tsp-int8-macro-v1:5727957022511255e5b6253226527e1c45f34847ff8c8a97f8b4a7c74dcda7bb",
   "native_reference_id": "tsp_issue2_reference:a877aeadb6b9634c",
   "workload": {
     "operation": "gemm",
@@ -827,7 +827,7 @@
     },
     "macro": {
       "schema_version": 2,
-      "profile_id": "tsp-cim-int8-macro-v1",
+      "profile_id": "cim-tsp-int8-macro-v1",
       "description": "Project K16xN32 INT8 Macro, four resident weight contexts. II is not first-result latency.",
       "parameters": {
         "banks_per_context": {
@@ -1145,7 +1145,7 @@
       }
     },
     "native_reference_id": "tsp_issue2_reference:a877aeadb6b9634c",
-    "topology_reference_id": "tsp-cim-core-cluster-plane-int8-v1:5901cf2926a353ad8d0aaa3dfef1df1b11eb54a9765739c6e92ff044224c455d"
+    "topology_reference_id": "cim-tsp-core-cluster-plane-int8-v1:5901cf2926a353ad8d0aaa3dfef1df1b11eb54a9765739c6e92ff044224c455d"
   },
   "missing_parameters": [],
   "energy": {

@@ -27,9 +27,9 @@ class AttentionCLITest(unittest.TestCase):
             b = copy.deepcopy(load_block_execution().config)
             b["parameters"]["to_int8_cost"]["value"] = 30
             block.write_text(json.dumps(b), encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
-                options = ["--mem-slices", "0", "1", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "tsp_cim"} else []
-                if arch == "tsp_cim":
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
+                options = ["--mem-slices", "0", "1", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "cim_tsp"} else []
+                if arch == "cim_tsp":
                     options += ["--hemisphere", "1"]
                 proc = self.invoke(arch, folder, "--workload", "operators/decode_attention.json", "--attention-config", str(profile),
                                    "--block-config", str(block), "--vector-tile-elements", "3", "--output", str(output),
@@ -41,7 +41,7 @@ class AttentionCLITest(unittest.TestCase):
                 self.assertEqual(r["cache_state"]["after"]["length"], 6)
                 if options:
                     self.assertEqual(r["memory"]["lifetime_validation"]["global_allocations"]["reserved"], 18)
-                if arch == "tsp_cim":
+                if arch == "cim_tsp":
                     self.assertEqual(r["boundary"]["selected_hemisphere"], 1)
 
     def test_invalid_cache_query_and_profiles_preserve_reports(self):
@@ -52,7 +52,7 @@ class AttentionCLITest(unittest.TestCase):
             cfg = json.loads((ROOT / "configs/workload/operators/decode_attention.json").read_text())
             cfg["query"]["shape"][1] = 3
             bad.write_text(json.dumps(cfg), encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
                 for args in (["--workload", str(bad)],
                              ["--workload", "operators/kv_cache.json", "--block-config", str(bad)],
                              ["--workload", "operators/decode_attention.json", "--attention-config", str(bad)],
@@ -70,7 +70,7 @@ class AttentionCLITest(unittest.TestCase):
             cfg["cache"].update(length=0, capacity=1)
             work, output = Path(folder) / "first.json", Path(folder) / "r.json"
             work.write_text(json.dumps(cfg), encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
                 p = self.invoke(arch, folder, "--workload", str(work), "--mode", "count", "--output", str(output))
                 self.assertEqual(p.returncode, 0, p.stderr)
                 r = json.loads(output.read_text(encoding="utf-8"))

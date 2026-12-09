@@ -9,7 +9,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ENTRIES = ("ascend", "tpu", "tsp", "tsp_cim")
+ENTRIES = ("ascend", "tpu", "tsp", "cim_tsp")
 
 
 class OutputPathTest(unittest.TestCase):

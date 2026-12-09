@@ -178,7 +178,7 @@ def scaling_rules(source_logic_nm, operating_point):
 def representative_srams():
     ascend = read_json(HARDWARE / "ascend910_reference.json")
     tpu = read_json(HARDWARE / "tpu_v4_reference.json")["parameters"]
-    cim = read_json(HARDWARE / "tsp_cim.json")
+    cim = read_json(HARDWARE / "cim_tsp.json")
     tsp = read_json(HARDWARE / cim["native_reference"])["parameters"]
     tsp_tiles = tsp["mem_tiles_per_slice"]["value"]
     tsp_width, remainder = divmod(tsp["mem_read_bpc"]["value"], tsp_tiles)
@@ -200,7 +200,7 @@ def representative_srams():
          "tensorcore", tpu["vmem_physical_bytes"]["value"], 32, 256,
          "Assume 32 banks at 32 bytes/access to match the modeled VMEM width of "
          "1024 bytes/cycle. Use VMEM as the shared CMEM/VMEM proxy per the mapping."),
-        ("tsp_mem", [("tsp", "mem"), ("tsp_cim", "mem")], cim["native_reference"],
+        ("tsp_mem", [("tsp", "mem"), ("cim_tsp", "mem")], cim["native_reference"],
          ["parameters.memory_tile_bytes", "parameters.banks_per_memory_tile",
           "parameters.mem_read_bpc", "parameters.mem_write_bpc", "parameters.mem_tiles_per_slice"],
          "memory_tile", tsp["memory_tile_bytes"]["value"], tsp["banks_per_memory_tile"]["value"],
@@ -227,7 +227,7 @@ def representative_srams():
             },
         }
     queries["cim_result_buffer"] = {
-        "coefficient_components": [("tsp_cim", "cim_result_buffer")],
+        "coefficient_components": [("cim_tsp", "cim_result_buffer")],
         "configured_capacity_scope": "one_core_result_buffer_slot",
         "configured_capacity_bytes": 768,
         "reference_bank_count": 1,
@@ -331,7 +331,7 @@ def source_links(records, srams, target_period_ns):
                         "fits_proxy_period": cycle_ns <= target_period_ns,
                     },
                 }
-    links[coefficient_key("tsp_cim", "macro", "int8_mac")] = {
+    links[coefficient_key("cim_tsp", "macro", "int8_mac")] = {
         "source_ref": "source-estimates.json#/cim_array_mac_reference",
         "source_value": CIM_ARRAY_MAC_REFERENCE["energy_pj_per_mac"],
         "unit_conversion": "2 OPS/MAC / (30.3 TOPS/W), scaled from 7 nm to 12 nm via SRAM sqrt(12/7) rule",
@@ -346,7 +346,7 @@ def source_links(records, srams, target_period_ns):
                  * interpolation["width_factor"] * interpolation["depth_factor"])
         for action in ("read", "write")
     }
-    links[coefficient_key("tsp_cim", "macro", "weight_program")] = {
+    links[coefficient_key("cim_tsp", "macro", "weight_program")] = {
         "source_ref": "source-estimates.json#/sram/cim_weight_bank/write",
         "source_value": bank_access_pj["write"] / (weight_bank["bank_geometry"]["width"] / 8),
         "unit_conversion": "pJ/reference write * width factor * depth factor / bytes per target bank write",
@@ -355,7 +355,7 @@ def source_links(records, srams, target_period_ns):
                       "by the bytes written across those banks. Host MEM and transport are outside this proxy.",
         "scaling_rule": "ordinary_sram",
     }
-    links[coefficient_key("tsp_cim", "macro", "context_switch")] = {
+    links[coefficient_key("cim_tsp", "macro", "context_switch")] = {
         "source_ref": "source-estimates.json#/sram/cim_weight_bank/read",
         "source_value": bank_access_pj["read"],
         "unit_conversion": "pJ/reference read * width factor * depth factor; one local bank read per context switch",
@@ -419,7 +419,7 @@ def vector_source_links(audit, estimates, target_period_ns):
         elif (entry["boundary"] == "vector_op" and not attributes
               and (component in ("vector", "vxm")
                    or (architecture, component, action)
-                   == ("tsp_cim", "inter_superlane_reduction", "int32_add"))):
+                   == ("cim_tsp", "inter_superlane_reduction", "int32_add"))):
             source_use = "shared_vector_datapath_proxy"
         else:
             continue
@@ -489,7 +489,7 @@ def register_transfer_models(audit, register):
             "source_use": "mxm_weight_register_write_proxy",
             "scaling_rule": "digital_logic",
         },
-        coefficient_key("tsp_cim", "cim_input_register", "read"): {
+        coefficient_key("cim_tsp", "cim_input_register", "read"): {
             "source_ref": "source-estimates.json#/digital_primitives/register",
             "source_value": energy_per_bit * 8,
             "unit_conversion": "pJ/register access / (word width in bits / 8)",
@@ -615,7 +615,7 @@ def write_target_drafts(output, audit, links, rules, digital_primitives):
             "accounting_policy": audit["accounting_policy"],
             "primary_source_family": (
                 "accelergy_aladdin_cacti_with_independent_cim_macro"
-                if architecture == "tsp_cim" else "accelergy_aladdin_cacti"
+                if architecture == "cim_tsp" else "accelergy_aladdin_cacti"
             ),
             "coefficients": coefficients,
         })
@@ -738,7 +738,7 @@ def main():
         if destination == output:
             raise ValueError("Use separate directories for estimator outputs and frozen profiles")
         destination.mkdir(parents=True, exist_ok=True)
-        for architecture in ("ascend", "tpu", "tsp", "tsp_cim"):
+        for architecture in ("ascend", "tpu", "tsp", "cim_tsp"):
             copyfile(output / f"{architecture}.draft-profile.json", destination / f"{architecture}.json")
         for name in ("target-conversions.json", "source-estimates.json"):
             copyfile(output / name, destination / name)

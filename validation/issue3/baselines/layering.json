@@ -24,8 +24,8 @@
       "src/core/tpu/vector.py": "f0afca952a93b094aaec8464d3293599035e949651e785dd5bc9fa1dd737f0dc",
       "src/core/tsp/composite.py": "9b12ba3ac1e9e7e16caa20a029982d5703c046f5c3c2787b713026006d9e1746",
       "src/core/tsp/vector.py": "434dd76d4f78f94b0fa852c549bf77406616f293809e21cb4ac1c25ec525fa73",
-      "src/core/tsp_cim/composite.py": "8adc8974283579a0d3eb8926ccd09bb36dfed81fcef8a021fc414d002ef43151",
-      "src/core/tsp_cim/vector.py": "c0864cfb9e6786b9e08b01bf12c5f7725e2bb9e43f371f837d2c5f7521348523",
+      "src/core/cim_tsp/composite.py": "8adc8974283579a0d3eb8926ccd09bb36dfed81fcef8a021fc414d002ef43151",
+      "src/core/cim_tsp/vector.py": "c0864cfb9e6786b9e08b01bf12c5f7725e2bb9e43f371f837d2c5f7521348523",
       "src/core/vector.py": "5a8a40052d46358c00d1148f45eb328cf30c4b4d09ef46953529c71f6c9e8a21",
       "src/hardware/vector.py": "36cb4731db4066e51269f70d2f21a41f0bfffa6c7141b060f66dcb806976d4b6",
       "src/operators/__init__.py": "3f3333ec31a5f8c2b77002566804c7bf42bf1285cd20253ecd992aec5314b5e2",
@@ -60,12 +60,12 @@
       "configs/archive/ascend910_reference.json": "daef4dabdc0236bdbc678a93379eff23074bee75fa32438c52236b1110206d74",
       "configs/archive/tpu_v4_reference.json": "fbf4805461439528b3cc12b7c4dabf4d2dbdaa951546a2e2aac6396e940e133f",
       "configs/archive/tsp.json": "1fbb9f491ae73112a9f2a95558fa3e98a6ae5ed0ac3dc92e23b771345f839979",
-      "configs/archive/tsp_cim.json": "970a923eb358022d6bdf79bb7cc4d343a216093d21aaeecdb25d50c5be4d70f2",
+      "configs/archive/cim_tsp.json": "970a923eb358022d6bdf79bb7cc4d343a216093d21aaeecdb25d50c5be4d70f2",
       "configs/hardware/ascend910_reference.json": "e5e2d378dc0a843925e14d822e803c8a75f9bf60da433c77109fae0ad18ee409",
       "configs/hardware/cim_macro.json": "a559b5a3874f816141c23bed60e042d4cf38355cf2e057b34bd462f925207e06",
       "configs/hardware/tpu_v4_reference.json": "e4cbf65e89a1076d7918e44cf849929c41d05b8bad2bf2e7b353ff401a621185",
       "configs/hardware/tsp.json": "6df6a2aab5528a2001877a011123d02bc54a700ba3a192e94a7850b33d1c995a",
-      "configs/hardware/tsp_cim.json": "bbb93586fd6448b9b65362c1faa9f70ac9e69a961783f2e86a8cc1efc8fbf9d1",
+      "configs/hardware/cim_tsp.json": "bbb93586fd6448b9b65362c1faa9f70ac9e69a961783f2e86a8cc1efc8fbf9d1",
       "configs/workload/tiny_gemm.json": "cbc780b4336e9e06dafad0edf47a84641a37b84a6d1cf690913a3d193ae29c2e",
       "README.md": "0d62e2cab3812c21e420944c1ee72e2afb2667dffda4ba5d86887a3fa101824e",
       "requirements.txt": "4d8f69b64fb22533134a2ba2a213fa5ffb5e1c546bba71dea1458dd6ffb9a2c4",
@@ -94,10 +94,10 @@
       "src/core/tsp/pipeline.py": "e7de38677b9b84f9d5f4f4a874e53ffdccab94f87a4bddee5c53d996e132aa25",
       "src/core/tsp/simulator.py": "97ea4d3cde7c21f15634c05931f26e80db834aec2a6764b94db92fc8e78a3c8a",
       "src/core/tsp/tiling.py": "66c444d514edbc22498d5bf35d4df9c03cc313a915f4f0ab30134e96fb4fb63e",
-      "src/core/tsp_cim/__init__.py": "123f695f4ac3cd470bc8e673ba77bbc7a784d44c9fa903c86dbf9256c33def7b",
-      "src/core/tsp_cim/hemisphere.py": "1c0eef8e0c8bcae89113cfc24c2607b8756874591b66ba1a8c9a81e6f1d9ecc4",
-      "src/core/tsp_cim/resources.py": "243bfe236c58d8f45fd1adf99d437a9e8551e6608837111a2c5003535b7d5591",
-      "src/core/tsp_cim/simulator.py": "d6e1294af73d54c18106f3c49dc8ee095d182acf676e2e32e0caffbb22fc9193",
+      "src/core/cim_tsp/__init__.py": "123f695f4ac3cd470bc8e673ba77bbc7a784d44c9fa903c86dbf9256c33def7b",
+      "src/core/cim_tsp/hemisphere.py": "1c0eef8e0c8bcae89113cfc24c2607b8756874591b66ba1a8c9a81e6f1d9ecc4",
+      "src/core/cim_tsp/resources.py": "243bfe236c58d8f45fd1adf99d437a9e8551e6608837111a2c5003535b7d5591",
+      "src/core/cim_tsp/simulator.py": "d6e1294af73d54c18106f3c49dc8ee095d182acf676e2e32e0caffbb22fc9193",
       "src/hardware/__init__.py": "ad9bdb7f79d8c4d54fdfd187b23a121052151b98234983331145bb79e29378e7",
       "src/hardware/ascend.py": "9e53b4eccb22fd083afcc2596f0cc6c6bed41abfac4bf88e2138754f37dc831e",
       "src/hardware/dataformat.py": "535d8675e9a572623eaf5434b71026ef88ba6171108e9dcec00e501f40e72221",
@@ -107,13 +107,13 @@
       "src/hardware/parameters.py": "191e832439a4cf8a2517b2f25985c8c47ce81eba1349bf551a5f17c89a3d35dc",
       "src/hardware/tpu.py": "cf0ac1fb4e7686182cdf3369ab8a05db2f248a20f5920d791931faf1dca57e5b",
       "src/hardware/tsp.py": "a4b3db7c4f241b07cf46c8fe420298e6377a07b3dd337a2337051f83a6e6c320",
-      "src/hardware/tsp_cim.py": "afa909bb76aa1fb3517d1a7f5d1db98aaa29b155b8f596672db82e1dbfdfe8c7",
+      "src/hardware/cim_tsp.py": "afa909bb76aa1fb3517d1a7f5d1db98aaa29b155b8f596672db82e1dbfdfe8c7",
       "src/utils/__init__.py": "c748d858e9bfae92bb09913f65e31e87964affede92a77acac8a2df096f4f404",
       "src/utils/ascend_config.py": "6d49d36aea328ff817415df0ae8e0b17164f17f0deff7fd295319358f09f0a9a",
       "src/utils/ascend_report.py": "1136e5347894f0f8736fca546887bf77b590955e667229d1f6c3c32c9adffd03",
       "src/utils/tpu_config.py": "3edda9c05dc5877a6fd144b0c2b5a012a5fd0162a015215903bf16219cf4775c",
       "src/utils/tpu_report.py": "f2a3f27558224eadaa4120881a34ae3a169bc8538538f6e862c01dc52d66b859",
-      "src/utils/tsp_cim_config.py": "5bb9fab8c2eac3166d4a8484c5b465b5940cbaa033deb187b8737bd45fa63ce7",
+      "src/utils/cim_tsp_config.py": "5bb9fab8c2eac3166d4a8484c5b465b5940cbaa033deb187b8737bd45fa63ce7",
       "src/utils/tsp_config.py": "e72e75392968aac4c4ddbca222f302894e7f95151a9e2ccf0c2079f60311827f",
       "src/utils/tsp_reference.py": "46fb6c2d93754f09b624cdbaeb74cd5078e87c49494f381a7bbb9424a5ce8e50",
       "src/utils/tsp_report.py": "23a0b7964bfbd1b6d5ae1dbc2162a904f244f1a988c0e2801bbd00301a94cc02",
@@ -124,7 +124,7 @@
       "tests/validation/test_verification.py": "c15ef9b7c3783923a20a2ed83d6a8f829aa880c8ee30d3b81b9e4f066ab656ae",
       "tpu.py": "122316952a84a7260cb07c7b81b170ba21a3149e90cc5ec4ab0f76334bd49219",
       "tsp.py": "3eb1e3c36b094b5ddcec86e01ca0341a3c72aa4b3c2706cb37262b15c2ddb242",
-      "tsp_cim.py": "b38dda06673d3d223f14d9c80a89a646552c94ab1256ee1eb4e1ea1c3113dab1"
+      "cim_tsp.py": "b38dda06673d3d223f14d9c80a89a646552c94ab1256ee1eb4e1ea1c3113dab1"
     }
   },
   "api_cases": [
@@ -549,21 +549,21 @@
       "report_sha256": "d993375ec9b6d7efa5c44e45cb73f6a53bb7f58d3db380e941028e8053d6d690"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "gemm",
       "mode": "count",
       "policy": {},
       "report_sha256": "0f6f2af52bc70ebea66f6bb497876b9f31682d8a181aa18869244f0883db16df"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "gemm",
       "mode": "timing",
       "policy": {},
       "report_sha256": "682c8afb68a2f2db7d89d446f8b7045542f5c7a53625770626a10b5a2cec094c"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "int32_add",
       "mode": "count",
       "policy": {
@@ -572,7 +572,7 @@
       "report_sha256": "a0711a9839ca3a5b803e930f4f39b2a96ce53f5608247aac726113852b66230c"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "int32_add",
       "mode": "timing",
       "policy": {
@@ -581,7 +581,7 @@
       "report_sha256": "ccfadcbffc1dced91d9c8dfb5c7a7c7999b2d5f2e49955660546a49d8d0eed50"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "fp32_add",
       "mode": "count",
       "policy": {
@@ -590,7 +590,7 @@
       "report_sha256": "8ad77c74e451d68e7cb47879eff678681f0616ddfe854716d0b81f9d834206e7"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "fp32_add",
       "mode": "timing",
       "policy": {
@@ -599,7 +599,7 @@
       "report_sha256": "cd55579f31e2d06b03175e5ec8245cfb4bbbddfd992546f6b3bdc93cce26f898"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "fp32_mul",
       "mode": "count",
       "policy": {
@@ -608,7 +608,7 @@
       "report_sha256": "99b6bb144431875bc9f5d0a6a82123a7264d21fb6604ed276cb23b8bf3446e9a"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "fp32_mul",
       "mode": "timing",
       "policy": {
@@ -617,7 +617,7 @@
       "report_sha256": "129036e43d48d13b5092965bc1271d3d12c504ad5ce400fee634c9949b6ca829"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "fp32_exp",
       "mode": "count",
       "policy": {
@@ -626,7 +626,7 @@
       "report_sha256": "42f35ec77a9d79d5a93929269f8b15f311d4846a53b809e97fc9728dfed7ac0f"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "fp32_exp",
       "mode": "timing",
       "policy": {
@@ -635,7 +635,7 @@
       "report_sha256": "2dabcfad156b5e402acb0ee054205ec14fbbd5c5a1abaab1a9d5fab8171d4cca"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "fp32_rsqrt",
       "mode": "count",
       "policy": {
@@ -644,7 +644,7 @@
       "report_sha256": "58b37ca5c8812a0419328983c984b00baaca2fdfe284d31fc6c3691513b599c7"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "fp32_rsqrt",
       "mode": "timing",
       "policy": {
@@ -653,7 +653,7 @@
       "report_sha256": "522143594933a0a667a049b93f147ae1765f9615657f45cfe1baefe703eede4a"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "rmsnorm",
       "mode": "count",
       "policy": {
@@ -662,7 +662,7 @@
       "report_sha256": "220c5dd559de00cef85a0a61bfab3974510ac427cd882e753928a4789982d0d4"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "rmsnorm",
       "mode": "timing",
       "policy": {
@@ -671,7 +671,7 @@
       "report_sha256": "435a220225e5f9fd4c0f70d33f6ea3dd72bd7b57d33279f62363f3b9a6971bc6"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "softmax",
       "mode": "count",
       "policy": {
@@ -680,7 +680,7 @@
       "report_sha256": "324116f623595c55633831f0e0e93589cc3e5d799959248c073c291e45b9a93a"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "operation": "softmax",
       "mode": "timing",
       "policy": {
@@ -693,7 +693,7 @@
     "results/ascend.json": "af06ce7bb53d18df256e11a6743d4f3fdb2413f0dac530e924610ca0ac71613d",
     "results/tpu.json": "0cbe2792cee5642c1823567b0e2c62bd7e0d418d84bd4177d7571228916b9569",
     "results/tsp.json": "6a31f0e9cc130df41bee8e68ed0f148d471b88c383386dd5b56f277b277a8940",
-    "results/tsp_cim.json": "431b34b4a38df1fb2cd26f9959821f76c27d61c9ab719b61a7fe87d77c6b4de0",
+    "results/cim_tsp.json": "431b34b4a38df1fb2cd26f9959821f76c27d61c9ab719b61a7fe87d77c6b4de0",
     "results/ascend_gemm_operator.json": "7331dd608ec5cd068effcc2097d45972672c7a6f8d1c5f80170d07ee9972dca3",
     "results/ascend_int32_add.json": "df723496058b8e52bde72f88c2cb69943e4094f0e1a9b6c3e8f6109abc4b0069",
     "results/ascend_fp32_add.json": "854526debaf4dbe4e664332bcb7ae912b4ae2014496f8da43a48ac92d106c4dc",
@@ -718,14 +718,14 @@
     "results/tsp_fp32_rsqrt.json": "1f9065db5bc85734d97c5be6b17785d22719a732b9ccd6430f1b8f966b104056",
     "results/tsp_rmsnorm.json": "24d52cfd3bbf519cfb4a0cf919502193e76e1fb50a5c5e2f876aebb12e8e6aae",
     "results/tsp_softmax.json": "fe86c0a338570db9acd426580ae43279bf878d69636315cf1f1083d8e5f87f7f",
-    "results/tsp_cim_gemm_operator.json": "4ff46488c4b55316c5059f043e0e9540f58550c77f7ef6edd53bb984126d5411",
-    "results/tsp_cim_int32_add.json": "981eb33c2ab6b4743d41f8075cbff16bd7460fc9da0423908f4651de4a439f21",
-    "results/tsp_cim_fp32_add.json": "8b68f94909b9cf0cb5c5f921e2dd00003d1c114115a73edd748bdd9539c0c892",
-    "results/tsp_cim_fp32_mul.json": "512219e607a7a516c3166ce4e1f1fb0be232a6d7b0e272a513f822495c293e86",
-    "results/tsp_cim_fp32_exp.json": "aa70581dc8fc7b2289997b31812451bb6136c3b870c23705fb16188fec3b5d6b",
-    "results/tsp_cim_fp32_rsqrt.json": "bb3073033bbf597b4280f7332989e7ba4f665a87e857651217e8511ad32a2e34",
-    "results/tsp_cim_rmsnorm.json": "a2b87a2dc536475ec267bbb1658b8643240b844f57e819b60e8c2f5b8e0a7ee7",
-    "results/tsp_cim_softmax.json": "b8778884430e8dd7e32849bba399d6e82ac51f8a4909818e60c895f5bda1bc85",
+    "results/cim_tsp_gemm_operator.json": "4ff46488c4b55316c5059f043e0e9540f58550c77f7ef6edd53bb984126d5411",
+    "results/cim_tsp_int32_add.json": "981eb33c2ab6b4743d41f8075cbff16bd7460fc9da0423908f4651de4a439f21",
+    "results/cim_tsp_fp32_add.json": "8b68f94909b9cf0cb5c5f921e2dd00003d1c114115a73edd748bdd9539c0c892",
+    "results/cim_tsp_fp32_mul.json": "512219e607a7a516c3166ce4e1f1fb0be232a6d7b0e272a513f822495c293e86",
+    "results/cim_tsp_fp32_exp.json": "aa70581dc8fc7b2289997b31812451bb6136c3b870c23705fb16188fec3b5d6b",
+    "results/cim_tsp_fp32_rsqrt.json": "bb3073033bbf597b4280f7332989e7ba4f665a87e857651217e8511ad32a2e34",
+    "results/cim_tsp_rmsnorm.json": "a2b87a2dc536475ec267bbb1658b8643240b844f57e819b60e8c2f5b8e0a7ee7",
+    "results/cim_tsp_softmax.json": "b8778884430e8dd7e32849bba399d6e82ac51f8a4909818e60c895f5bda1bc85",
     "validation/issue3/run/ascend_gemm_count.json": "0653968a00b45a85b165e6c93efdd8b9090cefcea10bd6d375b7c1b7b226222f",
     "validation/issue3/run/ascend_gemm_timing.json": "439e328e38dc9c3e39960172ea4d24eddd17f2407652272cbb89aa54240b7211",
     "validation/issue3/run/ascend_int32_add_count.json": "52c302bcdab013f92f6ecaff0d390af42b4f942018e49c9258f3bf55e091a8f5",
@@ -774,21 +774,21 @@
     "validation/issue3/run/tsp_rmsnorm_timing.json": "24d52cfd3bbf519cfb4a0cf919502193e76e1fb50a5c5e2f876aebb12e8e6aae",
     "validation/issue3/run/tsp_softmax_count.json": "fe60374bee29335965cd01d1c0fcbb7fe7bf6d5716c9127065389a2128998bb6",
     "validation/issue3/run/tsp_softmax_timing.json": "fe86c0a338570db9acd426580ae43279bf878d69636315cf1f1083d8e5f87f7f",
-    "validation/issue3/run/tsp_cim_gemm_count.json": "af924a3bd13d5c08df19b577ea23715b2e8733cb9c321ace511eaba4991f4a1e",
-    "validation/issue3/run/tsp_cim_gemm_timing.json": "3973cd85599937c778fe6dccfda46cdaabec6f51f74a84523a98266582684ab0",
-    "validation/issue3/run/tsp_cim_int32_add_count.json": "0de42a5e59e9694ea6b6be6fc217aa62ce0aa8979849bf08a9c7ac9a98d84423",
-    "validation/issue3/run/tsp_cim_int32_add_timing.json": "981eb33c2ab6b4743d41f8075cbff16bd7460fc9da0423908f4651de4a439f21",
-    "validation/issue3/run/tsp_cim_fp32_add_count.json": "d8caa05cdc647ca999aad90d0e3b73151d3faff64d958d5f0be5cd39a45adb65",
-    "validation/issue3/run/tsp_cim_fp32_add_timing.json": "8b68f94909b9cf0cb5c5f921e2dd00003d1c114115a73edd748bdd9539c0c892",
-    "validation/issue3/run/tsp_cim_fp32_mul_count.json": "d80429410ee533f17b5fdeadd71cd3549a97bfa3195b6667cd1b431a0d222010",
-    "validation/issue3/run/tsp_cim_fp32_mul_timing.json": "512219e607a7a516c3166ce4e1f1fb0be232a6d7b0e272a513f822495c293e86",
-    "validation/issue3/run/tsp_cim_fp32_exp_count.json": "3acad8947b4bfc2417f9180022ed843de269fad62ae860aba7638bc52e1cc1b1",
-    "validation/issue3/run/tsp_cim_fp32_exp_timing.json": "aa70581dc8fc7b2289997b31812451bb6136c3b870c23705fb16188fec3b5d6b",
-    "validation/issue3/run/tsp_cim_fp32_rsqrt_count.json": "8ffe33053eca7deaaf517914dee353e6df58252e415b573a4e01f2651bb7066d",
-    "validation/issue3/run/tsp_cim_fp32_rsqrt_timing.json": "bb3073033bbf597b4280f7332989e7ba4f665a87e857651217e8511ad32a2e34",
-    "validation/issue3/run/tsp_cim_rmsnorm_count.json": "3e9a57934f60c9db7afd58c50120a44a5b93dbca3d48e511d1f7416711cc789e",
-    "validation/issue3/run/tsp_cim_rmsnorm_timing.json": "a2b87a2dc536475ec267bbb1658b8643240b844f57e819b60e8c2f5b8e0a7ee7",
-    "validation/issue3/run/tsp_cim_softmax_count.json": "ebc1640ae8b3ecdf9dfafc76c6c67a9ddcb2f019db88333b5c4bedbb7f29b1e7",
-    "validation/issue3/run/tsp_cim_softmax_timing.json": "b8778884430e8dd7e32849bba399d6e82ac51f8a4909818e60c895f5bda1bc85"
+    "validation/issue3/run/cim_tsp_gemm_count.json": "af924a3bd13d5c08df19b577ea23715b2e8733cb9c321ace511eaba4991f4a1e",
+    "validation/issue3/run/cim_tsp_gemm_timing.json": "3973cd85599937c778fe6dccfda46cdaabec6f51f74a84523a98266582684ab0",
+    "validation/issue3/run/cim_tsp_int32_add_count.json": "0de42a5e59e9694ea6b6be6fc217aa62ce0aa8979849bf08a9c7ac9a98d84423",
+    "validation/issue3/run/cim_tsp_int32_add_timing.json": "981eb33c2ab6b4743d41f8075cbff16bd7460fc9da0423908f4651de4a439f21",
+    "validation/issue3/run/cim_tsp_fp32_add_count.json": "d8caa05cdc647ca999aad90d0e3b73151d3faff64d958d5f0be5cd39a45adb65",
+    "validation/issue3/run/cim_tsp_fp32_add_timing.json": "8b68f94909b9cf0cb5c5f921e2dd00003d1c114115a73edd748bdd9539c0c892",
+    "validation/issue3/run/cim_tsp_fp32_mul_count.json": "d80429410ee533f17b5fdeadd71cd3549a97bfa3195b6667cd1b431a0d222010",
+    "validation/issue3/run/cim_tsp_fp32_mul_timing.json": "512219e607a7a516c3166ce4e1f1fb0be232a6d7b0e272a513f822495c293e86",
+    "validation/issue3/run/cim_tsp_fp32_exp_count.json": "3acad8947b4bfc2417f9180022ed843de269fad62ae860aba7638bc52e1cc1b1",
+    "validation/issue3/run/cim_tsp_fp32_exp_timing.json": "aa70581dc8fc7b2289997b31812451bb6136c3b870c23705fb16188fec3b5d6b",
+    "validation/issue3/run/cim_tsp_fp32_rsqrt_count.json": "8ffe33053eca7deaaf517914dee353e6df58252e415b573a4e01f2651bb7066d",
+    "validation/issue3/run/cim_tsp_fp32_rsqrt_timing.json": "bb3073033bbf597b4280f7332989e7ba4f665a87e857651217e8511ad32a2e34",
+    "validation/issue3/run/cim_tsp_rmsnorm_count.json": "3e9a57934f60c9db7afd58c50120a44a5b93dbca3d48e511d1f7416711cc789e",
+    "validation/issue3/run/cim_tsp_rmsnorm_timing.json": "a2b87a2dc536475ec267bbb1658b8643240b844f57e819b60e8c2f5b8e0a7ee7",
+    "validation/issue3/run/cim_tsp_softmax_count.json": "ebc1640ae8b3ecdf9dfafc76c6c67a9ddcb2f019db88333b5c4bedbb7f29b1e7",
+    "validation/issue3/run/cim_tsp_softmax_timing.json": "b8778884430e8dd7e32849bba399d6e82ac51f8a4909818e60c895f5bda1bc85"
   }
 }

@@ -98,7 +98,7 @@ class MoETest(unittest.TestCase):
             self.assertEqual(a.action_ledger, b.action_ledger)
             self.assertEqual(a.work_counts["logical"]["useful_macs"], b.work_counts["logical"]["useful_macs"])
             life = a.native_report["memory"]["lifetime_validation"]
-            space = "mem" if arch in {"tsp", "tsp_cim"} else "hbm"
+            space = "mem" if arch in {"tsp", "cim_tsp"} else "hbm"
             self.assertEqual(b.resource_requirements[space]["required_bytes"] - a.resource_requirements[space]["required_bytes"],
                              4 * sum(life["routed_weight_bytes_per_expert"]))
 
@@ -147,7 +147,7 @@ class MoETest(unittest.TestCase):
             simulate_moe_experts(task(experts=6), "tpu", hw)
 
     def test_resident_striping_reservation_and_minimum_scratch_capacity(self):
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             r = self.run_moe(arch=arch, mem_slices=[0, 1, 2], streams=2, reserved_bytes=17, tile_elements=2, hemisphere=1)
             life = r.native_report["memory"]["lifetime_validation"]
             self.assertEqual(life["global_allocations"]["reserved"], 18)

@@ -7,7 +7,7 @@
 | [Ascend](ascend910_reference.json) | `cube.units_per_core`、`vector.units_per_core` | 29 | 9 / 12 |
 | [TPU](tpu_v4_reference.json) | `nominal_int8_tops`、`vpus_per_tensorcore`、`vpu_lanes`、`vpu_alus_per_lane` | 21 | 12 / 13 |
 | [TSP](tsp.json) | `nominal_int8_tops` | 30 | 9 / 10 |
-| [CIM-TSP](tsp_cim.json) | `nim_units_per_plane`、`nim_tiles_per_plane`、`nim_channels_per_tile`、`nim_conversion_lanes` | 10 | 7 / 10 |
+| [CIM-TSP](cim_tsp.json) | `nim_units_per_plane`、`nim_tiles_per_plane`、`nim_channels_per_tile`、`nim_conversion_lanes` | 10 | 7 / 10 |
 
 TPU 归档继续保留此前迁入的寄存器容量、ICI 链接数量和报告带宽、工艺节点、面积上界五项参数，以及 interconnect 描述；本轮追加后共九项数值参数。Ascend 使用原始点分路径作为归档参数名，避免两个 `units_per_core` 重名。其余三个归档保留原 `parameters` 下的名称。
 

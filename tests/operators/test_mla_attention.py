@@ -111,8 +111,8 @@ class MLAAttentionTest(unittest.TestCase):
         ):
             with self.subTest(rank=rank):
                 op = task(batch=1, heads=1, length=32, capacity=33, rk=rank, projected=False)
-                cache = simulate_mla_cache(op.cache_access, "tsp_cim", self.hardware["tsp_cim"], include_details=True)
-                attention = self.run_attention(op, "tsp_cim")
+                cache = simulate_mla_cache(op.cache_access, "cim_tsp", self.hardware["cim_tsp"], include_details=True)
+                attention = self.run_attention(op, "cim_tsp")
                 for result in (cache, attention):
                     allocations = result.native_report["cache_state"]["allocations"]
                     latent = allocations["latent"]
@@ -126,14 +126,14 @@ class MLAAttentionTest(unittest.TestCase):
 
     def test_cim_cache_capacity_charges_whole_latent_rectangle(self):
         op = MLACacheAccess(MLACacheSpec(1, 48, 4, 33, 33), append_tokens=0)
-        hw = self.hardware["tsp_cim"]
+        hw = self.hardware["cim_tsp"]
         native = hw.native_reference_spec
         capacity = native.mem_slice_capacity_bytes * native.n_mem_slices_per_hemisphere
         # Full read-only cache: one striped latent rectangle and one positional score view.
         reserved = capacity - 4136 - 1056
-        simulate_mla_cache(op, "tsp_cim", hw, reserved_bytes=reserved)
+        simulate_mla_cache(op, "cim_tsp", hw, reserved_bytes=reserved)
         with self.assertRaisesRegex(ValueError, "unsupported_capacity"):
-            simulate_mla_cache(op, "tsp_cim", hw, reserved_bytes=reserved + 1)
+            simulate_mla_cache(op, "cim_tsp", hw, reserved_bytes=reserved + 1)
 
     def test_capacity_does_not_change_work_but_filled_length_does(self):
         a = self.run_attention(task(capacity=9))
@@ -220,7 +220,7 @@ class MLAAttentionTest(unittest.TestCase):
 
     def test_resident_striping_scratch_and_minimum_global_capacity(self):
         op = task(length=33, capacity=35, rk=17, dv=9)
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             r = self.run_attention(op, arch, mem_slices=[0, 1, 2], streams=2, reserved_bytes=17, tile_elements=4)
             life = r.native_report["memory"]["lifetime_validation"]
             self.assertEqual(life["global_allocations"]["reserved"], 18)

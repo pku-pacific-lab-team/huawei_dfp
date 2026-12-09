@@ -255,7 +255,7 @@ class MLATest(unittest.TestCase):
             simulate_mla_cache(cache(), "tpu", TPUSpec(cfg))
         cfg["parameters"]["hbm_usable_bytes"]["value"] = 220
         simulate_mla_cache(cache(), "tpu", TPUSpec(cfg))
-        r = self.run_cache(arch="tsp_cim", mem_slices=[0, 1, 2], streams=2, reserved_bytes=17, hemisphere=1)
+        r = self.run_cache(arch="cim_tsp", mem_slices=[0, 1, 2], streams=2, reserved_bytes=17, hemisphere=1)
         life = r.native_report["memory"]["lifetime_validation"]
         self.assertEqual(life["reserved_bytes"], 18)
         self.assertEqual(life["new_token_allocated_bytes"], 30)

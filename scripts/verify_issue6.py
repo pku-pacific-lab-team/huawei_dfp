@@ -126,7 +126,7 @@ def audit_minimum(cap, summary, compute, chips):
     scope, model = summary["scope"], summary["model"]
     stages = compute["stages"]
     backbone = scope == "backbone"
-    tsp = summary["architecture"] in ("tsp", "tsp_cim")
+    tsp = summary["architecture"] in ("tsp", "cim_tsp")
     minimum = cap["minimum"]
     if tsp:
         arch = summary["architecture"]
@@ -218,7 +218,7 @@ def audit(folder, arch, model, scope):
         require(summary["route_sample_count"] == 0, "unexpected LLaMA route scenarios")
     require(compute["critical_path_cycles"] == run["zero_network_cycles"],"zero-network cycles")
     cap = case["capacity"]
-    tsp = arch in ("tsp","tsp_cim")
+    tsp = arch in ("tsp","cim_tsp")
     if tsp and run["system_ns"] is None:
         require(cap.get("forwarding_capacity_status") == "missing_timing" and cap["peak_utilization"] is None,
                 "untimed forwarding capacity must be unverified")
@@ -518,7 +518,7 @@ def main(argv=None):
                     report["cases"][key] = dict(status="failed",error=str(exc))
                     report["errors"].append(f"{key}: {exc}")
         for model in MODELS:
-            l,r = [report["cases"][f"{a}/{model}"] for a in ("tsp","tsp_cim")]
+            l,r = [report["cases"][f"{a}/{model}"] for a in ("tsp","cim_tsp")]
             for field in ("topology","mapping","logical_events","packet_decisions","directed_link_bytes"):
                 require(field in l and l[field]==r.get(field),f"TSP/CIM {model}: {field}")
     except (ValueError,KeyError,OSError,ElementTree.ParseError) as exc:

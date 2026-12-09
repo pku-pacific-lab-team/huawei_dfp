@@ -445,73 +445,73 @@
     "tests.tsp.test_weight_prefetch.WeightPrefetchTest.test_vector_padding_and_lw_do_not_depend_on_iw_port": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_config.TSPCIMConfigTest.test_fp32_service_is_visible_but_not_a_gemm_missing_parameter": {
+    "tests.cim_tsp.test_config.TSPCIMConfigTest.test_fp32_service_is_visible_but_not_a_gemm_missing_parameter": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_config.TSPCIMConfigTest.test_legacy_overlay_and_inline_macro_are_not_accepted": {
+    "tests.cim_tsp.test_config.TSPCIMConfigTest.test_legacy_overlay_and_inline_macro_are_not_accepted": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_config.TSPCIMConfigTest.test_metadata_and_fixed_geometry_are_required": {
+    "tests.cim_tsp.test_config.TSPCIMConfigTest.test_metadata_and_fixed_geometry_are_required": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_config.TSPCIMConfigTest.test_references_resolve_from_owner_path_not_working_directory": {
+    "tests.cim_tsp.test_config.TSPCIMConfigTest.test_references_resolve_from_owner_path_not_working_directory": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_config.TSPCIMConfigTest.test_retired_inventory_fields_and_old_schema_are_rejected": {
+    "tests.cim_tsp.test_config.TSPCIMConfigTest.test_retired_inventory_fields_and_old_schema_are_rejected": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_config.TSPCIMConfigTest.test_shared_geometry_cannot_drift_from_native_reference": {
+    "tests.cim_tsp.test_config.TSPCIMConfigTest.test_shared_geometry_cannot_drift_from_native_reference": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_config.TSPCIMConfigTest.test_unknown_clock_propagates_to_peak_and_provenance_is_copied": {
+    "tests.cim_tsp.test_config.TSPCIMConfigTest.test_unknown_clock_propagates_to_peak_and_provenance_is_copied": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_config.TSPCIMConfigTest.test_writer_scope_migration_is_explicit": {
+    "tests.cim_tsp.test_config.TSPCIMConfigTest.test_writer_scope_migration_is_explicit": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_hemisphere.CalendarTest.test_background_transfer_uses_residual_bandwidth_and_waits_when_full": {
+    "tests.cim_tsp.test_hemisphere.CalendarTest.test_background_transfer_uses_residual_bandwidth_and_waits_when_full": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_hemisphere.HemisphereTest.test_background_lw_overlaps_and_respects_context_release": {
+    "tests.cim_tsp.test_hemisphere.HemisphereTest.test_background_lw_overlaps_and_respects_context_release": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_hemisphere.HemisphereTest.test_capacity_unknown_services_and_physical_half_selection": {
+    "tests.cim_tsp.test_hemisphere.HemisphereTest.test_capacity_unknown_services_and_physical_half_selection": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_hemisphere.HemisphereTest.test_cli_defaults_and_removed_scope_flags": {
+    "tests.cim_tsp.test_hemisphere.HemisphereTest.test_cli_defaults_and_removed_scope_flags": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_hemisphere.HemisphereTest.test_four_contexts_are_per_domain_and_m_reuse_does_not_move_weights": {
+    "tests.cim_tsp.test_hemisphere.HemisphereTest.test_four_contexts_are_per_domain_and_m_reuse_does_not_move_weights": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_hemisphere.HemisphereTest.test_full_hemisphere_and_short_waves_do_not_scale_single_domain_time": {
+    "tests.cim_tsp.test_hemisphere.HemisphereTest.test_full_hemisphere_and_short_waves_do_not_scale_single_domain_time": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_hemisphere.HemisphereTest.test_invalid_inputs_and_removed_selection_arguments_are_rejected": {
+    "tests.cim_tsp.test_hemisphere.HemisphereTest.test_invalid_inputs_and_removed_selection_arguments_are_rejected": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_hemisphere.HemisphereTest.test_n_shards_do_not_reduce_and_unknown_costs_stay_unset": {
+    "tests.cim_tsp.test_hemisphere.HemisphereTest.test_n_shards_do_not_reduce_and_unknown_costs_stay_unset": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_hemisphere.HemisphereTest.test_native_comparison_inherits_actual_allocation_and_mode": {
+    "tests.cim_tsp.test_hemisphere.HemisphereTest.test_native_comparison_inherits_actual_allocation_and_mode": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_hemisphere.HemisphereTest.test_restricted_services_slow_execution_without_changing_work": {
+    "tests.cim_tsp.test_hemisphere.HemisphereTest.test_restricted_services_slow_execution_without_changing_work": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_hemisphere.HemisphereTest.test_tail_useful_macs_are_logical_not_internal_actions": {
+    "tests.cim_tsp.test_hemisphere.HemisphereTest.test_tail_useful_macs_are_logical_not_internal_actions": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_hemisphere.HemisphereTest.test_tails_cross_k_reduction_and_all_orders_conserve_work": {
+    "tests.cim_tsp.test_hemisphere.HemisphereTest.test_tails_cross_k_reduction_and_all_orders_conserve_work": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_topology.TSPCIMTopologyTest.test_core_slice_domain_plane_and_chip_have_distinct_counts": {
+    "tests.cim_tsp.test_topology.TSPCIMTopologyTest.test_core_slice_domain_plane_and_chip_have_distinct_counts": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_topology.TSPCIMTopologyTest.test_peaks_and_bandwidth_scopes_are_hand_calculated": {
+    "tests.cim_tsp.test_topology.TSPCIMTopologyTest.test_peaks_and_bandwidth_scopes_are_hand_calculated": {
       "status": "passed"
     },
-    "tests.tsp_cim.test_topology.TSPCIMTopologyTest.test_sram_inventory_is_subtotal_not_complete_physical_area": {
+    "tests.cim_tsp.test_topology.TSPCIMTopologyTest.test_sram_inventory_is_subtotal_not_complete_physical_area": {
       "status": "passed"
     },
     "tests.cim.test_model.MacroActionTest.test_context_boundary_constraints": {
@@ -643,7 +643,7 @@
     "tests.common.test_workload.WorkloadTest.test_single_int8_preset_and_loader_defaults": {
       "status": "passed"
     },
-    "tests.common.test_workload.WorkloadTest.test_tsp_cim_entry_rejects_unsupported_precision_and_counts_explicit_int8": {
+    "tests.common.test_workload.WorkloadTest.test_cim_tsp_entry_rejects_unsupported_precision_and_counts_explicit_int8": {
       "status": "passed"
     },
     "tests.common.test_workload.WorkloadTest.test_tsp_entries_use_shared_precision_and_print_effective_task": {

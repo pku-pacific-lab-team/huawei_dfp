@@ -9,7 +9,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ARCHITECTURES = ("ascend", "tpu", "tsp", "tsp_cim")
+ARCHITECTURES = ("ascend", "tpu", "tsp", "cim_tsp")
 
 
 class OperatorOutputTest(unittest.TestCase):

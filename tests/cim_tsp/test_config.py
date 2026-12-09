@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -19,7 +19,7 @@ class TSPCIMConfigTest(unittest.TestCase):
     def test_references_resolve_from_owner_path_not_working_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
-            raw = json.loads((ROOT / 'configs/hardware/tsp_cim.json').read_text(encoding='utf-8'))
+            raw = json.loads((ROOT / 'configs/hardware/cim_tsp.json').read_text(encoding='utf-8'))
             for key, name in (('macro_reference', 'cim_macro.json'), ('native_reference', 'tsp.json')):
                 raw[key] = name
                 (folder / name).write_text((ROOT / 'configs/hardware' / name).read_text(encoding='utf-8'), encoding='utf-8')

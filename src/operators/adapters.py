@@ -88,7 +88,7 @@ PROFILES = {
     "ascend": (12, {"ascend910_analytical"}, ASCEND, "single_core"),
     "tpu": (14, {"tpu_v4_count", "tpu_v4_analytical"}, TPU, "single_tensorcore"),
     "tsp": (10, {"tsp_analytical_reference"}, TSP, "single_hem"),
-    "tsp_cim": (10, {"tsp_cim_hemisphere_reference"}, CIM, "single_hem"),
+    "cim_tsp": (10, {"cim_tsp_hemisphere_reference"}, CIM, "single_hem"),
 }
 
 
@@ -111,7 +111,7 @@ def adapt_gemm_report(architecture, report, *, operator=None, include_details=Fa
         op = operator
     if report["counts"]["useful_ops"] != 2 * op.useful_macs or report["counts"]["logical_output_bytes"] != op.spec.outputs[0].nbytes:
         raise ValueError("GEMM logical work does not match tensor shapes")
-    aliases = ALIASES if architecture == "tsp_cim" else {}
+    aliases = ALIASES if architecture == "cim_tsp" else {}
     actions = report["action_counts"]
     expected_actions = set(mapping) | set(aliases)
     added_actions = {}
@@ -125,16 +125,16 @@ def adapt_gemm_report(architecture, report, *, operator=None, include_details=Fa
                                  "unit": "op", "scope": "single_hem"},
             "lw_register_write_bytes": actions["mem_read_weight_bytes"].copy(),
         }
-    elif architecture == "tsp_cim" and set(actions) == expected_actions - CIM_RESULT_BUFFER.keys():
+    elif architecture == "cim_tsp" and set(actions) == expected_actions - CIM_RESULT_BUFFER.keys():
         # Earlier schema-10 ledgers tracked the same valid payload at MEM
         # writeback, once per tile, but did not expose the Core buffer accesses.
         payload = actions["logical_cluster_partial_bytes"]
         buffer_access = {**payload, "scope": "single_hem",
                          "basis": "INT32 output payload after within-tile K reduction"}
         added_actions = {key: buffer_access.copy() for key in CIM_RESULT_BUFFER}
-    elif architecture == "tsp_cim" and set(actions) == expected_actions - {"weight_stream_bytes"}:
+    elif architecture == "cim_tsp" and set(actions) == expected_actions - {"weight_stream_bytes"}:
         added_actions = {"weight_stream_bytes": actions["mem_read_weight_bytes"].copy()}
-    elif architecture == "tsp_cim" and set(actions) == expected_actions - (CIM_RESULT_BUFFER.keys() | {"weight_stream_bytes"}):
+    elif architecture == "cim_tsp" and set(actions) == expected_actions - (CIM_RESULT_BUFFER.keys() | {"weight_stream_bytes"}):
         payload = actions["logical_cluster_partial_bytes"]
         buffer_access = {**payload, "scope": "single_hem",
                          "basis": "INT32 output payload after within-tile K reduction"}
@@ -162,9 +162,9 @@ def adapt_gemm_report(architecture, report, *, operator=None, include_details=Fa
     for key, native in actions.items():
         target = aliases.get(key, (key,))[0]
         component, name, category, dtype = mapping[target]
-        role = "summary" if key in aliases else "reference" if architecture == "tsp_cim" and key == "useful_mac" else "action"
+        role = "summary" if key in aliases else "reference" if architecture == "cim_tsp" and key == "useful_mac" else "action"
         basis = "logical" if architecture == "tpu" and key not in {"matrix_mac", "active_matrix_mac"} else "padded"
-        if architecture == "tsp_cim":
+        if architecture == "cim_tsp":
             basis = ("logical" if key == "useful_mac" or key.startswith(("cross_", "logical_")) else
                      "padded" if key == "issued_mac" or key.startswith(("mem_", "weight_stream", "activation_stream", "psum_stream", "write_stream")) else "modeled_internal")
         # Preserve phase/route identities. A source transfer is never expanded

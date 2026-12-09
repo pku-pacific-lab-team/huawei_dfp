@@ -1,4 +1,4 @@
-"""Source-traceable INT8 TSP-CIM Macro specification; no legacy defaults."""
+"""Source-traceable INT8 CIM-TSP Macro specification; no legacy defaults."""
 # Macro 的几何和动作口径只有这一份定义，通用 CIM 与 CIM-TSP 都引用它。
 from copy import deepcopy
 import hashlib

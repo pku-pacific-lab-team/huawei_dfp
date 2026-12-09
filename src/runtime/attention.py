@@ -26,14 +26,14 @@ def prepare(arch, spec, execution, attention_execution, mode, mem_slices, stream
     if not isinstance(profile, AttentionExecution):
         raise ValueError("Expected AttentionExecution")
     allocation = None
-    if arch in {"tsp", "tsp_cim"}:
-        native = spec.native_reference_spec if arch == "tsp_cim" else spec
+    if arch in {"tsp", "cim_tsp"}:
+        native = spec.native_reference_spec if arch == "cim_tsp" else spec
         allocation = resident_allocation(native, mem_slices, streams, reserved_bytes, hemisphere, label="Attention")
         capacity = native.mem_slice_capacity_bytes * len(allocation.slices)
         stripe = lambda size: align(size, len(allocation.slices))
     else:
         if mem_slices is not None or streams is not None or reserved_bytes != 0 or hemisphere != 0:
-            raise ValueError("MEM allocation options require TSP or TSP-CIM")
+            raise ValueError("MEM allocation options require TSP or CIM-TSP")
         capacity = int(positive(spec.chip["hbm_usable_bytes"] if arch == "ascend" else spec.values["hbm_usable_bytes"], "HBM capacity"))
         stripe = lambda size: size
     return execution, profile, allocation, capacity, stripe
@@ -155,7 +155,7 @@ def simulate_attention(operator, architecture, spec, *, mode="count", execution=
         if isinstance(op, Gemm):
             if resident:
                 policy["reserved_bytes"] = live - sum(stripe(size) for size in native_sizes[node_id].values())
-                if architecture == "tsp_cim":
+                if architecture == "cim_tsp":
                     policy["hemisphere"] = hemisphere
             result = simulate_gemm(op, architecture, spec, mode=mode, include_details=True, **policy)
             report = result.native_report

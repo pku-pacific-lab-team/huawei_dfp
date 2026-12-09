@@ -19,7 +19,7 @@ def compact_full_stages(model, arch):
     """Resident placements used for the reference full-system replay."""
     c = load_model(model)
     layers = c["num_hidden_layers"]
-    tsp = arch in ("tsp", "tsp_cim")
+    tsp = arch in ("tsp", "cim_tsp")
     if model == "llama3_70b":
         if not tsp:
             return uniform_plan(layers, 3, 1)
@@ -47,7 +47,7 @@ def high_compute_stages(model, arch, *, backbone=False, hbm_chips=64):
     """One PP stage on 8 or 64 Ascend/TPU chips, compact placement for TSP/CIM."""
     if hbm_chips not in (8, 64):
         raise ValueError("Ascend/TPU placement requires 8 or 64 chips")
-    if arch in ("tsp", "tsp_cim"):
+    if arch in ("tsp", "cim_tsp"):
         return None if backbone else compact_full_stages(model, arch)
     c = load_model(model)
     if model == "llama3_70b":

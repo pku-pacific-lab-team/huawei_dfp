@@ -28,9 +28,9 @@ REPORT = dict(schema_version=1, model="m", source={}, architecture="tpu", mode="
 class ModelCliTest(unittest.TestCase):
     def test_python_tsp_reports_match_runtime_capacity_and_clock(self):
         request = DecodeRequest(1, 3, 1)
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             spec = load_hardware(arch)
-            native = spec.native_reference_spec if arch == "tsp_cim" else spec
+            native = spec.native_reference_spec if arch == "cim_tsp" else spec
             native.mem_total_bytes -= 1000 * native.mem_n_slices
             native.clock_freq_ghz = 1.25
             for run in (run_llama_model, run_deepseek_model):
@@ -40,7 +40,7 @@ class ModelCliTest(unittest.TestCase):
                     write_model_reports(report, compute, comm)
                     config = json.loads(compute.read_bytes())["configuration"]
                     self.assertEqual(json.loads(comm.read_bytes())["configuration"], config)
-                    hw = config["hardware"]["shared_system"] if arch == "tsp_cim" else config["hardware"]
+                    hw = config["hardware"]["shared_system"] if arch == "cim_tsp" else config["hardware"]
                     self.assertEqual(hw["usable_mem_bytes"], native.mem_total_bytes)
                     self.assertEqual(hw["clock_ghz"], native.clock_freq_ghz)
                     for profile in report["profiles"].values():

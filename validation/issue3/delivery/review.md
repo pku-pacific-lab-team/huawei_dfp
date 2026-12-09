@@ -96,7 +96,7 @@ python -B -X utf8 scripts/verify_issue3.py --require-complete --output-dir resul
 python -B -X utf8 scripts/run_all.py --scope all --require-complete --details
 
 # 检查分支代码差异，优先阅读实现，生成证据另行查看。
-git diff origin/main...HEAD -- src scripts configs tests ascend.py tpu.py tsp.py tsp_cim.py
+git diff origin/main...HEAD -- src scripts configs tests ascend.py tpu.py tsp.py cim_tsp.py
 git diff --check origin/main...HEAD
 ```
 

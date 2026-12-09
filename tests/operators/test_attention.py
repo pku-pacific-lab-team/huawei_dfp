@@ -133,7 +133,7 @@ class AttentionTest(unittest.TestCase):
                 self.assertEqual(nodes[node_id]["repetitions"], 8)
 
     def test_native_cim_summary_roles_survive_repetition(self):
-        result = self.run_attention(arch="tsp_cim")
+        result = self.run_attention(arch="cim_tsp")
         index = {a.id: a for a in result.action_ledger.entries}
         refs = [a for a in index.values() if a.role == "reference"]
         summaries = [a for a in index.values() if a.role == "summary"]
@@ -203,7 +203,7 @@ class AttentionTest(unittest.TestCase):
         simulate_attention(task(length=6, append=0), "tpu", spec)
 
     def test_resident_striping_reserved_and_scratch(self):
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             r = self.run_attention(arch=arch, mem_slices=[0, 1, 2], streams=2, reserved_bytes=1, hemisphere=1).native_report
             life = r["memory"]["lifetime_validation"]
             self.assertEqual(life["global_allocations"]["reserved"], 3)

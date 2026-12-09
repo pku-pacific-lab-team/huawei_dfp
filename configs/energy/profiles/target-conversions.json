@@ -187,7 +187,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "vxm",
       "action": "boundary_to_fp32",
       "attributes": {
@@ -279,7 +279,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "vxm",
       "action": "boundary_to_int8",
       "attributes": {
@@ -365,7 +365,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "vxm",
       "action": "fp32_add",
       "attributes": {},
@@ -449,7 +449,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "vxm",
       "action": "fp32_exp",
       "attributes": {},
@@ -533,7 +533,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "vxm",
       "action": "fp32_max",
       "attributes": {},
@@ -617,7 +617,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "vxm",
       "action": "fp32_mul",
       "attributes": {},
@@ -701,7 +701,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "vxm",
       "action": "fp32_rcp",
       "attributes": {},
@@ -785,7 +785,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "vxm",
       "action": "fp32_rsqrt",
       "attributes": {},
@@ -869,7 +869,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "vxm",
       "action": "fp32_sub",
       "attributes": {},
@@ -970,7 +970,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "inter_superlane_reduction",
       "action": "int32_add",
       "attributes": {},
@@ -991,7 +991,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "vxm",
       "action": "int32_add",
       "attributes": {},
@@ -1075,7 +1075,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "macro",
       "action": "int8_mac",
       "attributes": {},
@@ -1219,7 +1219,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "cim_result_buffer",
       "action": "read",
       "attributes": {},
@@ -1242,7 +1242,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "mem",
       "action": "read",
       "attributes": {},
@@ -1442,7 +1442,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "stream",
       "action": "transfer",
       "attributes": {
@@ -1461,7 +1461,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "stream",
       "action": "transfer",
       "attributes": {
@@ -1480,7 +1480,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "stream",
       "action": "transfer",
       "attributes": {
@@ -1499,7 +1499,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "stream_from_vxm",
       "action": "transfer",
       "attributes": {},
@@ -1516,7 +1516,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "stream_to_vxm",
       "action": "transfer",
       "attributes": {},
@@ -1533,7 +1533,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "macro",
       "action": "weight_program",
       "attributes": {},
@@ -1677,7 +1677,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "cim_result_buffer",
       "action": "write",
       "attributes": {},
@@ -1700,7 +1700,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "mem",
       "action": "write",
       "attributes": {},
@@ -1723,7 +1723,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "macro",
       "action": "context_switch",
       "attributes": {},
@@ -1741,7 +1741,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "cim_input_register",
       "action": "read",
       "attributes": {},
@@ -1776,7 +1776,7 @@
       "status": "available"
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "component": "stream",
       "action": "transfer",
       "attributes": {

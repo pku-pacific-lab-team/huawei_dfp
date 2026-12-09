@@ -1,7 +1,7 @@
 """Record the settings used by one whole-model Decode run."""
 from copy import deepcopy
 
-from ..hardware.tsp_cim import SHARED_PARAMETERS
+from ..hardware.cim_tsp import SHARED_PARAMETERS
 
 
 def _hardware(kernels):
@@ -19,7 +19,7 @@ def _hardware(kernels):
     if arch == "tpu":
         return spec.values
 
-    native = spec.native_reference_spec if arch == "tsp_cim" else spec
+    native = spec.native_reference_spec if arch == "cim_tsp" else spec
     # Capacity uses whole MEM slices. Geometry and clock come from the live
     # attributes used by the kernels; service rates are read from values.
     tsp = {

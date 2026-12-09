@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""TSP-CIM hemisphere execution and separate whole-chip specifications."""
+"""CIM-TSP hemisphere execution and separate whole-chip specifications."""
 # 默认装配半片执行；循环顺序对比和 M 扫描不继承前次 context 状态。
 import argparse
 import json
 from pathlib import Path
 import sys
 
-from src.core.tsp_cim.simulator import TSPCIMSimulator
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.core.cim_tsp.simulator import TSPCIMSimulator
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 from src.utils.workload import parse_workloads
 from src.operators import adapt_gemm_report
 from src.runtime.model_cli import add_model_arguments, model_run
@@ -16,8 +16,8 @@ from src.runtime.workloads import execute_workload
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="TSP-CIM INT8 hemisphere counts and analytical scheduling")
-    parser.add_argument("--hardware", default="tsp_cim.json")
+    parser = argparse.ArgumentParser(description="CIM-TSP INT8 hemisphere counts and analytical scheduling")
+    parser.add_argument("--hardware", default="cim_tsp.json")
     parser.add_argument("--workload", default="tiny_gemm.json")
     parser.add_argument("--config-dir")
     parser.add_argument("--formats", nargs="+")
@@ -36,7 +36,7 @@ def parse_args():
     parser.add_argument("--sweep-m", nargs="+", type=int)
     parser.add_argument("--report-format", choices=["legacy", "operator"], default="legacy",
                         help="operator: unified GEMM result and action ledger; legacy (default): existing report")
-    parser.add_argument("--output", default=str(Path(__file__).resolve().parent / "results" / "tsp_cim.json"),
+    parser.add_argument("--output", default=str(Path(__file__).resolve().parent / "results" / "cim_tsp.json"),
                         help="JSON report path (GEMM default: %(default)s; Vector/composite: project results/<arch>_<op>.json; overwrites on success)")
     add_model_arguments(parser)
     add_vector_arguments(parser)
@@ -47,14 +47,14 @@ def main():
     args = parse_args()
     try:
         loader = TSPCIMConfigLoader(args.config_dir)
-        result = model_run(args, "tsp_cim", lambda: loader.create_tsp_spec(loader.load_hardware_config(args.hardware)))
+        result = model_run(args, "cim_tsp", lambda: loader.create_tsp_spec(loader.load_hardware_config(args.hardware)))
         if result is not None:
             return result
         config = loader.load_workload_config(args.workload)
         if handles_operator_workload(config, args):
-            result = execute_workload(config, "tsp_cim", lambda: loader.create_tsp_spec(loader.load_hardware_config(args.hardware)), mode=args.mode,
+            result = execute_workload(config, "cim_tsp", lambda: loader.create_tsp_spec(loader.load_hardware_config(args.hardware)), mode=args.mode,
                                       execution_file=args.vector_config, config_dir=loader.config_dir,
-                                      **operator_options(args, "tsp_cim"))
+                                      **operator_options(args, "cim_tsp"))
             write_operator_result(result, args)
             return 0
         workloads = parse_workloads(config, args.formats)
@@ -80,7 +80,7 @@ def main():
                 result["m_sweep"] = sim.sweep_m(args.sweep_m, workload.K, workload.N, args.loop_order, **policy)
             results.append(result)
         if args.report_format == "operator":
-            write_operator_results([adapt_gemm_report("tsp_cim", report, include_details=bool(args.details_output)) for report in results], args)
+            write_operator_results([adapt_gemm_report("cim_tsp", report, include_details=bool(args.details_output)) for report in results], args)
             return 0
         output = results[0] if len(results) == 1 else results
         print(json.dumps(output, ensure_ascii=False, indent=2, allow_nan=False))

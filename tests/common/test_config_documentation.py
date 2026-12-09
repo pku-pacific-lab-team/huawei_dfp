@@ -7,12 +7,12 @@ import unittest
 from src.core.ascend.simulator import AscendSimulator
 from src.core.tpu.simulator import TPUSimulator
 from src.core.tsp.simulator import TSPSimulator
-from src.core.tsp_cim.simulator import TSPCIMSimulator
+from src.core.cim_tsp.simulator import TSPCIMSimulator
 from src.hardware.ascend import AscendSpec
 from src.hardware.tpu import TPUSpec
 from src.hardware.tsp import TSPSpec
-from src.hardware.tsp_cim import TSPCIMSpec
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.hardware.cim_tsp import TSPCIMSpec
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 from src.utils.workload import parse_workloads
 
 
@@ -21,7 +21,7 @@ PROFILES = {
     'ascend910_reference': (AscendSpec, AscendSimulator),
     'tpu_v4_reference': (TPUSpec, TPUSimulator),
     'tsp': (TSPSpec, TSPSimulator),
-    'tsp_cim': (TSPCIMSpec, TSPCIMSimulator),
+    'cim_tsp': (TSPCIMSpec, TSPCIMSimulator),
 }
 
 
@@ -30,7 +30,7 @@ class ConfigDocumentationTest(unittest.TestCase):
     def setUpClass(cls):
         cls.raw = {name: json.loads((ROOT/'configs/hardware'/f'{name}.json').read_text(encoding='utf-8'))
                    for name in PROFILES}
-        cls.resolved = {**cls.raw, 'tsp_cim': TSPCIMConfigLoader().load_hardware_config()}
+        cls.resolved = {**cls.raw, 'cim_tsp': TSPCIMConfigLoader().load_hardware_config()}
 
     def test_classification_covers_each_real_root_and_execution_field_once(self):
         for name, config in self.raw.items():
@@ -47,7 +47,7 @@ class ConfigDocumentationTest(unittest.TestCase):
                 self.assertTrue(notes['maintenance_rules'])
         self.assertIn('output_path', self.raw['ascend910_reference']['_documentation']['descriptive_metadata'])
         for key in ('native_reference', 'macro_reference'):
-            self.assertIn(key, self.raw['tsp_cim']['_documentation']['configuration_control'])
+            self.assertIn(key, self.raw['cim_tsp']['_documentation']['configuration_control'])
 
     def test_notes_are_optional_and_do_not_change_reports_or_reference_ids(self):
         shape = (7, 321, 641)
@@ -56,11 +56,11 @@ class ConfigDocumentationTest(unittest.TestCase):
             annotated = copy.deepcopy(self.resolved[name])
             plain = copy.deepcopy(annotated)
             plain.pop('_documentation')
-            if name == 'tsp_cim':
+            if name == 'cim_tsp':
                 plain['_native_reference_config'].pop('_documentation')
             edited = copy.deepcopy(annotated)
             edited['_documentation'] = {'execution': {'schedule': 'not_a_real_policy'}, 'value': 99999}
-            if name == 'tsp_cim':
+            if name == 'cim_tsp':
                 edited['_native_reference_config']['_documentation'] = {'arbitrary_notes': 'changed'}
             expected_input = copy.deepcopy(annotated)
             for mode in ('count', 'timing'):

@@ -90,7 +90,7 @@ class CIMPlaneSpec:
 class TSPCIMSpec:
     def __init__(self, config):
         config = without_documentation(config)
-        self.execution = read_execution(config.get("execution"), "tsp_cim")
+        self.execution = read_execution(config.get("execution"), "cim_tsp")
         required = {"execution", "schema_version", "model", "profile_id", "description", "supported_formats",
                     "native_reference", "macro_reference", "parameters",
                     "_native_reference_config", "_macro_profile"}
@@ -99,7 +99,7 @@ class TSPCIMSpec:
         config["_native_reference_config"] = without_documentation(config["_native_reference_config"])
         if type(config["schema_version"]) is not int or config["schema_version"] != 7:
             raise ValueError("CIM schema_version must be 7; archive the four NIM inventory parameters from schema 6")
-        if config["model"] != "tsp_cim_cluster_reference" or config["supported_formats"] != ["INT8"]:
+        if config["model"] != "cim_tsp_cluster_reference" or config["supported_formats"] != ["INT8"]:
             raise ValueError("CIM Core/Cluster/Plane reference supports INT8 only")
         for key in ("profile_id", "description", "native_reference", "macro_reference"):
             if not isinstance(config[key], str) or not config[key].strip():

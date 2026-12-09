@@ -1,7 +1,7 @@
 """Reviewed topology arithmetic and inventory contracts."""
 import unittest
 
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 
 
 class TSPCIMTopologyTest(unittest.TestCase):

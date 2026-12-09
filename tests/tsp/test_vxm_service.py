@@ -3,10 +3,10 @@ import copy
 import unittest
 
 from src.core.tsp.simulator import TSPSimulator
-from src.core.tsp_cim.simulator import TSPCIMSimulator
+from src.core.cim_tsp.simulator import TSPCIMSimulator
 from src.hardware.tsp import TSPSpec, VXM_SERVICE_PARAMETERS
 from src.utils.tsp_config import TSPConfigLoader
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 
 
 class VXMServiceTest(unittest.TestCase):

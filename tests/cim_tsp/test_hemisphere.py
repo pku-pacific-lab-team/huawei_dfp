@@ -8,10 +8,10 @@ import tempfile
 import unittest
 
 from src.core.cim.simulator import LOOP_ORDERS
-from src.core.tsp_cim.hemisphere import CIMWeightResidency
-from src.core.tsp_cim.resources import ResourceCalendar
-from src.core.tsp_cim.simulator import TSPCIMSimulator
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.core.cim_tsp.hemisphere import CIMWeightResidency
+from src.core.cim_tsp.resources import ResourceCalendar
+from src.core.cim_tsp.simulator import TSPCIMSimulator
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 from src.utils.tsp_reference import simulate_reference
 from src.utils.workload import parse_workloads
 
@@ -206,7 +206,7 @@ class HemisphereTest(unittest.TestCase):
     def test_cli_defaults_and_removed_scope_flags(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)/"result.json"
-            common = [sys.executable,str(ROOT/"tsp_cim.py"),"--compare-mxm","--output",str(output)]
+            common = [sys.executable,str(ROOT/"cim_tsp.py"),"--compare-mxm","--output",str(output)]
             run = subprocess.run(common+['--hemisphere','1'],cwd=ROOT,capture_output=True,text=True,encoding="utf-8")
             self.assertEqual(run.returncode,0,run.stderr)
             report = json.loads(output.read_text(encoding="utf-8"))

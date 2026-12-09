@@ -413,7 +413,7 @@ def write_baseline_charts(root, audit):
 
 def render_comparison(root, audit):
     write_baseline_charts(root, audit)
-    titles={'ascend':'Ascend 910','tpu':'TPU v4','tsp':'原生 TSP','tsp_cim':'TSP-CIM'}
+    titles={'ascend':'Ascend 910','tpu':'TPU v4','tsp':'原生 TSP','cim_tsp':'CIM-TSP'}
     terms={'hbm':'HBM','l2':'L2','l1_l0a':'L1 → L0A','l1_l0b':'L1 → L0B','l0c_ub':'L0C → UB',
            'ub_read_write':'UB 读写','vmem':'VMEM','cmem_read':'CMEM 读','cmem_write':'CMEM 写',
            'mem_read':'MEM 读','mem_write':'MEM 写','streams':'每方向 stream 数','writer':'INT32 writer',

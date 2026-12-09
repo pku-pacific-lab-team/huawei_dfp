@@ -17,7 +17,7 @@ from scripts.verification import (ISSUE3_TEST_DIRS, discover, fingerprints, issu
                                   output_directory, run_tests, save)
 
 
-ARCHITECTURES = ("ascend", "tpu", "tsp", "tsp_cim")
+ARCHITECTURES = ("ascend", "tpu", "tsp", "cim_tsp")
 VECTOR_OPS = ("int32_add", "fp32_add", "fp32_mul", "fp32_exp", "fp32_rsqrt")
 PROJECTION_OPS = ("rmsnorm_int8", "qkv_projection", "attention_output_projection")
 POSITION_VOCAB_OPS = ("rope", "embedding", "vocabulary_projection")
@@ -35,7 +35,7 @@ def snapshot():
         paths.update((ROOT / folder).rglob(pattern))
     paths.update(ROOT / name for name in ("scripts/verify_issue3.py", "scripts/verification.py", "scripts/verify_issue2.py",
                  "scripts/run_all.py", "scripts/run_all.ps1",
-                 "ascend.py", "tpu.py", "tsp.py", "tsp_cim.py", "requirements.txt", "tests/__init__.py",
+                 "ascend.py", "tpu.py", "tsp.py", "cim_tsp.py", "requirements.txt", "tests/__init__.py",
                  "README.md", "ARCHITECTURE.md", "calibration/parameter_source_audit.json",
                  "calibration/operator_execution_audit.json", "validation/issue3/scope.json", "validation/issue3/model_coverage.json",
                  "validation/issue3/README.md", "validation/report_output_review.md"))
@@ -123,7 +123,7 @@ def evaluate_delivery(manifest, coverage, conditions, records, root=ROOT):
 
 
 def report_checks(report, arch, kind, mode, details):
-    scope = {"ascend": "single_core", "tpu": "single_tensorcore", "tsp": "single_hem", "tsp_cim": "single_hem"}[arch]
+    scope = {"ascend": "single_core", "tpu": "single_tensorcore", "tsp": "single_hem", "cim_tsp": "single_hem"}[arch]
     op, native = report["operator"], details["native_report"]
     digest = hashlib.sha256(json.dumps(report, ensure_ascii=False, sort_keys=True,
                                       separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()

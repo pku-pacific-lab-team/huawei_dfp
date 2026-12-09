@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "profile_id": "tsp-cim-int8-macro-v1",
+  "profile_id": "cim-tsp-int8-macro-v1",
   "description": "Project K16xN32 INT8 Macro, four resident weight contexts. II is not first-result latency.",
   "parameters": {
     "banks_per_context": {

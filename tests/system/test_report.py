@@ -200,7 +200,7 @@ class ReportTests(unittest.TestCase):
                     audit_timing(self.compute, self.network["events"], changed, self.actions)
 
     def test_tsp_half_chip_peaks_must_match_replay(self):
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             with self.subTest(arch=arch):
                 folder = run_models(["--system", "--backbone", "--arch", arch, "--model", "llama3_70b",
                                      "--output-dir", str(self.root / "results")])
@@ -288,7 +288,7 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(len(ds_stages[0]["attention_chips"]), 64)
             self.assertEqual(len(ds_stages[0]["expert_groups"]), 16)
             self.assertTrue(all(len(g) == 4 for g in ds_stages[0]["expert_groups"]))
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             self.assertIsNone(high_compute_stages("llama3_70b", arch, backbone=True))
             self.assertEqual(high_compute_stages("llama3_70b", arch, backbone=False),
                              compact_full_stages("llama3_70b", arch))

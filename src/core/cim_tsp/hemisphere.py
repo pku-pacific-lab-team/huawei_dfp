@@ -181,7 +181,7 @@ def simulate_hemisphere(spec, M, K, N, order, *, mode, hemisphere, tile_m,
         "conditions": "Compute occupancy only; excludes load, supply, drain and output constraints."}
     timing_report["missing_parameters"] = missing
     result = {
-        "schema_version": 10, "model": "tsp_cim_hemisphere_reference", "mode": mode,
+        "schema_version": 10, "model": "cim_tsp_hemisphere_reference", "mode": mode,
         "reference_id": spec.reference_id, "macro_reference_id": spec.macro_spec.reference_id,
         "native_reference_id": native.reference_id,
         "workload": {"operation": "gemm", "M": M, "K": K, "N": N, "data_format": "INT8",

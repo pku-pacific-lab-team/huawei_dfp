@@ -63,7 +63,7 @@ class R1Test(unittest.TestCase):
 
     def test_interleaved_mla_hemisphere_ownership_and_pv(self):
         # Two local heads, odd/even lengths, including a single live slot.
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             kernels = R1Kernels(arch, load_hardware(arch), "timing", C)
             planner = R1Profiles(kernels, C, REQUEST)
             for length in (1, 4, 5):
@@ -110,7 +110,7 @@ class R1Test(unittest.TestCase):
     def test_mla_reuses_kv_across_heads_but_not_batch_items(self):
         batch, heads, length = 3, 2, 5
         request = DecodeRequest(batch, length - 1, 1)
-        for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+        for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
             with self.subTest(arch=arch):
                 kernels = R1Kernels(arch, load_hardware(arch), "count", C)
                 graph = R1Profiles(kernels, C, request).shapes("mla", length, 2, heads, 0)

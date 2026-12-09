@@ -77,7 +77,7 @@ class DecodeEnergyTest(unittest.TestCase):
             "activation_capture_bytes": action(name="activation_capture_bytes", count=16, unit="byte", **inner),
             "context_switches": action(name="context_switches", count=3, unit="switch", **inner),
         }
-        report = one_profile("tsp_cim", actions, [
+        report = one_profile("cim_tsp", actions, [
             dict(chip_id=0, layers=[0, 4], steps=[{"runs": {"0/mla": "p", "1/mla": "p"}}]),
         ])
         energy = summarize_decode_energy(report, None)
@@ -165,7 +165,7 @@ class DecodeEnergyTest(unittest.TestCase):
     def test_frozen_coefficients_link_to_their_values_and_sources(self):
         conversions = json.loads((PROFILE_DIR / "target-conversions.json").read_bytes())["rows"]
         sources = json.loads((PROFILE_DIR / "source-estimates.json").read_bytes())
-        for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+        for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
             profile = json.loads((PROFILE_DIR / f"{arch}.json").read_bytes())
             for row in profile["coefficients"]:
                 file, _, index = row["derivation_ref"].partition("#/rows/")

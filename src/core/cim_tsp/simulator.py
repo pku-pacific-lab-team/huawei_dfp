@@ -8,7 +8,7 @@ from ...utils.workload import parse_workloads
 class TSPCIMSimulator:
     def __init__(self, tsp_spec, *, data_format="INT8"):
         if data_format != "INT8":
-            raise ValueError("TSP-CIM Macro supports INT8 operands and INT32 results only")
+            raise ValueError("CIM-TSP Macro supports INT8 operands and INT32 results only")
         self.tsp_spec = tsp_spec
 
     def simulate(self, M, K, N, loop_order="KNM", *, mode="count", hemisphere=0,

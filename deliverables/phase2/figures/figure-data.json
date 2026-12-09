@@ -4,23 +4,23 @@
     "clock_hz": 1000000000,
     "matrix_precision": "INT8",
     "config_sha256_lf": {
-      "configs/energy/action_mapping.json": "f6785fd3f9329f40b14175feb89b931482d87eb2cc8eb671d86ba63159b9fbb6",
-      "configs/energy/coefficient_profile.schema.json": "dcf14fcaa6579294fcd69a196c88a12842aac996cb509082beab59c60bc3d883",
-      "configs/energy/interconnect.json": "07e4712ccba50af2c1a4f5d765e4c8474898b9c84ff2f43a9719f79ab023bca6",
+      "configs/energy/action_mapping.json": "be8666d7e8375050caaa5f4c29553f3b38ae07ec22243c671967d0aa96000ee8",
+      "configs/energy/coefficient_profile.schema.json": "1503f49f5a6fe33c5d96cac194507b0e6ebb9b1b2b5ddd3bd488dad4f4eaf9fc",
+      "configs/energy/interconnect.json": "5be90e0b0a6297de0ed7e9cc35ee6aa780175c864361952c046f448f6216c1d3",
       "configs/energy/profiles/ascend.json": "36bd0476905e962302830e66ebf7e650d73e94b60d73b3593baac0230ee897f7",
-      "configs/energy/profiles/source-estimates.json": "8b0d1145df14dfa232287a7b3a98fb8e6f76186829cdc3b906511ca5384e968c",
-      "configs/energy/profiles/target-conversions.json": "efd15da94386ae8c842739535d5bb781b341f52f078bf01d4d3ac2c3768970a5",
+      "configs/energy/profiles/cim_tsp.json": "63ae5d2b4ab03504351c73108b96a7b3214878160a006c0cfd55f149876245bb",
+      "configs/energy/profiles/source-estimates.json": "c5a1a54b6d66b47c044684d4ac8a24edbb5f083e4c1220554becab7ac0f56943",
+      "configs/energy/profiles/target-conversions.json": "6e1e8d5d954102982da6d2eeb7773241aeac075926f9bb48582704f9817c9db2",
       "configs/energy/profiles/tpu.json": "596703dd3e23f663399e4e0438ba19ed550fb8ddc07059fe413631f5e432a3c4",
       "configs/energy/profiles/tsp.json": "743c432dc27dc21a622e689d2a815141005d873e848701cd8eef5626326031e7",
-      "configs/energy/profiles/tsp_cim.json": "fe4b2c6658968450b65c0236222cfc20986c996002c3574fa964593b2f55c5aa",
       "configs/execution/attention.json": "eec64d6186e8b85c23a47797c9bf5d93e2ac109b1fd4909cd25cfb5603d71bdb",
       "configs/execution/blocks.json": "7503f2f2cd864bfe7fdaeb469062063cd6bda9b55c9c49767d4e89d65a5046e2",
       "configs/execution/vector.json": "ffbd81656a9d41dc8f6b2319004a035b820e59a4eb6ce6ae0040a90ca5b13194",
       "configs/hardware/ascend910_reference.json": "e5e2d378dc0a843925e14d822e803c8a75f9bf60da433c77109fae0ad18ee409",
-      "configs/hardware/cim_macro.json": "a559b5a3874f816141c23bed60e042d4cf38355cf2e057b34bd462f925207e06",
+      "configs/hardware/cim_macro.json": "957a353c8830c2a2a491b131b33b632aa62a2f07aa4b4945486ce8deb59f5dc9",
+      "configs/hardware/cim_tsp.json": "8cd053048608153815e076122fba5646b83df762730563144c4a1a1344523938",
       "configs/hardware/tpu_v4_reference.json": "ac8cbe3c1316ad758eec4955e03ee29189ebd17b0bf59e861bdf5a01d9a069de",
       "configs/hardware/tsp.json": "e0e74fd022578c44874b58f37287f76f2c1ecb39022adf99859e6812a7ae2dd5",
-      "configs/hardware/tsp_cim.json": "bbb93586fd6448b9b65362c1faa9f70ac9e69a961783f2e86a8cc1efc8fbf9d1",
       "configs/models/deepseek_r1.json": "79ddea672a62e95d3f0be27be434375538e1988975971cffcf87c96c1de84a65",
       "configs/models/llama3_70b.json": "c3e3c787cf77a9c68ef1d9c926fb366450fcbc99d723c7af96b534a02bd56652",
       "configs/system/ascend910_hccs.json": "f3e151afa628342b480eabaebdfd3447865de765f1d1d93b8547abcbbd974cea",
@@ -60,7 +60,7 @@
     "die_ee_min_exclusive_tops_per_w": 2
   },
   "sow_working_point": {
-    "architecture": "tsp_cim",
+    "architecture": "cim_tsp",
     "workload": "llama3_8b_ffn",
     "active_chips": 1,
     "batch": 8,
@@ -95,7 +95,7 @@
       "Dragonfly 各类链路 12.5"
     ],
     [
-      "TSP-CIM",
+      "CIM-TSP",
       "819",
       "220 MiB MEM + 12.5 MiB 权重 SRAM",
       "MEM 56.32 TB/s",
@@ -122,7 +122,7 @@
       "LLaMA 5 架，DeepSeek 4 架"
     ],
     [
-      "TSP-CIM",
+      "CIM-TSP",
       "320 片 = PP80 × TP4",
       "256 片 = PP4 ×（TP8 + EP7 × ETP8）",
       "LLaMA 5 架，DeepSeek 4 架"
@@ -1204,7 +1204,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 1,
         "sequence_length": 512,
@@ -1227,7 +1227,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 1,
         "sequence_length": 1024,
@@ -1250,7 +1250,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 1,
         "sequence_length": 2048,
@@ -1273,7 +1273,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 1,
         "sequence_length": 4096,
@@ -1296,7 +1296,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 2,
         "sequence_length": 512,
@@ -1319,7 +1319,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 2,
         "sequence_length": 1024,
@@ -1342,7 +1342,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 2,
         "sequence_length": 2048,
@@ -1365,7 +1365,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 2,
         "sequence_length": 4096,
@@ -1388,7 +1388,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 4,
         "sequence_length": 512,
@@ -1411,7 +1411,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 4,
         "sequence_length": 1024,
@@ -1434,7 +1434,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 4,
         "sequence_length": 2048,
@@ -1457,7 +1457,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 4,
         "sequence_length": 4096,
@@ -1480,7 +1480,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 8,
         "sequence_length": 512,
@@ -1503,7 +1503,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 8,
         "sequence_length": 1024,
@@ -1526,7 +1526,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 8,
         "sequence_length": 2048,
@@ -1549,7 +1549,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 8,
         "sequence_length": 4096,
@@ -7456,7 +7456,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 1,
         "sequence_length": 2048,
@@ -7586,7 +7586,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 1,
         "sequence_length": 8192,
@@ -7716,7 +7716,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 1,
         "sequence_length": 32768,
@@ -7846,7 +7846,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 1,
         "sequence_length": 131072,
@@ -7976,7 +7976,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 2,
         "sequence_length": 2048,
@@ -8106,7 +8106,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 2,
         "sequence_length": 8192,
@@ -8236,7 +8236,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 2,
         "sequence_length": 32768,
@@ -8366,7 +8366,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 2,
         "sequence_length": 131072,
@@ -8412,7 +8412,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 4,
         "sequence_length": 2048,
@@ -8542,7 +8542,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 4,
         "sequence_length": 8192,
@@ -8672,7 +8672,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 4,
         "sequence_length": 32768,
@@ -8802,7 +8802,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 4,
         "sequence_length": 131072,
@@ -8830,7 +8830,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 8,
         "sequence_length": 2048,
@@ -8960,7 +8960,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 8,
         "sequence_length": 8192,
@@ -9090,7 +9090,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 8,
         "sequence_length": 32768,
@@ -9136,7 +9136,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 8,
         "sequence_length": 131072,
@@ -9306,7 +9306,7 @@
       "effective_tops": 26.921489722625505
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "workload": "llama3_8b_ffn",
       "hidden_size": 4096,
       "intermediate_size": 14336,
@@ -9497,7 +9497,7 @@
       "effective_tops": 159.0167722425952
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "workload": "llama3_8b_ffn",
       "hidden_size": 4096,
       "intermediate_size": 14336,
@@ -9688,7 +9688,7 @@
       "effective_tops": 334.8168904463517
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "workload": "llama3_8b_ffn",
       "hidden_size": 4096,
       "intermediate_size": 14336,
@@ -9879,7 +9879,7 @@
       "effective_tops": 410.4442962666327
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "workload": "llama3_8b_ffn",
       "hidden_size": 4096,
       "intermediate_size": 14336,
@@ -10070,7 +10070,7 @@
       "effective_tops": 23.92838467807661
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "workload": "deepseek_r1_expert_ffn",
       "hidden_size": 7168,
       "intermediate_size": 2048,
@@ -10261,7 +10261,7 @@
       "effective_tops": 144.77975590712964
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "workload": "deepseek_r1_expert_ffn",
       "hidden_size": 7168,
       "intermediate_size": 2048,
@@ -10452,7 +10452,7 @@
       "effective_tops": 313.76737036624735
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "workload": "deepseek_r1_expert_ffn",
       "hidden_size": 7168,
       "intermediate_size": 2048,
@@ -10643,7 +10643,7 @@
       "effective_tops": 389.54768682191974
     },
     {
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "workload": "deepseek_r1_expert_ffn",
       "hidden_size": 7168,
       "intermediate_size": 2048,
@@ -10811,7 +10811,7 @@
     },
     {
       "model": "llama3_70b",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 1,
         "sequence_length": 4096,
@@ -12169,7 +12169,7 @@
     },
     {
       "model": "deepseek_r1",
-      "architecture": "tsp_cim",
+      "architecture": "cim_tsp",
       "request": {
         "batch": 1,
         "sequence_length": 131072,
@@ -12628,7 +12628,7 @@
       "23.14"
     ],
     [
-      "TSP-CIM（16 核 Die）",
+      "CIM-TSP（16 核 Die）",
       "12 nm",
       "1 GHz",
       "819",

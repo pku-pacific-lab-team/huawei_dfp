@@ -23,11 +23,11 @@ Issue #6 验收按定向链路核对载荷、时序和资源互斥，按事件�
 
 <a id="issue6-reference-results"></a>
 
-本轮自动分块的模拟器指纹为 `4f419fbaf0ca`。LLaMA3-70B 整模按 Ascend / TPU / 原生 TSP / TSP-CIM 顺序为 **117.824 / 106.679 / 4.204 / 3.993 ms/步**，分别使用 3 / 3 / 330 / 330 片。DeepSeek-R1 的 16 条轨迹等权均值为 **2,652.082 / 2,828.872 / 47.394 / 40.929 ms/步**，分别使用 22 / 20 / 3,173 / 3,173 片。在这些部署上，LLaMA 的 Ascend 和 TPU 时延分别是原生 TSP 的 28.03 和 25.38 倍。各架构使用的片数、分片、本地算子调度和网络均参与了该比值。与 `ff722a2096d7` 上次自动分块验收逐案比较，本轮 16 案的请求、分层、物理映射、拓扑及逻辑通信事件哈希均相同，DeepSeek 各种子对应的专家轨迹也相同。[四架构配对结果](issue6/decode-coverage.md#自动分块基线)
+本轮自动分块的模拟器指纹为 `4f419fbaf0ca`。LLaMA3-70B 整模按 Ascend / TPU / 原生 TSP / CIM-TSP 顺序为 **117.824 / 106.679 / 4.204 / 3.993 ms/步**，分别使用 3 / 3 / 330 / 330 片。DeepSeek-R1 的 16 条轨迹等权均值为 **2,652.082 / 2,828.872 / 47.394 / 40.929 ms/步**，分别使用 22 / 20 / 3,173 / 3,173 片。在这些部署上，LLaMA 的 Ascend 和 TPU 时延分别是原生 TSP 的 28.03 和 25.38 倍。各架构使用的片数、分片、本地算子调度和网络均参与了该比值。与 `ff722a2096d7` 上次自动分块验收逐案比较，本轮 16 案的请求、分层、物理映射、拓扑及逻辑通信事件哈希均相同，DeepSeek 各种子对应的专家轨迹也相同。[四架构配对结果](issue6/decode-coverage.md#自动分块基线)
 
 **历史固定分块系统时延的可复算样例（毫秒/Decode 步）。** 本表对应模拟器指纹 `d7941816b5b7` 开头的两次运行，backbone 为 `20261202T200450Z-c9fcbe89`，整模为 `20261202T200451Z-ad0870be`。LLaMA 取基线路由，DeepSeek 取 16 条合成轨迹等权平均，三个历史对照图均使用当次运行的分块配置。两个范围都用 batch 1 和两步 Decode，所有时延的状态均为 `assumed`。其他版本或请求请读取相应运行目录。
 
-| 模型和范围 | Ascend 910 | TPU v4 | TSP | TSP-CIM |
+| 模型和范围 | Ascend 910 | TPU v4 | TSP | CIM-TSP |
 | --- | ---: | ---: | ---: | ---: |
 | LLaMA3-70B 整模 | 256.052 | 530.606 | 7.104 | 4.470 |
 | LLaMA3-70B backbone | 254.376 | 524.201 | 7.109 | 4.447 |
@@ -67,11 +67,11 @@ LLaMA FFN gate 每个 TensorCore 的 `(M,K,N)=(1,8192,14336)`，固定有效 til
 
 <a id="native-tsp-gate"></a>
 
-**PR #10 的原生 TSP 与 TSP-CIM 时序对照。** 原生 GEMM 的 `LW` 将权重装入备用寄存器组，`IW_BUFFER` 选择已装好的组。一次切换的额外权重载荷为零。默认配置中，IW 在链首占一拍，19 拍后到达链尾。[寄存器组切换及可见时刻](https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/e616e45fd487ef0c07ff4f061c75280279359bd7/docs/hardware/microarchitecture/mxm_microarchitecture.md#L530-L559)
+**PR #10 的原生 TSP 与 CIM-TSP 时序对照。** 原生 GEMM 的 `LW` 将权重装入备用寄存器组，`IW_BUFFER` 选择已装好的组。一次切换的额外权重载荷为零。默认配置中，IW 在链首占一拍，19 拍后到达链尾。[寄存器组切换及可见时刻](https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/e616e45fd487ef0c07ff4f061c75280279359bd7/docs/hardware/microarchitecture/mxm_microarchitecture.md#L530-L559)
 
 下表在同一半片上运行独立的 LLaMA FFN gate，INT8，`M=1,K=8192,N=3584`，两侧均从冷状态开始、在本地 MEM 写出 INT32。两侧有效工作均为 29,360,128 MAC，权重读取 29,360,128 B、激活读取 49,152 B、旧部分和读取 358,400 B、部分和及最终结果共写入 372,736 B。MEM 读、写各为 14,080 B/拍，每方向 stream 上限为 10,240 B/拍。
 
-| 半片 gate，单位为拍 | 原生，历史逐块载荷收费 | 原生，历史串行 IW | 原生，当前滚动 IW | TSP-CIM |
+| 半片 gate，单位为拍 | 原生，历史逐块载荷收费 | 原生，历史串行 IW | 原生，当前滚动 IW | CIM-TSP |
 | --- | ---: | ---: | ---: | ---: |
 | 等待 LW | 326 | 326 | 20 | 2,697 |
 | 独立计入的 IW | 5,832 | 2,964 | 156 | 已计入行流水 |
@@ -98,7 +98,7 @@ CIM 设计稿 §5.2 的 INT8 FFN 在 M=1 时给出原生 7,384、CIM 7,414 拍�
 
 同一历史版本的 DeepSeek-R1 两侧均沿用原 3,173 片，初始 KV 131,072、两步 Decode。逐条配对原 16 条专家轨迹，含网络时延等权平均，原生从 87.838 降到 **72.312 ms/步**，CIM 为 **47.027 ms/步**，原生/CIM 为 **1.538×**。两种模型的四案共用源码指纹 `407bad3d20d0` 开头的版本。已与修改前分别核对请求、分层和物理槽位，DeepSeek 另核对种子、专家轨迹和参考跨架字节。
 
-可将 `{"gemm":{"M":1,"K":8192,"N":3584},"data_format":"INT8"}` 保存为 `gate.json`，分别运行 `python tsp.py --workload gate.json --mode timing` 和 `python tsp_cim.py --workload gate.json --mode timing`，核对 `timing.elapsed_cycles.by_stage`。整模使用 `python scripts/run_models.py --system --arch tsp`，另一次指定 `--arch tsp_cim`。
+可将 `{"gemm":{"M":1,"K":8192,"N":3584},"data_format":"INT8"}` 保存为 `gate.json`，分别运行 `python tsp.py --workload gate.json --mode timing` 和 `python cim_tsp.py --workload gate.json --mode timing`，核对 `timing.elapsed_cycles.by_stage`。整模使用 `python scripts/run_models.py --system --arch tsp`，另一次指定 `--arch cim_tsp`。
 
 整模与 backbone 验收均要求实际放置达到已证明的最少片数，结果同时写入 `cases["<架构>/<模型>"].minimum_active_chips` 和 `summary.csv`。两种 TSP 在这两个范围内都从原生半片容量重新生成分段证明，逐项核对证书中的张量并行容量约束和前缀下界。重新验收已有矩阵可用 `python scripts/verify_issue6.py --scope <full 或 backbone> --run-dir <对应运行目录>`。脚本核对源码指纹并重跑单测，更新该目录的 `acceptance.json` 和 `verification/`。外部输入对可用于仿真，正式验收要求同一工作树生成的输入。
 

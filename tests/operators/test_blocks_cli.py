@@ -23,9 +23,9 @@ class BlockCLITest(unittest.TestCase):
             cfg = copy.deepcopy(load_block_execution().config)
             cfg["parameters"]["to_int8_cost"]["value"] = 30
             profile.write_text(json.dumps(cfg), encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
-                options = ["--mem-slices", "0", "1", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "tsp_cim"} else []
-                if arch == "tsp_cim":
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
+                options = ["--mem-slices", "0", "1", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "cim_tsp"} else []
+                if arch == "cim_tsp":
                     options += ["--hemisphere", "1"]
                 proc = self.invoke(arch, folder, "--workload", "operators/swiglu_ffn.json", "--block-config", str(profile),
                                    "--vector-tile-elements", "3", "--output", str(output), "--details-output", str(details), *options)
@@ -36,7 +36,7 @@ class BlockCLITest(unittest.TestCase):
                 if options:
                     self.assertEqual(r["boundary"]["mem_slices"], [0, 1])
                     self.assertEqual(r["memory"]["lifetime_validation"]["reserved_bytes"], 18)
-                if arch == "tsp_cim":
+                if arch == "cim_tsp":
                     self.assertEqual(r["boundary"]["selected_hemisphere"], 1)
 
     def test_invalid_options_workload_and_profile_preserve_existing_outputs(self):
@@ -45,7 +45,7 @@ class BlockCLITest(unittest.TestCase):
             output.write_text("summary sentinel", encoding="utf-8")
             details.write_text("details sentinel", encoding="utf-8")
             bad.write_text('{"schema_version":1,"operation":"swiglu_ffn","inputs":[]}', encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
                 for args in (["--workload", str(bad)],
                              ["--workload", "operators/residual.json", "--block-config", str(bad)],
                              ["--workload", "operators/swiglu_ffn.json", "--vector-tile-elements", "0"],

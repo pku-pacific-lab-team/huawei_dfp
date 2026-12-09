@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from ..hardware.tsp_cim import TSPCIMSpec
+from ..hardware.cim_tsp import TSPCIMSpec
 from ..hardware.macro import CIMMacroSpec
 from .tsp_config import TSPConfigLoader
 from .workload import load_workload_config, parse_workloads, resolve_config_path
@@ -32,7 +32,7 @@ class TSPCIMConfigLoader:
     def __init__(self, config_dir=None):
         self.config_dir = Path(config_dir) if config_dir else Path(__file__).resolve().parents[2] / "configs"
 
-    def load_hardware_config(self, filename="tsp_cim.json"):
+    def load_hardware_config(self, filename="cim_tsp.json"):
         path = resolve_config_path(filename, self.config_dir, "hardware")
         with path.open(encoding="utf-8") as stream:
             config = json.load(stream)

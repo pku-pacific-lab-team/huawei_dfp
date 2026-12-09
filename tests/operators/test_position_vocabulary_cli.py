@@ -23,9 +23,9 @@ class PositionVocabularyCLITest(unittest.TestCase):
             cfg = copy.deepcopy(load_block_execution().config)
             cfg["parameters"]["to_fp32_cost"]["value"] = 30
             profile.write_text(json.dumps(cfg), encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
-                options = ["--mem-slices", "0", "1", "2", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "tsp_cim"} else []
-                if arch == "tsp_cim":
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
+                options = ["--mem-slices", "0", "1", "2", "--streams", "2", "--reserved-bytes", "17"] if arch in {"tsp", "cim_tsp"} else []
+                if arch == "cim_tsp":
                     options += ["--hemisphere", "1"]
                 for kind in KINDS:
                     p = self.invoke(arch, folder, "--workload", f"operators/{kind}.json", "--block-config", str(profile),
@@ -41,7 +41,7 @@ class PositionVocabularyCLITest(unittest.TestCase):
                         self.assertEqual(child["execution_contract"]["selected_tile_elements"], 4)
                     if options:
                         self.assertEqual(report["memory"]["lifetime_validation"]["reserved_bytes"], 18)
-                    if arch == "tsp_cim":
+                    if arch == "cim_tsp":
                         self.assertEqual(summary["boundary"]["selected_hemisphere"], 1)
 
     def test_invalid_position_dtype_options_and_profiles_preserve_reports(self):
@@ -55,7 +55,7 @@ class PositionVocabularyCLITest(unittest.TestCase):
             cfg = config("embedding")
             cfg["inputs"][0]["dtype"] = "FP32"
             bad_embedding.write_text(json.dumps(cfg), encoding="utf-8")
-            for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+            for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
                 for args in (["--workload", str(bad_rope)], ["--workload", str(bad_embedding)],
                              ["--workload", "operators/rope.json", "--vector-tile-elements", "1"],
                              ["--workload", "operators/rope.json", "--attention-config", str(bad_rope)],

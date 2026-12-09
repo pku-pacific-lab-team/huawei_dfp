@@ -27,7 +27,7 @@ TESTS = {
         "tests.tpu.test_cmem.CMEMTest.test_reference_activates_tiled_with_no_new_hardware_parameters",
         "tests.tpu.test_config.TPUConfigTest.test_bad_parameter_values_and_metadata_are_rejected",
         "tests.tsp.test_baseline.TSPReferenceTest.test_schema_and_value_failures",
-        "tests.tsp_cim.test_config.TSPCIMConfigTest.test_metadata_and_fixed_geometry_are_required",
+        "tests.cim_tsp.test_config.TSPCIMConfigTest.test_metadata_and_fixed_geometry_are_required",
         "tests.cim.test_model.MacroSpecificationTest.test_metadata_units_scope_and_fixed_shape_are_validated",
     ],
     "A2": [
@@ -81,15 +81,15 @@ TESTS = {
         "tests.tpu.test_cmem_overlap.CMEMOverlapTest.test_double_buffer_hand_timeline_and_shared_hbm",
         "tests.tpu.test_cmem_overlap.CMEMOverlapTest.test_single_slot_released_after_last_read_before_compute_finishes",
         "tests.tsp.test_baseline.TSPReferenceTest.test_geometry_capacity_and_modeled_inventory",
-        "tests.tsp_cim.test_topology.TSPCIMTopologyTest.test_peaks_and_bandwidth_scopes_are_hand_calculated",
-        "tests.tsp_cim.test_topology.TSPCIMTopologyTest.test_sram_inventory_is_subtotal_not_complete_physical_area",
+        "tests.cim_tsp.test_topology.TSPCIMTopologyTest.test_peaks_and_bandwidth_scopes_are_hand_calculated",
+        "tests.cim_tsp.test_topology.TSPCIMTopologyTest.test_sram_inventory_is_subtotal_not_complete_physical_area",
         "tests.cim.test_model.MacroSpecificationTest.test_geometry_peak_and_resident_storage",
-        "tests.tsp_cim.test_hemisphere.HemisphereTest.test_full_hemisphere_and_short_waves_do_not_scale_single_domain_time",
-        "tests.tsp_cim.test_hemisphere.HemisphereTest.test_tails_cross_k_reduction_and_all_orders_conserve_work",
-        "tests.tsp_cim.test_hemisphere.HemisphereTest.test_background_lw_overlaps_and_respects_context_release",
-        "tests.tsp_cim.test_hemisphere.HemisphereTest.test_four_contexts_are_per_domain_and_m_reuse_does_not_move_weights",
-        "tests.tsp_cim.test_hemisphere.HemisphereTest.test_restricted_services_slow_execution_without_changing_work",
-        "tests.tsp_cim.test_hemisphere.CalendarTest.test_background_transfer_uses_residual_bandwidth_and_waits_when_full",
+        "tests.cim_tsp.test_hemisphere.HemisphereTest.test_full_hemisphere_and_short_waves_do_not_scale_single_domain_time",
+        "tests.cim_tsp.test_hemisphere.HemisphereTest.test_tails_cross_k_reduction_and_all_orders_conserve_work",
+        "tests.cim_tsp.test_hemisphere.HemisphereTest.test_background_lw_overlaps_and_respects_context_release",
+        "tests.cim_tsp.test_hemisphere.HemisphereTest.test_four_contexts_are_per_domain_and_m_reuse_does_not_move_weights",
+        "tests.cim_tsp.test_hemisphere.HemisphereTest.test_restricted_services_slow_execution_without_changing_work",
+        "tests.cim_tsp.test_hemisphere.CalendarTest.test_background_transfer_uses_residual_bandwidth_and_waits_when_full",
     ],
     "A3": [
         "tests.common.test_hardware_archival.HardwareArchivalTest.test_old_schemas_and_reintroduced_archived_inputs_are_rejected",
@@ -134,10 +134,10 @@ TESTS = {
         "tests.tpu.test_count.TPUTimingTest.test_vmem_proxy_is_explicit_and_configured_service_is_respected",
         "tests.tsp.test_baseline.TSPReferenceTest.test_cli_count_and_missing_timing",
         "tests.tsp.test_baseline.TSPReferenceTest.test_legacy_dynamic_fields_and_invalid_fixed_latencies_fail",
-        "tests.tsp_cim.test_config.TSPCIMConfigTest.test_unknown_clock_propagates_to_peak_and_provenance_is_copied",
+        "tests.cim_tsp.test_config.TSPCIMConfigTest.test_unknown_clock_propagates_to_peak_and_provenance_is_copied",
         "tests.cim.test_model.MacroSpecificationTest.test_no_implicit_defaults_or_old_geometry",
         "tests.cim.test_model.MacroActionTest.test_program_is_full_context_and_local_timing_api_is_retired",
-        "tests.tsp_cim.test_hemisphere.HemisphereTest.test_capacity_unknown_services_and_physical_half_selection",
+        "tests.cim_tsp.test_hemisphere.HemisphereTest.test_capacity_unknown_services_and_physical_half_selection",
     ],
     "A4": [
         "tests.common.test_execution_contract.ExecutionContractTest.test_four_reports_share_semantic_layers_without_changing_boundaries",
@@ -156,15 +156,15 @@ TESTS = {
         "tests.tpu.test_cmem.CMEMTest.test_invalid_policies_and_cli_errors_preserve_output",
         "tests.tpu.test_cmem_overlap.CMEMOverlapTest.test_invalid_slot_configuration_and_override_rejected",
         "tests.tsp.test_baseline.TSPReferenceTest.test_retired_parameters_rejected_and_fp32_costs_not_used_by_gemm",
-        "tests.tsp_cim.test_config.TSPCIMConfigTest.test_legacy_overlay_and_inline_macro_are_not_accepted",
-        "tests.tsp_cim.test_config.TSPCIMConfigTest.test_retired_inventory_fields_and_old_schema_are_rejected",
-        "tests.tsp_cim.test_config.TSPCIMConfigTest.test_fp32_service_is_visible_but_not_a_gemm_missing_parameter",
-        "tests.tsp_cim.test_config.TSPCIMConfigTest.test_writer_scope_migration_is_explicit",
-        "tests.tsp_cim.test_hemisphere.HemisphereTest.test_native_comparison_inherits_actual_allocation_and_mode",
-        "tests.tsp_cim.test_hemisphere.HemisphereTest.test_cli_defaults_and_removed_scope_flags",
-        "tests.tsp_cim.test_hemisphere.HemisphereTest.test_invalid_inputs_and_removed_selection_arguments_are_rejected",
+        "tests.cim_tsp.test_config.TSPCIMConfigTest.test_legacy_overlay_and_inline_macro_are_not_accepted",
+        "tests.cim_tsp.test_config.TSPCIMConfigTest.test_retired_inventory_fields_and_old_schema_are_rejected",
+        "tests.cim_tsp.test_config.TSPCIMConfigTest.test_fp32_service_is_visible_but_not_a_gemm_missing_parameter",
+        "tests.cim_tsp.test_config.TSPCIMConfigTest.test_writer_scope_migration_is_explicit",
+        "tests.cim_tsp.test_hemisphere.HemisphereTest.test_native_comparison_inherits_actual_allocation_and_mode",
+        "tests.cim_tsp.test_hemisphere.HemisphereTest.test_cli_defaults_and_removed_scope_flags",
+        "tests.cim_tsp.test_hemisphere.HemisphereTest.test_invalid_inputs_and_removed_selection_arguments_are_rejected",
         "tests.cim.test_model.MacroSpecificationTest.test_old_schema_and_retired_timing_fields_are_rejected",
-        "tests.common.test_workload.WorkloadTest.test_tsp_cim_entry_rejects_unsupported_precision_and_counts_explicit_int8",
+        "tests.common.test_workload.WorkloadTest.test_cim_tsp_entry_rejects_unsupported_precision_and_counts_explicit_int8",
     ],
 }
 TITLES = {"A1": "来源、单位与作用域可追溯", "A2": "派生算力、容量、带宽与面积库存测试",
@@ -197,7 +197,7 @@ def timing_breakdowns_valid(report):
 
 def snapshot():
     """Issue #2 native-model review scope; operator work has its own evidence."""
-    paths = {ROOT / name for name in ("README.md", "ARCHITECTURE.md", "ascend.py", "tpu.py", "tsp.py", "tsp_cim.py",
+    paths = {ROOT / name for name in ("README.md", "ARCHITECTURE.md", "ascend.py", "tpu.py", "tsp.py", "cim_tsp.py",
                                      "requirements.txt", "scripts/verify_issue2.py", "scripts/verification.py",
                                      "scripts/clear_results.ps1", "scripts/run_all.ps1", "scripts/run_all.py",
                                      "calibration/parameter_source_audit.json")}
@@ -353,7 +353,7 @@ def main(argv=None):
                     "local_and_chip_inventory": inventory.get("per_tensorcore", {}).get("mxus") == 4
                                                 and inventory.get("chip", {}).get("mxus") == 8,
                 })
-            if r.get("model") == "tsp_cim_hemisphere_reference":
+            if r.get("model") == "cim_tsp_hemisphere_reference":
                 inventory = r.get("hardware_inventory", {}).get("chip", {})
                 retired = {"physical_sram_bytes", "additional_local_sram_bytes", "collector_buffer_bytes_per_plane",
                            "sxm_physical_units", "stream_physical_endpoints", "clock_domains", "control_domains"}
@@ -374,7 +374,7 @@ def main(argv=None):
         return check
 
     for entry, scope in (("ascend", "single_core"), ("tpu", "single_tensorcore"),
-                         ("tsp", "single_hem"), ("tsp_cim", "single_hem")):
+                         ("tsp", "single_hem"), ("cim_tsp", "single_hem")):
         invoke(entry, entry + ".py", ["--mode", "count"], check=smoke_check(scope))
     ascend_missing = json.loads((ROOT / "configs/hardware/ascend910_reference.json").read_text(encoding="utf-8"))
     ascend_missing["chip"]["hbm_bandwidth_bytes_per_second"].update(value=None, status="unknown")
@@ -478,16 +478,16 @@ def main(argv=None):
                       no_chip_time=timing["chip_cycles"] is None)
         return checks
 
-    invoke("cim_system_timing", "tsp_cim.py", [], check=cim_timing_check)
+    invoke("cim_system_timing", "cim_tsp.py", [], check=cim_timing_check)
     invalid = {**workload, "operation": "transformer"}
     save(out / "non_gemm.workload.json", invalid)
-    for entry in ("ascend", "tpu", "tsp", "tsp_cim"):
+    for entry in ("ascend", "tpu", "tsp", "cim_tsp"):
         invoke(entry + "_non_gemm", entry + ".py", ["--workload", str(out / "non_gemm.workload.json")], 2, "Only a GEMM workload")
     save(out / "commands.json", commands)
 
     extra = {"A3": ["ascend_missing_capacity", "ascend_missing_timing", "tsp_missing_timing", "tpu_missing_capacity", "tpu_missing_timing", "tpu_system_timing", "cim_system_timing"],
-             "A4": ["ascend", "tpu", "tsp", "tsp_cim", "tpu_system_timing", "cim_system_timing"],
-             "A5": ["ascend", "tpu", "tsp", "tsp_cim", "tpu_system_timing", "cim_system_timing", "ascend_non_gemm", "tpu_non_gemm", "tsp_non_gemm", "tsp_cim_non_gemm"]}
+             "A4": ["ascend", "tpu", "tsp", "cim_tsp", "tpu_system_timing", "cim_system_timing"],
+             "A5": ["ascend", "tpu", "tsp", "cim_tsp", "tpu_system_timing", "cim_system_timing", "ascend_non_gemm", "tpu_non_gemm", "tsp_non_gemm", "cim_tsp_non_gemm"]}
     for key in ("A3", "A4", "A5"):
         extra[key].extend(("ascend_system_timing", "tsp_system_timing"))
     conditions = {}
@@ -516,11 +516,11 @@ def main(argv=None):
                "deliverables": {
                    "D1": {"title": "四架构配置与参数来源表", "files": [
                        "configs/hardware/ascend910_reference.json", "configs/hardware/tpu_v4_reference.json",
-                       "configs/hardware/tsp.json", "configs/hardware/tsp_cim.json", "configs/hardware/cim_macro.json",
+                       "configs/hardware/tsp.json", "configs/hardware/cim_tsp.json", "configs/hardware/cim_macro.json",
                        "calibration/parameter_source_audit.json"], "conditions": ["A1", "A3"]},
                    "D2": {"title": "架构设计与 MXM 替换说明", "files": ["ARCHITECTURE.md", "validation/issue2/review.json"], "conditions": ["A5"]},
                    "D3": {"title": "派生参数与库存单元测试", "evidence": ["tests.json", "unittest.txt"], "conditions": ["A2"]},
-                   "D4": {"title": "四入口 INT8 GEMM 冒烟", "evidence": ["workload.json", "commands.json", "ascend.json", "tpu.json", "tsp.json", "tsp_cim.json"], "conditions": ["A4"]},
+                   "D4": {"title": "四入口 INT8 GEMM 冒烟", "evidence": ["workload.json", "commands.json", "ascend.json", "tpu.json", "tsp.json", "cim_tsp.json"], "conditions": ["A4"]},
                },
                "conditions": conditions, "local_acceptance_passed": accepted,
                "limits": ["Issue #2 criteria only; operator acceptance is recorded separately by verify_issue3.py.",

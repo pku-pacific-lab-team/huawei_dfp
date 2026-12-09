@@ -24,7 +24,7 @@ def load_link_coefficients(path):
             raise ValueError(f"Invalid interconnect energy coefficient: {row}")
         for entry in row["applies_to"]:
             arch, medium = key = entry["architecture"], entry["medium"]
-            basis = "frame_byte_hops" if arch in ("tsp", "tsp_cim") else "payload_byte_hops"
+            basis = "frame_byte_hops" if arch in ("tsp", "cim_tsp") else "payload_byte_hops"
             if row.get("count_basis") != basis or key in coefficients:
                 raise ValueError(f"Wrong count basis or duplicate interconnect energy coefficient: {key}")
             coefficients[key] = {k: v for k, v in row.items() if k != "applies_to"} | {"scope": entry["scope"]}

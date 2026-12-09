@@ -151,7 +151,7 @@ def simulate(op, path: MemoryPath, execution, mode):
     storage_validation = validate_storage_schedule(op, path, s.groups)
     arch, scope = execution.architecture, execution.policy["scope"]
     action_specs = dict(path.action_specs)
-    component = "vxm" if arch in {"tsp", "tsp_cim"} else "vector"
+    component = "vxm" if arch in {"tsp", "cim_tsp"} else "vector"
     for name in s.operation_counts:
         action_specs[name] = (component, name, "nonlinear" if name in {"fp32_exp", "fp32_rsqrt", "fp32_rcp"} else "vector", "logical")
     metadata, native_actions = {}, {}

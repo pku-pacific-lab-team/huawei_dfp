@@ -12,7 +12,7 @@ def uniform_plan(layers, pp, tp):
 
 
 def recommended_plan(layers, architecture):
-    if architecture not in ("tsp", "tsp_cim"):
+    if architecture not in ("tsp", "cim_tsp"):
         return uniform_plan(layers, 3, 1)
     stages = []
     start = offset = 0

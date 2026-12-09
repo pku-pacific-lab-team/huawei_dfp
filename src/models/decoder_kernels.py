@@ -7,7 +7,7 @@ from functools import lru_cache
 from ..core import block_elementwise, block_embedding, block_rope
 from ..core.composite import RowSchedule, rmsnorm, softmax
 from ..core.kv_cache import make_path as cache_path, simulate as cache_kernel, simulate_payloads
-from ..core.tsp_cim.hemisphere import CIMWeightResidency
+from ..core.cim_tsp.hemisphere import CIMWeightResidency
 from ..core.vector import tile_groups
 from ..core.vector_resources import resident_allocation
 from ..hardware.blocks import load_block_execution
@@ -68,11 +68,11 @@ class DecoderKernels:
         self.backend = get_backend(arch, spec)
         self.execution = load_vector_execution(arch, config_dir=config_dir)
         self.block = load_block_execution(config_dir=config_dir)
-        self.resident = arch in ("tsp", "tsp_cim")
+        self.resident = arch in ("tsp", "cim_tsp")
         self.allocation = None
         self.stripe = 1
         if self.resident:
-            native = spec.native_reference_spec if arch == "tsp_cim" else spec
+            native = spec.native_reference_spec if arch == "cim_tsp" else spec
             self.allocation = resident_allocation(native, None, None, 0, 0, label="Decoder")
             self.stripe = len(self.allocation.slices)
             self.capacity = native.mem_slice_capacity_bytes * self.stripe
@@ -128,7 +128,7 @@ class DecoderKernels:
             if isinstance(tile, TPUGemmChoice):
                 policy = dict(tile=tile.mkn, **tile.cmem_options())
             elif tile is not None:
-                policy = {"tile_m": tile[0]} if arch == "tsp_cim" else {"tile": tile}
+                policy = {"tile_m": tile[0]} if arch == "cim_tsp" else {"tile": tile}
             if arch == "tsp":
                 policy["report_weight_buffer"] = True
             if weight_residency is not None:

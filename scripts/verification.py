@@ -7,7 +7,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ISSUE2_TEST_DIRS = ("tests/ascend", "tests/tpu", "tests/tsp", "tests/tsp_cim", "tests/cim", "tests/common")
+ISSUE2_TEST_DIRS = ("tests/ascend", "tests/tpu", "tests/tsp", "tests/cim_tsp", "tests/cim", "tests/common")
 ISSUE3_TEST_DIRS = ("tests/operators", "tests/validation")
 
 # Acceptance contract, independent of the implementation/evidence manifest.
