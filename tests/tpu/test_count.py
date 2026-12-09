@@ -132,7 +132,7 @@ class TPUCountTest(unittest.TestCase):
                     self.assertEqual(report["memory"][memory], baseline["memory"][memory])
                 self.assertEqual(report["memory"]["cmem"]["allocated_bytes"], 0)
                 self.assertEqual(report["hardware_inventory"]["chip"]["mxus"], cores * mxus)
-                self.assertAlmostEqual(report["hardware_derived"]["chip_int8_peak_tops"], cores * mxus * 34.4064)
+                self.assertAlmostEqual(report["hardware_derived"]["chip_int8_peak_tops"], cores * mxus * 32.768)
 
     def test_chip_vmem_total_is_not_usable_by_one_tensorcore(self):
         config = hardware_config()
@@ -256,12 +256,12 @@ class TPUTimingTest(unittest.TestCase):
         r = sim.simulate(workload(128, 128, 128), mode="timing")
         t = r["timing"]
         self.assertEqual(t["service_cycles"]["by_stage"], {
-            "hbm_to_vmem": 58, "vmem_to_mxu": 32, "psum_read": 0,
+            "hbm_to_vmem": 55, "vmem_to_mxu": 32, "psum_read": 0,
             "matrix_compute": 128, "matrix_fill_drain": 254,
-            "result_to_vmem": 64, "vmem_to_hbm": 115})
-        self.assertEqual(t["total_cycles"], 651)
-        self.assertAlmostEqual(t["time_ns"], 651 / 1.05)
-        self.assertAlmostEqual(t["throughput_gops"], 2 * 128**3 / (651 / 1.05))
+            "result_to_vmem": 64, "vmem_to_hbm": 110})
+        self.assertEqual(t["total_cycles"], 643)
+        self.assertAlmostEqual(t["time_ns"], 643.0)
+        self.assertAlmostEqual(t["throughput_gops"], 2 * 128**3 / 643.0)
         self.assertEqual(t["max_parallel_mxus_used"], 1)
         tail = sim.simulate(workload(1, 1, 1), mode="timing")
         self.assertEqual(tail["timing"]["total_cycles"], 259)
@@ -275,7 +275,7 @@ class TPUTimingTest(unittest.TestCase):
         four = sim.simulate(workload(256, 128, 256), tile=(256, 128, 256), mode="timing")["timing"]
         self.assertEqual((four["mxu_output_tiles"], four["matrix_waves"], four["max_parallel_mxus_used"]), (4, 1, 4))
         self.assertEqual(four["service_cycles"]["by_stage"]["matrix_compute"], 128)
-        self.assertEqual(four["total_cycles"], 1276)
+        self.assertEqual(four["total_cycles"], 1249)
         five = sim.simulate(workload(513, 128, 128), tile=(1024, 128, 128), mode="timing")["timing"]
         self.assertEqual((five["mxu_output_tiles"], five["matrix_waves"], five["max_parallel_mxus_used"]), (5, 2, 4))
         self.assertEqual(five["service_cycles"]["by_stage"]["matrix_compute"], 256)
@@ -328,7 +328,7 @@ class TPUTimingTest(unittest.TestCase):
     def test_vmem_proxy_is_explicit_and_configured_service_is_respected(self):
         r = TPUSimulator(spec()).simulate(workload(), mode="timing")
         self.assertNotIn("vmem_bandwidth_bytes_per_second", r["missing_parameters"])
-        self.assertEqual(r["parameter_provenance"]["vmem_bandwidth_bytes_per_second"]["value"], 1075200000000)
+        self.assertEqual(r["parameter_provenance"]["vmem_bandwidth_bytes_per_second"]["value"], 1024000000000)
         params = r["timing"]["parameters"]
         self.assertEqual(params["vmem_service_bytes_per_cycle"]["value"], 1024)
         self.assertEqual(params["vmem_service_bytes_per_cycle"]["status"], "assumed")
@@ -337,7 +337,7 @@ class TPUTimingTest(unittest.TestCase):
             self.assertTrue({"value", "unit", "scope", "status", "source", "conditions"} <= item.keys())
             self.assertTrue(item.get("source_version") or item.get("version"))
         config = hardware_config()
-        config["parameters"]["vmem_bandwidth_bytes_per_second"].update(value=1050000000, status="assumed")
+        config["parameters"]["vmem_bandwidth_bytes_per_second"].update(value=1000000000, status="assumed")
         slow = TPUSimulator(TPUSpec(config)).simulate(workload(1, 1, 1), mode="timing")
         self.assertEqual(slow["timing"]["parameters"]["dma_service_bytes_per_cycle"]["value"], 1)
         self.assertEqual(slow["timing"]["total_cycles"], 267)
@@ -364,7 +364,7 @@ class TPUTimingTest(unittest.TestCase):
             before = target.read_bytes()
             r = json.loads(before)
             self.assertEqual(r["mode"], "timing")
-            self.assertEqual(r["timing"]["total_cycles"], 8228)
+            self.assertEqual(r["timing"]["total_cycles"], 8140)
             self.assertEqual(r["timing"]["max_parallel_mxus_used"], 4)
             self.assertIn("[Timing]", output.getvalue())
             config = hardware_config()

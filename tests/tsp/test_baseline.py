@@ -40,7 +40,7 @@ class TSPReferenceTest(unittest.TestCase):
         self.assertEqual(self.spec.mem_total_bytes,220*2**20)
         self.assertEqual(self.spec.mem_slice_capacity_bytes,20*128*1024)
         self.assertEqual(self.spec.total_supercells_chip,1600)
-        self.assertAlmostEqual(self.spec.peak_tops(),737.28)
+        self.assertAlmostEqual(self.spec.peak_tops(),819.2)
         self.assertNotIn("nominal_int8_tops", self.spec.values)
         self.assertEqual(self.spec.stream_bw_per_direction_bytes_per_cycle,10240)
         for name in ("physical_sram_mib", "local_sram_mib", "spare_superlanes"):
@@ -296,7 +296,7 @@ class TSPReferenceTest(unittest.TestCase):
         timed=sim.simulate(16,32,16,mode="timing")
         self.assertEqual(timed["timing"]["elapsed_cycles"]["by_stage"],{"weight_load_stall":1,"install":1,"row_service":38,"output_interlock":0,"writeback_drain":17})
         self.assertEqual(timed["timing"]["total_cycles"],57)
-        self.assertAlmostEqual(timed["timing"]["time_ns"],57/0.9)
+        self.assertAlmostEqual(timed["timing"]["time_ns"],57.0)
         self.assertEqual(len(timed["timing"]["proxy_parameters"]),5)
         for key in ("counts","action_counts","memory","hardware_inventory","hardware_derived","parameter_provenance"):
             self.assertEqual(timed[key],count[key])

@@ -34,7 +34,7 @@ class TSPCIMTopologyTest(unittest.TestCase):
         for scope, peak in (("core", 256), ("cluster_slice", 1280), ("cluster_domain", 25600),
                              ("plane", 102400), ("hemisphere", 204800), ("chip", 409600)):
             self.assertEqual(d["int8_mac_per_cycle_" + scope]["value"], peak)
-        self.assertAlmostEqual(d["int8_tops_chip"]["value"], 737.28)
+        self.assertAlmostEqual(d["int8_tops_chip"]["value"], 819.2)
         self.assertEqual(d["stream_bpc_per_direction"]["value"], 10240)
         self.assertEqual(d["lw_capture_bpc_per_superlane_plane"]["value"], 256)
         self.assertEqual(d["lw_capture_bpc_per_plane"]["value"], 5120)

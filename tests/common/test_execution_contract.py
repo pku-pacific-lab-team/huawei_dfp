@@ -20,18 +20,18 @@ class ExecutionContractTest(unittest.TestCase):
         serial = sim.simulate(workload(128,256,128), schedule="serial", **options)
         pipe = sim.simulate(workload(128,256,128), **options)
         one = sim.simulate(workload(128,256,128), buffers=1, **options)
-        self.assertEqual(serial["timing"]["total_cycles"], 997)
-        self.assertEqual(pipe["timing"]["total_cycles"], 939)
-        self.assertEqual(one["timing"]["total_cycles"], 997)
+        self.assertEqual(serial["timing"]["total_cycles"], 986)
+        self.assertEqual(pipe["timing"]["total_cycles"], 931)
+        self.assertEqual(one["timing"]["total_cycles"], 986)
         self.assertEqual(pipe["counts"], serial["counts"])
-        self.assertEqual(pipe["timing"]["overlapped_service_cycles"], 58)
+        self.assertEqual(pipe["timing"]["overlapped_service_cycles"], 55)
         for busy in pipe["timing"]["resource_busy_cycles"].values():
             self.assertLessEqual(busy, pipe["timing"]["total_cycles"])
         config = hardware_config()
         config["parameters"]["vmem_usable_bytes"]["value"] = 98304
         small = TPUSimulator(TPUSpec(config)).simulate(workload(128,256,128), **options)
         self.assertEqual(small["memory"]["vmem"]["input_buffer_slots"], 1)
-        self.assertEqual(small["timing"]["total_cycles"], 997)
+        self.assertEqual(small["timing"]["total_cycles"], 986)
 
     def test_default_tpu_uses_four_mxus_and_counts_array_tail(self):
         report = TPUSimulator(spec()).simulate(workload(512,256,512),mode="timing")
@@ -49,10 +49,10 @@ class ExecutionContractTest(unittest.TestCase):
         task = workload(128,128*blocks+1,128)
         serial = sim.simulate(task,schedule="serial",**options)
         pipe = sim.simulate(task,**options)
-        # All next-K DMA fits within 128 compute cycles: 58 per full next
+        # All next-K DMA fits within 128 compute cycles: 55 per full next
         # block and 1 for the final K=1 tail. Initial DMA cannot be hidden.
         self.assertEqual(serial["timing"]["total_cycles"]-pipe["timing"]["total_cycles"],
-                         (blocks-1)*58+1)
+                         (blocks-1)*55+1)
         self.assertEqual(pipe["timing"]["resource_busy_cycles"]["mxu"],
                          blocks*128 + 1 + 254)
         self.assertEqual(pipe["counts"],serial["counts"])

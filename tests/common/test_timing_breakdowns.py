@@ -46,7 +46,7 @@ class TimingBreakdownsTest(unittest.TestCase):
             self.assertEqual(view["total_cycles"], timing["total_cycles"])
 
     def test_four_models_keep_service_and_elapsed_meanings_distinct(self):
-        for name, expected in (("ascend", 43588), ("tpu", 8228), ("tsp", 588), ("tsp_cim", 4307)):
+        for name, expected in (("ascend", 43588), ("tpu", 8140), ("tsp", 588), ("tsp_cim", 4307)):
             with self.subTest(model=name):
                 report = self.run_model(name, mode="timing")
                 timing = report["timing"]
