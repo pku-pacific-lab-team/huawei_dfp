@@ -157,23 +157,17 @@ def publish_case(folder, pair, config, provenance, arch, model, scope, *,
         energy = None
         row["comm_overhead_fraction"] = (ns - pure) / ns if ns and pure is not None else None
     else:
-        energy = summarize_system_energy(r, accounting, link_traffic, cap["level"], ns, active_chips=len(rank_map))
+        energy = summarize_system_energy(r, accounting, link_traffic, cap["level"], ns)
         communication = energy["communication"]
-        static = energy["static"]
         ee = energy["energy_efficiency"]
         accounting.update(energy_joules=communication["modeled_energy_joules"],
                           coefficient_status=communication["status"])
         row.update(chip_energy_joules=energy["chip"]["modeled_energy_joules"],
                    communication_energy_joules=communication["modeled_energy_joules"],
-                   dynamic_energy_joules=energy["dynamic_energy_joules"],
-                   onchip_leakage_joules=static["onchip_leakage_joules"],
                    modeled_energy_joules=energy["modeled_energy_joules"],
-                   dynamic_energy_joules_per_token=energy["dynamic_energy_joules_per_token"],
                    modeled_energy_joules_per_token=energy["modeled_energy_joules_per_token"],
-                   average_dynamic_power_w=energy["average_dynamic_power_w"],
                    average_modeled_power_w=energy["average_modeled_power_w"],
-                   effective_tops_per_w_dynamic=ee["dynamic_tops_per_w"],
-                   effective_tops_per_w_total=ee["total_tops_per_w"],
+                   effective_tops_per_w=ee["effective_tops_per_w"],
                    energy_status=energy["status"])
     case = dict(schema_version=2, summary=row, request=r["request"], placement=placement, stages=r["stages"],
                 capacity=cap, network=config, compute_and_network=run, directed_links=used_links,

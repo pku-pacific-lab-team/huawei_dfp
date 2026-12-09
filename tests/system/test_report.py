@@ -77,21 +77,15 @@ class ReportTests(unittest.TestCase):
         hbm_bytes = sum(counts[key] for key in ("endpoint_read_bytes", "endpoint_write_bytes",
                                                  "reduction_read_bytes", "reduction_write_bytes"))
         comm_pj = link_pj + hbm_bytes * 8 * 3.59 + counts["int32_adds"] * 0.1402239054317115
-        dynamic_pj = self.compute["energy"]["modeled_dynamic_energy_pj"] + comm_pj
-        elapsed_s = self.case["compute_and_network"]["system_ns"] * 1e-9
-        static = energy["static"]
-        expected_leak_j = self.case["summary"]["active_chips"] * static["onchip_leakage_w_per_chip"] * elapsed_s
-        expected_total_j = dynamic_pj * 1e-12 + expected_leak_j
+        total_pj = self.compute["energy"]["modeled_dynamic_energy_pj"] + comm_pj
+        self.assertNotIn("static", energy)
         self.assertAlmostEqual(comm["modeled_energy_joules"] / (comm_pj * 1e-12), 1.)
-        self.assertAlmostEqual(energy["dynamic_energy_joules"] / (dynamic_pj * 1e-12), 1.)
-        self.assertAlmostEqual(static["onchip_leakage_joules"], expected_leak_j)
-        self.assertAlmostEqual(energy["modeled_energy_joules"] / expected_total_j, 1.)
+        self.assertAlmostEqual(energy["modeled_energy_joules"] / (total_pj * 1e-12), 1.)
         self.assertEqual(energy["status"], "available")
         self.assertEqual(counts["energy_joules"], comm["modeled_energy_joules"])
         self.assertEqual(self.case["summary"]["modeled_energy_joules"], energy["modeled_energy_joules"])
-        self.assertAlmostEqual(energy["average_dynamic_power_w"], dynamic_pj * 1e-3 /
+        self.assertAlmostEqual(energy["average_modeled_power_w"], total_pj * 1e-3 /
                                self.case["compute_and_network"]["system_ns"])
-        self.assertAlmostEqual(energy["average_modeled_power_w"], expected_total_j / elapsed_s)
 
     def test_external_pp_payload_must_match_hidden_state(self):
         with tempfile.TemporaryDirectory() as temp:

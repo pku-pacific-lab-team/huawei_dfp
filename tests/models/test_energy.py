@@ -103,7 +103,7 @@ class DecodeEnergyTest(unittest.TestCase):
         self.assertEqual(energy["unavailable_actions"], [])
         self.assertIsNone(energy["average_modeled_dynamic_power"])
 
-    def test_active_mac_billing_excludes_m_padding_and_adds_onchip_leakage(self):
+    def test_active_mac_billing_excludes_m_padding_and_omits_static_power(self):
         actions = {
             "matrix_mac": action("mxu", "mac", "matrix", 128 * 128 * 128, "MAC", basis="padded", dtype="INT8xINT8->INT32"),
             "active_matrix_mac": action("mxu", "active_mac", "matrix", 1 * 128 * 128, "MAC", basis="padded", dtype="INT8xINT8->INT32"),
@@ -115,13 +115,8 @@ class DecodeEnergyTest(unittest.TestCase):
         rows = {row["native_action"]: row for row in energy["by_action"]}
         self.assertNotIn("matrix_mac", rows)
         self.assertEqual(rows["active_matrix_mac"]["billed_count"], 128 * 128)
-        leak = energy["onchip_leakage"]
-        self.assertEqual(leak["status"], "available")
-        self.assertEqual(leak["active_chips"], 1)
-        expected_leak_pj = leak["onchip_leakage_w_per_chip"] * 1e-3 * 1e12
-        self.assertAlmostEqual(leak["modeled_onchip_leakage_energy_pj"], expected_leak_pj)
-        self.assertAlmostEqual(energy["modeled_total_chip_energy_pj"],
-                               energy["modeled_dynamic_energy_pj"] + expected_leak_pj)
+        self.assertNotIn("onchip_leakage", energy)
+        self.assertNotIn("modeled_total_chip_energy_pj", energy)
 
     def test_operator_breakdown_keeps_parallel_energy_and_shared_invocations(self):
         chips = [

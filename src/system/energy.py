@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 import json
 from math import fsum, isfinite
 
-from ..models.energy import ENERGY_CONFIG, ROOT, load_energy_profile, load_static_power
+from ..models.energy import ENERGY_CONFIG, ROOT, load_energy_profile
 
 
 LINK_PROFILE = ENERGY_CONFIG / "interconnect.json"
@@ -128,7 +128,7 @@ def _storage_and_reduction_energy(architecture, counts, storage_level):
                                           "TSP forwarding uses one MEM write and read per intermediate hop.")
 
 
-def summarize_system_energy(report, counts, traffic, storage_level, elapsed_ns, *, active_chips=None):
+def summarize_system_energy(report, counts, traffic, storage_level, elapsed_ns):
     architecture = report["architecture"]
     parts, endpoint_profile = _storage_and_reduction_energy(architecture, counts, storage_level)
     parts["links"] = _link_energy(architecture, traffic)
@@ -143,55 +143,25 @@ def summarize_system_energy(report, counts, traffic, storage_level, elapsed_ns, 
         chip = dict(modeled_energy_joules=None, status="unavailable",
                     reason="No usable chip energy subtotal in the paired computation report")
     summary = _subtotal({"chip": chip, "communication": communication})
-    dynamic_total = summary["modeled_energy_joules"]
+    total = summary["modeled_energy_joules"]
     tokens = report["request"]["batch"] * report["request"]["decode_steps"]
     elapsed_seconds = elapsed_ns * 1e-9 if elapsed_ns is not None else None
-    n_chips = len(report.get("chips", ())) if active_chips is None else active_chips
-    static_cfg = load_static_power(architecture)
-    leak_w_per_chip = static_cfg["onchip_leakage_w_per_chip"]
-    leak_power_w = n_chips * leak_w_per_chip
-    if elapsed_seconds is not None and n_chips > 0:
-        leak_j = leak_power_w * elapsed_seconds
-        static_status = "available"
-    else:
-        leak_j = 0.0
-        static_status = "not_applicable" if n_chips == 0 else "unavailable_without_timing"
-    total = dynamic_total + leak_j
-    static_block = dict(
-        status=static_status,
-        profile=static_cfg["profile"],
-        operating_point=static_cfg["operating_point"],
-        active_chips=n_chips,
-        onchip_leakage_w_per_chip=leak_w_per_chip,
-        onchip_leakage_power_w=leak_power_w,
-        onchip_leakage_joules=leak_j,
-        onchip_leakage_breakdown_w_per_chip=static_cfg["onchip_leakage_breakdown_w"],
-    )
     step_totals = report.get("step_totals") or ()
     useful_ops = 2 * sum(st.get("logical_useful_macs", 0) for st in step_totals) if step_totals else None
-    def _tops_w(energy_j):
-        return (useful_ops * 1e-12) / energy_j if useful_ops and energy_j and energy_j > 0 else None
     energy_efficiency = dict(
         logical_useful_ops=useful_ops,
-        dynamic_tops_per_w=_tops_w(dynamic_total),
-        total_tops_per_w=_tops_w(total),
-        tokens_per_joule_dynamic=tokens / dynamic_total if dynamic_total > 0 else None,
-        tokens_per_joule_total=tokens / total if total > 0 else None,
+        effective_tops_per_w=(useful_ops * 1e-12) / total if useful_ops and total > 0 else None,
+        tokens_per_joule=tokens / total if total > 0 else None,
     )
     return dict(
         schema_version=1,
-        scope="Baseline routing and timing in this system replay (dynamic + on-chip leakage)",
-        modeled_energy_joules=total,
-        status=summary["status"],
+        scope="Baseline routing and timing in this system replay",
+        **summary,
         chip=chip,
         communication=communication,
-        static=static_block,
-        dynamic_energy_joules=dynamic_total,
-        dynamic_energy_joules_per_token=dynamic_total / tokens,
         token_count=tokens,
         elapsed_seconds=elapsed_seconds,
         modeled_energy_joules_per_token=total / tokens,
-        average_dynamic_power_w=dynamic_total / elapsed_seconds if elapsed_seconds else None,
         average_modeled_power_w=total / elapsed_seconds if elapsed_seconds else None,
         energy_efficiency=energy_efficiency,
     )

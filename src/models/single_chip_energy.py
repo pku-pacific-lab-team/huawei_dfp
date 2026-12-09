@@ -205,16 +205,11 @@ def run_single_chip_ffn(
     attach_decode_energy(report, kernels.clock, profile_path=energy_profile)
 
     energy = report["energy"]
-    leak = energy["onchip_leakage"]
     token_count = batch * decode_steps
     useful_macs = expected_step_macs * decode_steps
     useful_ops = 2 * useful_macs
     elapsed_s = report["critical_path_seconds"]
     dyn_j = energy["modeled_dynamic_energy_pj"] * 1e-12
-    leak_j = (leak["modeled_onchip_leakage_energy_pj"] * 1e-12
-              if leak["modeled_onchip_leakage_energy_pj"] is not None else None)
-    tot_j = (energy["modeled_total_chip_energy_pj"] * 1e-12
-             if energy["modeled_total_chip_energy_pj"] is not None else None)
     by_boundary_mj_per_tok = {
         boundary: pj * 1e-9 / token_count
         for boundary, pj in sorted(energy["by_boundary_pj"].items())
@@ -241,18 +236,10 @@ def run_single_chip_ffn(
         logical_useful_macs=useful_macs,
         logical_useful_ops=useful_ops,
         dynamic_energy_mj=dyn_j * 1e3,
-        onchip_leakage_mj=leak_j * 1e3 if leak_j is not None else None,
-        total_energy_mj=tot_j * 1e3 if tot_j is not None else None,
         dynamic_energy_mj_per_token=dyn_j * 1e3 / token_count,
-        onchip_leakage_mj_per_token=leak_j * 1e3 / token_count if leak_j is not None else None,
-        total_energy_mj_per_token=tot_j * 1e3 / token_count if tot_j is not None else None,
         average_dynamic_power_w=(dyn_j / elapsed_s) if elapsed_s else None,
-        onchip_leakage_power_w=leak["onchip_leakage_power_w"],
-        average_total_power_w=(tot_j / elapsed_s) if (elapsed_s and tot_j is not None) else None,
-        effective_tops_per_w_dynamic=(useful_ops * 1e-12 / dyn_j) if dyn_j > 0 else None,
-        effective_tops_per_w_total=(useful_ops * 1e-12 / tot_j) if (tot_j and tot_j > 0) else None,
-        tokens_per_joule_dynamic=(token_count / dyn_j) if dyn_j > 0 else None,
-        tokens_per_joule_total=(token_count / tot_j) if (tot_j and tot_j > 0) else None,
+        effective_tops_per_w=(useful_ops * 1e-12 / dyn_j) if dyn_j > 0 else None,
+        tokens_per_joule=(token_count / dyn_j) if dyn_j > 0 else None,
         dynamic_breakdown_mj_per_token=by_boundary_mj_per_tok,
         energy_status=energy["status"],
     )

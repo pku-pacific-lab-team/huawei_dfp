@@ -32,19 +32,13 @@ CSV_FIELDS = (
     "peak_memory_utilization",
     "logical_useful_ops",
     "dynamic_energy_mj_per_token",
-    "onchip_leakage_mj_per_token",
-    "total_energy_mj_per_token",
     "hbm_mj_per_token",
     "sram_mj_per_token",
     "mac_mj_per_token",
     "other_dynamic_mj_per_token",
     "average_dynamic_power_w",
-    "onchip_leakage_power_w",
-    "average_total_power_w",
-    "effective_tops_per_w_dynamic",
-    "effective_tops_per_w_total",
-    "tokens_per_joule_dynamic",
-    "tokens_per_joule_total",
+    "effective_tops_per_w",
+    "tokens_per_joule",
     "energy_status",
 )
 
@@ -70,19 +64,13 @@ def _csv_row(summary):
         "peak_memory_utilization": summary["peak_memory_utilization"],
         "logical_useful_ops": summary["logical_useful_ops"],
         "dynamic_energy_mj_per_token": summary["dynamic_energy_mj_per_token"],
-        "onchip_leakage_mj_per_token": summary["onchip_leakage_mj_per_token"],
-        "total_energy_mj_per_token": summary["total_energy_mj_per_token"],
         "hbm_mj_per_token": hbm,
         "sram_mj_per_token": sram,
         "mac_mj_per_token": mac,
         "other_dynamic_mj_per_token": other,
         "average_dynamic_power_w": summary["average_dynamic_power_w"],
-        "onchip_leakage_power_w": summary["onchip_leakage_power_w"],
-        "average_total_power_w": summary["average_total_power_w"],
-        "effective_tops_per_w_dynamic": summary["effective_tops_per_w_dynamic"],
-        "effective_tops_per_w_total": summary["effective_tops_per_w_total"],
-        "tokens_per_joule_dynamic": summary["tokens_per_joule_dynamic"],
-        "tokens_per_joule_total": summary["tokens_per_joule_total"],
+        "effective_tops_per_w": summary["effective_tops_per_w"],
+        "tokens_per_joule": summary["tokens_per_joule"],
         "energy_status": summary["energy_status"],
     }
 
@@ -135,11 +123,9 @@ def main(argv=None):
                 print(
                     f"  {arch:7s} | t={s['elapsed_us_per_step']:7.2f} us/step | "
                     f"Dyn={s['dynamic_energy_mj_per_token']:6.3f} mJ/tok | "
-                    f"Leak={s['onchip_leakage_mj_per_token']:6.3f} mJ/tok | "
-                    f"Total={s['total_energy_mj_per_token']:6.3f} mJ/tok | "
-                    f"EE_dyn={s['effective_tops_per_w_dynamic']:6.3f} | "
-                    f"EE_tot={s['effective_tops_per_w_total']:6.3f} TOPS/W | "
-                    f"P={s['average_total_power_w']:5.2f} W",
+                    f"EE={s['effective_tops_per_w']:6.3f} TOPS/W | "
+                    f"tok/J={s['tokens_per_joule']:8.1f} | "
+                    f"P_dyn={s['average_dynamic_power_w']:5.2f} W",
                     flush=True,
                 )
     except BlockCapacityError as exc:

@@ -74,7 +74,7 @@ class SystemEnergyTests(TestCase):
                 self.assertEqual(missing["status"], "partial")
                 self.assertIn("Missing link energy coefficient", [gap["reason"] for gap in missing["unavailable_traffic"]])
 
-    def test_system_onchip_leakage_and_energy_efficiency(self):
+    def test_system_dynamic_energy_and_energy_efficiency(self):
         fabric = Fabric(load_config("tsp"), 4)
         traffic = LinkTraffic(fabric, {0: 0, 1: 1})
         report = dict(
@@ -85,14 +85,11 @@ class SystemEnergyTests(TestCase):
             energy=dict(modeled_dynamic_energy_pj=40_000_000_000.0, status="available", unavailable_actions=[]),
         )
         # 2 chips, 10 ms total elapsed (10_000_000 ns)
-        energy = summarize_system_energy(report, {}, traffic, "MEM", 10_000_000, active_chips=2)
-        st = energy["static"]
-        self.assertEqual(st["status"], "available")
-        self.assertEqual(st["active_chips"], 2)
-        self.assertAlmostEqual(st["onchip_leakage_joules"], 2 * st["onchip_leakage_w_per_chip"] * 0.01)
-        self.assertNotIn("system_background_joules", st)
-        self.assertAlmostEqual(energy["dynamic_energy_joules"], 0.04)
-        self.assertAlmostEqual(energy["modeled_energy_joules"], 0.04 + st["onchip_leakage_joules"])
-        # Logical ops = 2 * 100e9 = 200e9 -> 0.2 TOP -> dyn EE = 0.2 / 0.04 = 5.0 TOPS/W
-        self.assertAlmostEqual(energy["energy_efficiency"]["dynamic_tops_per_w"], 5.0)
-        self.assertAlmostEqual(energy["energy_efficiency"]["total_tops_per_w"], 0.2 / energy["modeled_energy_joules"])
+        energy = summarize_system_energy(report, {}, traffic, "MEM", 10_000_000)
+        self.assertNotIn("static", energy)
+        self.assertAlmostEqual(energy["modeled_energy_joules"], 0.04)
+        self.assertAlmostEqual(energy["modeled_energy_joules_per_token"], 0.02)
+        self.assertAlmostEqual(energy["average_modeled_power_w"], 4.0)
+        # Logical ops = 2 * 100e9 = 200e9 -> 0.2 TOP -> EE = 0.2 / 0.04 = 5.0 TOPS/W
+        self.assertAlmostEqual(energy["energy_efficiency"]["effective_tops_per_w"], 5.0)
+        self.assertAlmostEqual(energy["energy_efficiency"]["tokens_per_joule"], 50.0)

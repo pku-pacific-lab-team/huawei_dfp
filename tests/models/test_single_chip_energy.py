@@ -25,40 +25,30 @@ class SingleChipEnergyTest(unittest.TestCase):
                                              batch=1, decode_steps=1, auto_tile=True)
                 s = report["summary"]
                 en = report["energy"]
-                leak = en["onchip_leakage"]
                 self.assertEqual(s["active_chips"], 1)
                 self.assertEqual(s["clock_hz"], 1e9)
                 self.assertEqual(s["logical_useful_macs"], expected_macs)
                 self.assertEqual(s["logical_useful_ops"], expected_ops)
                 self.assertEqual(s["energy_status"], "available")
                 self.assertEqual(en["unavailable_actions"], [])
-                self.assertEqual(leak["status"], "available")
+                self.assertNotIn("onchip_leakage", en)
+                self.assertNotIn("onchip_leakage_mj_per_token", s)
                 self.assertAlmostEqual(
-                    s["dynamic_energy_mj_per_token"] + s["onchip_leakage_mj_per_token"],
-                    s["total_energy_mj_per_token"],
-                )
-                self.assertAlmostEqual(
-                    s["effective_tops_per_w_dynamic"],
+                    s["effective_tops_per_w"],
                     (expected_ops * 1e-12) / (s["dynamic_energy_mj"] * 1e-3),
                 )
                 self.assertAlmostEqual(
-                    s["effective_tops_per_w_total"],
-                    (expected_ops * 1e-12) / (s["total_energy_mj"] * 1e-3),
-                )
-                self.assertAlmostEqual(
-                    s["tokens_per_joule_total"],
-                    1000.0 / s["total_energy_mj_per_token"],
+                    s["tokens_per_joule"],
+                    1000.0 / s["dynamic_energy_mj_per_token"],
                 )
                 results[arch] = s
         # At 12nm / 1GHz on 1 chip, CIM-TSP should beat native TSP, and both should beat HBM chips.
-        self.assertGreater(results["tsp_cim"]["effective_tops_per_w_dynamic"],
-                           results["tsp"]["effective_tops_per_w_dynamic"])
-        self.assertGreater(results["tsp_cim"]["effective_tops_per_w_total"],
-                           results["tsp"]["effective_tops_per_w_total"])
-        self.assertGreater(results["tsp"]["effective_tops_per_w_total"],
-                           results["ascend"]["effective_tops_per_w_total"])
-        self.assertGreater(results["tsp"]["effective_tops_per_w_total"],
-                           results["tpu"]["effective_tops_per_w_total"])
+        self.assertGreater(results["tsp_cim"]["effective_tops_per_w"],
+                           results["tsp"]["effective_tops_per_w"])
+        self.assertGreater(results["tsp"]["effective_tops_per_w"],
+                           results["ascend"]["effective_tops_per_w"])
+        self.assertGreater(results["tsp"]["effective_tops_per_w"],
+                           results["tpu"]["effective_tops_per_w"])
 
     def test_70b_ffn_exceeds_single_tsp_chip_capacity(self):
         for arch in ("tsp", "tsp_cim"):
