@@ -419,16 +419,31 @@ def audit(folder, arch, model, scope):
     require(isclose(sum(s["system_ns"] for s in run["steps"]),run["system_ns"]) if timed else bool(run["missing_parameters"]),
             "per-step elapsed time")
     nsteps = compute["request"]["decode_steps"]
+    rack_aligned = (scope == "backbone" and model == "deepseek_r1" and tsp
+                    and summary["active_chips"] == 256)
+    if rack_aligned:
+        require(summary["allocated_slots"] == 256 and summary["installed_slots"] == 288,
+                "four 64-chip racks plus four spare nodes")
+        for i, stage in enumerate(compute["stages"]):
+            groups = [stage["attention_chips"], *stage["expert_groups"]]
+            slots = [[mapping[str(c)] for c in group] for group in groups]
+            require(stage["layers"] == [30+i, 31+i] and
+                    slots == [list(range(72*i+8*j, 72*i+8*(j+1))) for j in range(8)],
+                    "one attention node and seven expert nodes in each layer rack")
+        require(all(s["actual_cross_rack_bytes"] == 0 for s in samples), "off-rack expert dispatch or return")
     if scope == "backbone":
         llama = model == "llama3_70b"
         chips = (320 if llama else 216) if tsp else (3 if llama else 2)
+        if rack_aligned:
+            chips = 256
         for i in range(nsteps):
             require(counts[i,"pp_activation"] == ((79 if llama else 3) if tsp else (2 if llama else 1)),"PP count")
             if tsp and llama:
                 require(reductions[i,4]==160 and allreduce_bytes[i]==30*1024**2,"TP4 reduction total")
                 require(pp_bytes[i,"intra_node"]==40*32768 and pp_bytes[i,"inter_node"]==39*32768,"PP rack mapping")
             if tsp and not llama:
-                require({p: n for (s, p), n in reductions.items() if s == i} == {4: 4, 8: 24, 16: 4},
+                require({p: n for (s, p), n in reductions.items() if s == i} ==
+                        ({8: 40} if rack_aligned else {4: 4, 8: 24, 16: 4}),
                         "seven-group backbone reductions")
                 require([counts[i,k] for k in ("ep_dispatch","ep_return","moe_output_broadcast")]==[36,36,4],
                         "expert delivery counts")
@@ -455,6 +470,12 @@ def audit(folder, arch, model, scope):
                 and minimum["upper"] is None and minimum["global_minimum"] is None
                 and summary["minimum_active_chips"] is None,
                 "untimed placement has no verified feasible upper bound")
+    elif rack_aligned:
+        bounds = cap["minimum"]
+        require(bounds["lower"] <= bounds["upper"] <= chips and
+                summary["minimum_active_chips"] == bounds["global_minimum"] and
+                (bounds["global_minimum"] is None or bounds["global_minimum"] == bounds["lower"] == bounds["upper"]),
+                "reported minimum is independent of the selected 256-chip placement")
     else:
         audit_minimum(cap, summary, compute, chips)
     return dict(status="passed" if timed else "missing_parameters", system_sha256=sha(case_dir/"system.json"),

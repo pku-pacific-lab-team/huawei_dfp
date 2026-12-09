@@ -96,7 +96,7 @@ python -m unittest tests.models.test_backbone tests.models.test_software_tiles t
 `python scripts/run_models.py --system --backbone --output-dir results/issue5/system-energy` 对四种架构和两种模型的预设切片输出系统时延与能耗。去掉 `--backbone` 可运行整模。计算部分使用同一请求的计算报告，通信部分按 Issue #6 的物理回放计费。[Issue #6 合并记录](https://github.com/pku-pacific-lab-team/huawei_dfp/pull/10)
 
 - DeepSeek 的四种架构都将每个 batch 项在同一计算单元上的 query heads 作为一个 GEMM 的 M 行，共享该项的 latent/position KV 装载。这应用于 content score、position score 和 PV。TPU 按 TensorCore 的 CMEM/VMEM 调度，Ascend 按 AI Core 的 L2/L1/L0 调度，TSP/CIM-TSP 按半片调度。各 batch 项的 KV、各 head 的专用投影权重及跨半片的部分和归约按各自数据计数。
-- 对多步 LLaMA 请求，两种架构均保留活动与预取两套权重 bank。CIM 的剩余 context 平均分给同片各层，每层固定 `ffn.gate` 在各 Cluster domain 最先访问的 K/N tile。首步的 LW 填充这些槽，后续 step 可从驻留槽启动，其他 GEMM 的替换范围限定在未保留的槽。TSP 的两套 bank 用于活动和预取；如果同片层数超出 CIM 余量，当前规则无法为每层分配固定槽。报告的 `ffn.gate.weight_residency` 记录保留槽数、每域固定 tile 数和冷启动状态。
+- TSP-CIM 执行多步 LLaMA 或单片 FFN 时，每次 GEMM 从空的阵列权重上下文开始计时和计费。四个权重槽在本次 GEMM 内参与轮换和复用，下一 Decode 步的 gate 重新从片上 MEM 装载权重。层权重与 KV 缓存仍计入各芯片的容量。
 
 - `system.json` 的 `energy` 记录整次请求的芯片计算与通信小计、总 J、J/token 和平均建模功率。token 数为 `batch × decode_steps`，功率用本次系统时延归一化。缺少时延时仍可输出能耗小计，功率为 `null`。`summary.csv` 汇总同一组数值和覆盖状态。
 - `energy.communication` 分列逐链路类型能耗、通信端点、转发存储和归约。端点按发送端读、接收端写各一次，归约按每次 INT32 ADD 读两个操作数和写一个结果。Ascend/TPU 采用 HBM、TSP/CIM-TSP 采用 MEM 作为端点和归约存储的代理。TSP/CIM-TSP 的每个中转点另计一次 MEM 写和读，归约计算复用 Vector/VXM 系数。存储和归约使用仓库冻结的架构系数，按有效载荷计费。`action_counts.energy_joules` 对应通信小计。

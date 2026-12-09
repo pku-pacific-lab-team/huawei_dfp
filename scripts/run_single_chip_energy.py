@@ -84,7 +84,7 @@ def main(argv=None):
     parser.add_argument("--batches", type=int, nargs="+", default=[1, 8, 32],
                         help="Batch sizes to evaluate (default: 1 8 32)")
     parser.add_argument("--decode-steps", type=int, default=1,
-                        help="Number of decode steps (default: 1; >1 enables CIM gate weight pinning)")
+                        help="Number of FFN invocations, each starting with empty CIM weight contexts (default: 1)")
     parser.add_argument("--include-norm-residual", action="store_true",
                         help="Wrap the SwiGLU FFN with RMSNorm and Residual add")
     add_auto_tile_argument(parser)

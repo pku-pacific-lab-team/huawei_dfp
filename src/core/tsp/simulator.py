@@ -209,6 +209,7 @@ class TSPSimulator:
                 transfers.append((write_offset - cw, cw,
                                   {"mem_write": 4*np, "stream_to_mxm": out_stream}))
                 tiles.append({"mxm_issue_interval": ii_mxm, "row_transfers": transfers,
+                    "arithmetic_cycles": v["mxm_first_cycles"] + add_first + (m-1)*max(ii_mxm, ii_add),
                     "offset_mkn": [ms, ks, ns], "shape_mkn": [m, k, n], "rows": m,
                     "acc_offset": acc_offset, "psum_read_offset": psum_read_offset,
                     "first_write_offset": write_offset, "write_service_cycles": cw,
@@ -271,6 +272,8 @@ class TSPSimulator:
             result["schedule"] = scheduled.pop("schedule")
             elapsed_stages = scheduled.pop("elapsed_stages")
             result["timing"].update(scheduled)
+            result["timing"]["arithmetic_cycles"] = sum(t["arithmetic_cycles"] for t in tiles)
+            result["timing"]["control_cycles"] = elapsed_stages["install"] + elapsed_stages["output_interlock"]
             attach_timing_breakdowns(result["timing"], elapsed=elapsed_stages)
             result["timing"].update(model="single_hem_rolling_iw_writeback_v4", parameters=parameters, derived_services=derived_services,
                 proxy_parameters=proxies,

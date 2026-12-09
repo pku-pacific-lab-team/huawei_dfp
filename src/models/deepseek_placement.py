@@ -74,12 +74,24 @@ def compact_tsp_stages(c, *, backbone=False):
     return stages
 
 
+def rack_aligned_tsp_stages(c):
+    """One rack per MoE layer: one attention node and seven expert nodes."""
+    owners = [expert % 7 for expert in range(c["n_routed_experts"])]
+    stages = []
+    for index, layer in enumerate(simulated_layers(c, backbone=True)):
+        chips = list(range(index * 64, (index + 1) * 64))
+        stages.append(dict(layers=[layer, layer + 1], chips=chips, attention_chips=chips[:8],
+                           expert_groups=[chips[start:start + 8] for start in range(8, 64, 8)],
+                           expert_owners=owners.copy(), shared_group=6))
+    return stages
+
+
 def recommended_stages(c, arch, *, backbone=False):
     layers = simulated_layers(c, backbone)
     if arch not in ("tsp", "tsp_cim"):
         return uniform_stages(c, arch, pp=(len(layers) + 1) // 2, tp=1, ep=1, etp=1, backbone=backbone)
     if backbone:
-        return compact_tsp_stages(c, backbone=True)
+        return rack_aligned_tsp_stages(c)
 
     dense_layers = c["first_k_dense_replace"]
     # Group zero shares the router chip with one routed expert and the shared expert.

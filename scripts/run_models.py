@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.models.chip import load_hardware
-from src.models.config import DecodeRequest
+from src.models.config import DecodeRequest, load_model
+from src.models.deepseek_placement import compact_tsp_stages
 from src.models.deepseek_model import run_deepseek_model
 from src.models.llama_model import run_llama_model
 from src.runtime.model_chart import refresh_cycle_chart, ARCHITECTURES, MODELS, report_filename
@@ -58,7 +59,7 @@ def system_matrix(args):
         if not isinstance(plan_stages, list):
             raise ValueError("Expected a JSON list of PP stages in --plan")
     has_uniform = any(v is not None for v in (args.pp, args.tp, args.ep, args.etp))
-    custom_placement = args.placement_profile != "min_chips" or bool(args.plan) or has_uniform
+    custom_placement = args.placement_profile == "high_compute" or bool(args.plan) or has_uniform
     search_budget = (args.search_budget if args.search_budget is not None
                      else (0 if args.latency_only or custom_placement else 4))
     auto_tile = args.auto_tile is not False
@@ -79,7 +80,7 @@ def system_matrix(args):
                             pair = legacy
                 else:
                     pair = work / "inputs" / filename
-                    request = DecodeRequest.for_model(model, batch=1, sequence_length=None, decode_steps=2)
+                    request = DecodeRequest.for_model(model, args.batch or 1, args.sequence_length, args.decode_steps or 2)
                     sim_kwargs = dict(backbone=args.backbone, auto_tile=auto_tile)
                     if plan_stages is not None:
                         sim_kwargs["stages"] = plan_stages
@@ -87,6 +88,9 @@ def system_matrix(args):
                         sim_kwargs.update(pp=args.pp, tp=args.tp)
                         if model == "deepseek_r1":
                             sim_kwargs.update(ep=args.ep, etp=args.etp)
+                    elif (args.placement_profile == "min_chips" and args.backbone and model == "deepseek_r1"
+                          and arch in ("tsp", "tsp_cim")):
+                        sim_kwargs["stages"] = compact_tsp_stages(load_model(model), backbone=True)
                     elif args.placement_profile == "high_compute":
                         sim_kwargs["stages"] = high_compute_stages(model, arch, backbone=args.backbone)
                     else:
@@ -103,7 +107,7 @@ def system_matrix(args):
                 if args.latency_only and row["system_us_per_step"] is not None:
                     print(f"{arch} | {model} | chips={row['active_chips']} | "
                           f"comp={row['compute_us_per_step']:.2f} us | comm+={row['added_us_per_step']:.2f} us | "
-                          f"sys={row['system_us_per_step']:.2f} us ({row['steps_per_second']:.1f} tok/s)", flush=True)
+                          f"sys={row['system_us_per_step']:.2f} us ({row['steps_per_second']:.1f} steps/s)", flush=True)
                 else:
                     print(f"{arch} | {model} | {row['system_us_per_step']} us/step", flush=True)
         summarize(work, rows)
@@ -127,9 +131,12 @@ def main(argv=None):
     parser.add_argument("--arch", choices=ARCHITECTURES)
     parser.add_argument("--model", choices=MODELS)
     parser.add_argument("--config-dir", type=Path, default=CONFIG_DIR)
+    parser.add_argument("--batch", type=int)
+    parser.add_argument("--sequence-length", type=int)
+    parser.add_argument("--decode-steps", type=int)
     parser.add_argument("--mapping", type=Path, help="Single-case JSON object mapping rank IDs to slots")
-    parser.add_argument("--placement-profile", choices=PLACEMENT_PROFILES, default="min_chips",
-                        help="Placement strategy: min_chips (default) or high_compute (64-chip single-domain Ascend/TPU)")
+    parser.add_argument("--placement-profile", choices=PLACEMENT_PROFILES,
+                        help="Default uses model presets; min_chips selects the compact placement, high_compute uses 64-chip Ascend/TPU")
     parser.add_argument("--plan", type=Path, help="Single-case JSON list of PP stages with layers and chip IDs")
     parser.add_argument("--pp", type=int, help="Uniform pipeline-parallel degree (single-case override)")
     parser.add_argument("--tp", type=int, help="Uniform tensor-parallel degree (single-case override)")
@@ -141,8 +148,14 @@ def main(argv=None):
     parser.add_argument("--search-budget", type=int, default=None, help="Maximum alternate capacity trials per case")
     parser.add_argument("--input-dir", type=Path, help="Reuse existing pairs of Issue #4 timing reports")
     args = parser.parse_args(argv)
+    request_options = (args.batch, args.sequence_length, args.decode_steps)
+    if any(v is not None for v in request_options):
+        if not args.system or args.input_dir:
+            parser.error("Request overrides require --system with freshly generated inputs")
+        if any(v is not None and v < 1 for v in request_options):
+            parser.error("Request parameters must be positive")
     has_uniform = any(v is not None for v in (args.pp, args.tp, args.ep, args.etp))
-    has_placement_override = args.placement_profile != "min_chips" or bool(args.plan) or has_uniform
+    has_placement_override = args.placement_profile == "high_compute" or bool(args.plan) or has_uniform
     if args.plot_system is not None:
         if (args.backbone or args.arch or args.model or args.auto_tile is not None or args.input_dir or args.mapping
                 or args.chip_budget is not None or has_placement_override or args.latency_only):
@@ -165,7 +178,7 @@ def main(argv=None):
             parser.error("Use either --plan or uniform parallelism options (--pp/--tp/--ep/--etp)")
         if (args.plan or has_uniform) and not (args.arch and args.model):
             parser.error("--plan and --pp/--tp/--ep/--etp require one --arch and --model")
-        if (args.plan or has_uniform) and args.placement_profile != "min_chips":
+        if (args.plan or has_uniform) and args.placement_profile == "high_compute":
             parser.error("Cannot combine --placement-profile with --plan or --pp/--tp/--ep/--etp")
         if args.input_dir and has_placement_override:
             parser.error("Placement overrides cannot be combined with --input-dir")

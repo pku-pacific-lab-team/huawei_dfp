@@ -37,6 +37,8 @@ class LocalCost:
     private: dict
     macs: int = 0
     tile_details: dict | None = None
+    arithmetic_cycles: int = 0
+    control_cycles: int = 0
 
 
 @dataclass(frozen=True)
@@ -115,7 +117,8 @@ class DecoderKernels:
 
     def _cost(self, result, scratch=0, macs=0):
         private = {k: v for k, v in result.resource_requirements.items() if k not in ("mem", "hbm")}
-        return LocalCost(result.cycle_count, result.action_ledger.counts_dict(), scratch, private, macs)
+        return LocalCost(result.cycle_count, result.action_ledger.counts_dict(), scratch, private, macs,
+                         arithmetic_cycles=result.arithmetic_cycles, control_cycles=result.control_cycles)
 
     def _kernel(self, kind, *dims, tile=None, weight_residency=None):
         arch, spec, mode = self.arch, self.spec, self.mode
@@ -251,7 +254,7 @@ class DecoderKernels:
         for action in (("fp32_add",) if kind == "rmsnorm" else ("fp32_max", "fp32_add")):
             schedule.group("merge_" + action)
             schedule.step("merge", [("local", 1), ("peer", 1)], [("state", 1)], action, 1, reduction=True)
-        counts, cycles = {}, Counter()
+        counts, cycles, active, control = {}, Counter(), Counter(), Counter()
         for group in schedule.groups:
             phase = group["phase"]
             amounts = counts.setdefault(phase, Counter())
@@ -259,7 +262,10 @@ class DecoderKernels:
                 repeats = group["repetitions_per_row"]
                 amounts.update({k: v*repeats for k, v in stage["counts_per_execution"].items()})
                 if self.mode == "timing":
-                    cycles[phase] += repeats * sum(stage["cycles_per_execution"].values())
+                    times = stage["cycles_per_execution"]
+                    cycles[phase] += repeats * sum(times.values())
+                    active[phase] += repeats * times.get("compute", 0)
+                    control[phase] += repeats * times.get("reduction_dependency", 0)
         private = memory_requirements(path.memory)
         private.pop("hbm", None)
         private.pop("mem", None)
@@ -278,5 +284,6 @@ class DecoderKernels:
                     category = "nonlinear" if key in ("fp32_exp", "fp32_rcp", "fp32_rsqrt") else "vector"
                 actions[key] = dict(component=component, name=name, category=category, basis=basis,
                                     unit=unit, count=value, dtype="FP32", role="action", status="available")
-            phases[phase] = LocalCost(cycles[phase] if self.mode == "timing" else None, actions, scratch, private)
+            phases[phase] = LocalCost(cycles[phase] if self.mode == "timing" else None, actions, scratch, private,
+                                      arithmetic_cycles=active[phase], control_cycles=control[phase])
         return phases
