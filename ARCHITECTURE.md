@@ -1,6 +1,6 @@
 # 仿真架构、参数与评估口径
 
-本工程在 12 nm、1 GHz、INT8 条件下评估四种架构。本页说明模型的运行机制、参数依据与报告口径。[中文评估报告](deliverables/phase2/CIM-TSP存算架构系统性评估报告.md)给出实验配置和结果。[复现说明](README.md)列出运行命令与输出位置。[来源核验](#source-audit)及[参数台账](calibration/parameter_source_audit.json)记录原始硬件依据与评估配置的换算。
+本工程在 12 nm、1 GHz、INT8 条件下评估四种架构。本页说明模型的运行机制、参数依据与报告口径。[图表数据](deliverables/phase2/)给出实验配置、逐点结果和报告配图。[复现说明](README.md)列出运行命令与输出位置。[来源核验](#source-audit)及[参数台账](calibration/parameter_source_audit.json)记录原始硬件依据与评估配置的换算。
 
 - [整模 Decode 与逐片建模（Issue #4）](#decode-models)
 - [系统级互联与容量（Issue #6）](#system-interconnect)
@@ -66,7 +66,7 @@ TSP 的 C2C 服务假设每个半片可提供一个 MEM slice 的方向带宽，
 
 ### 如何核对结果与部署余量
 
-两套逐点数据记录工作点的容量状态。成功点提供时延与存储峰值利用率，容量超限点记录所需字节与本地约束。代表点还提供沿关键路径累加的算子和通信耗时。DeepSeek 样本记录场景、种子及专家分派的 SHA-256 校验值，完整分派由路由生成器重建。[64 片逐点数据](deliverables/phase2/figures/figure-data.json) · [8 片逐点数据](deliverables/phase2/figures-8chip/figure-data.json) · [路由生成器](src/system/spread.py)
+两套逐点数据记录工作点的容量状态。成功点提供时延与存储峰值利用率，容量超限点记录所需字节与本地约束。代表点还提供沿关键路径累加的算子和通信耗时。DeepSeek 样本记录场景、种子及专家分派的 SHA-256 校验值，完整分派由路由生成器重建。[64 片逐点数据](deliverables/phase2/figure-data-64.json) · [8 片逐点数据](deliverables/phase2/figure-data-8.json) · [路由生成器](src/system/spread.py)
 
 <a id="full-resident-minimum"></a>
 <a id="deepseek-resident-minimum"></a>
@@ -1684,7 +1684,7 @@ CIM-TSP 与 Macro Python API 统一引用 schema 2 的 [cim_macro.json](configs/
 
 同一配置的可选字段 `area_efficiency_reference` 保存文献实测的工艺、输入与权重位宽、参考频率、Macro 面效和出处。仿真器将参考面效乘以参考与目标位宽乘积之比，再乘以目标与参考频率之比。位宽折算采用乘积反比近似，频率外推假设相同工艺下的面积与每周期吞吐保持不变。CIM-TSP 的原生结果在 `area.macro_estimate` 给出输入、公式与结果，完整 Cluster 和整片的物理面积仍需另行建模。
 
-在工程根目录运行 `python scripts/phase2_ae.py` 可从该配置和已保存的工作负载数据刷新交付件三表 6。需要同时更新现有 Word 交付件时，可追加 `--docx "交付件的完整路径.docx"`。
+在工程根目录运行 `python scripts/plot_phase2.py` 可从当前硬件配置和扫描、能耗结果重算表6-1。两份逐点 JSON 的 `sow_macro_ae` 包含折算依据，[表格数据](deliverables/phase2/table-data.json)保存最终两行。
 
 设计来源与冻结版本见 [CIM 来源表](#cim-sources)。Macro 几何依据方案详稿 §3.1、§3.5，32 B 写组织依据最终 LW 设计 §3.3.4；已逐项核对原文。
 
@@ -1907,7 +1907,7 @@ CIM 硬件从 schema 2 升至 3，删除 `physical_sram_bytes`、`additional_loc
 
 ### 目录与运行入口
 
-`src/hardware/` 校验硬件规格，`src/core/` 估算片内算子的周期与动作计数，`src/models/` 展开工作负载，`src/system/` 放置模型并回放通信。交付包的四个运行入口位于 `scripts/`。扫参与能耗中间结果写入 `results/phase2/`。绘图脚本在 `deliverables/phase2/` 下生成两套图表摘要，表 6 工具复用已有数据更新 Macro 面效。
+`src/hardware/` 校验硬件规格，`src/core/` 估算片内算子的周期与动作计数，`src/models/` 展开工作负载，`src/system/` 放置模型并回放通信。交付包的三个运行入口位于 `scripts/`。扫参与能耗中间结果写入 `results/phase2/`。绘图脚本在 `deliverables/phase2/` 汇总正文与附录的逐点数据、六张表的数据和六张配图。
 JSON schema 各自版本化：Ascend 硬件/报告为 9/12，TPU 为 12/14，TSP 为 9/10，CIM-TSP 为 7/10；共享 Macro profile 仍为 2。以当前配置字段及归档迁移说明为准。
 
 参数来源台账绑定配置版本。修改参数、来源或作用域后，应重新核验并生成报告；旧报告不自动继承新的核验结论。

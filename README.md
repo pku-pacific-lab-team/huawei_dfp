@@ -1,14 +1,19 @@
 # CIM-TSP 存算架构系统性评估
 
-本工程复现第二阶段交付件三中的 LLaMA3-70B 和 DeepSeek-R1 评估。正式报告正文采用 Ascend、TPU 各 64 片，附录采用各 8 片。两种部署共用 TSP、CIM-TSP 的时延数据和单片 FFN 能耗。报告、逐点数据和运行参数见[中文成稿](deliverables/phase2/CIM-TSP存算架构系统性评估报告.md)、[64 片逐点数据](deliverables/phase2/figures/figure-data.json)、[8 片逐点数据](deliverables/phase2/figures-8chip/figure-data.json)和[仿真架构说明](ARCHITECTURE.md)。
+本工程复现第二阶段交付件三中的 LLaMA3-70B 和 DeepSeek-R1 评估。正文采用 Ascend、TPU 各 64 片，附录采用各 8 片。两种部署共用 TSP、CIM-TSP 的时延数据和单片 FFN 能耗。工程提供[六张报告原图与逐点数据](deliverables/phase2/)、[六张表的列名和逐格数据](deliverables/phase2/table-data.json)和[仿真架构说明](ARCHITECTURE.md)。
 
-## 从头复现
+## 用交付数据重绘
 
-在工程根目录使用 Python 3.12 和 PowerShell。安装绘图依赖，系统字体使用 Microsoft YaHei、Noto Sans CJK SC 或 SimHei。
+在工程根目录安装依赖后，运行以下命令便可从随附的两份 JSON 重建六张图和六张表的数据。默认输出到 `deliverables/phase2/`。如需保留原件供比对，追加 `--output-dir results/phase2/redrawn`。交付原图使用 Microsoft YaHei 字体。
 
 ```powershell
 python -m pip install -r requirements.txt
+python scripts/plot_phase2.py --from-data
 ```
+
+## 从头复现
+
+以下命令使用 Python 3.12 和 PowerShell，依赖安装步骤同上。绘图支持 Microsoft YaHei、Noto Sans CJK SC 或 SimHei。
 
 以下命令生成两个部署版本的时延扫描与关键路径分解。TSP 和 CIM-TSP 在两个版本中共用结果，只运行一次。
 
@@ -34,10 +39,7 @@ foreach ($workload in 'llama3_8b_ffn', 'deepseek_r1_expert_ffn') {
     python scripts/run_single_chip_energy.py --workload $workload --batches 1 8 32 64
     if ($LASTEXITCODE -ne 0) { throw "单片能耗计算失败：$workload" }
 }
-foreach ($chips in 64, 8) {
-    python scripts/plot_phase2.py --ascend-tpu-chips $chips
-    if ($LASTEXITCODE -ne 0) { throw "绘图失败：$chips" }
-}
+python scripts/plot_phase2.py
 ```
 
 ## 输出位置
@@ -46,8 +48,8 @@ foreach ($chips in 64, 8) {
 | --- | --- |
 | 扫描点、容量状态和代表点分解 | `results/phase2/cases/`、`results/phase2/cases-8chip/` |
 | 单片 FFN 逐点结果及 JSON、CSV 汇总 | `results/phase2/energy/<负载名>/` |
-| 两版逐点数据、配图和复现说明 | `deliverables/phase2/figures/`、`deliverables/phase2/figures-8chip/` |
-| 64 片和 8 片自动生成的图表摘要 | `deliverables/phase2/dfp-system-evaluation.md`、`deliverables/phase2/dfp-system-evaluation-8chip.md`。重绘时覆盖这两份摘要。正式报告见页首的中文成稿。 |
-| 中文成稿的架构图和五张结果图 | `deliverables/phase2/report-figures/`。64 片绘图命令同时生成图1-1，五张结果排版图随成稿提供。 |
+| 正文和附录的扫描、关键路径、能耗分项及指标依据 | [64 片逐点数据](deliverables/phase2/figure-data-64.json)、[8 片逐点数据](deliverables/phase2/figure-data-8.json) |
+| 表2-1、2-2、2-3、5-1、6-1、A-1 | [表格数据](deliverables/phase2/table-data.json)，按表号索引，保留成稿中的单位和显示精度 |
+| 图1-1、3-1、4-1、5-1、A-1、A-2 | [配图目录](deliverables/phase2/)中的六张 PNG，依次为架构图、64 片时延、64 片分解、单片 FFN 能耗、8 片时延和 8 片分解 |
 
-仅更新表 6 的 Macro 面效时，运行 `python scripts/phase2_ae.py`。该命令复用已保存的逐点数据。回归测试命令为 `python -m unittest discover -s tests -t .`。
+回归测试命令为 `python -m unittest discover -s tests -t .`。
