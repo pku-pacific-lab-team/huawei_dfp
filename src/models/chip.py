@@ -3,7 +3,7 @@ from ..runtime.backends import BACKENDS, get_backend
 from ..utils.ascend_config import AscendConfigLoader
 from ..utils.tpu_config import TPUConfigLoader
 from ..utils.tsp_config import TSPConfigLoader
-from ..utils.tsp_cim_config import TSPCIMConfigLoader
+from ..utils.cim_tsp_config import TSPCIMConfigLoader
 
 
 def load_hardware(architecture):
@@ -13,7 +13,7 @@ def load_hardware(architecture):
         return AscendConfigLoader().load_hardware()
     if architecture == "tpu":
         return TPUConfigLoader().load_hardware()
-    loader = TSPCIMConfigLoader() if architecture == "tsp_cim" else TSPConfigLoader()
+    loader = TSPCIMConfigLoader() if architecture == "cim_tsp" else TSPConfigLoader()
     return loader.create_tsp_spec(loader.load_hardware_config())
 
 
@@ -32,7 +32,7 @@ def chip_resources(architecture, spec):
                  for name in ("hbm", "cmem_read", "cmem_write")}
     else:
         unit = "hemisphere"
-        native = spec.native_reference_spec if architecture == "tsp_cim" else spec
+        native = spec.native_reference_spec if architecture == "cim_tsp" else spec
         units = native.n_hemispheres
         rates = {}
         for direction in ("read", "write"):

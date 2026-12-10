@@ -12,7 +12,7 @@ from .vector_resources import ascend_services, tpu_services, resident_services
 
 def make_path(arch, spec, execution, mode, live_bytes, capacity, allocation, tile_elements, transfer_size):
     resident, timed = allocation is not None, mode == "timing"
-    native = spec.native_reference_spec if arch == "tsp_cim" else spec
+    native = spec.native_reference_spec if arch == "cim_tsp" else spec
     if live_bytes > capacity:
         raise ValueError("unsupported_capacity: preallocated KV Cache and inputs exceed storage")
     if resident:

@@ -9,7 +9,7 @@ from pathlib import Path
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "configs" / "system"
 CONFIGS = {"ascend": "ascend910_hccs", "tpu": "tpu_v4_ici", "tsp": "tsp_dragonfly",
-           "tsp_cim": "tsp_dragonfly"}
+           "cim_tsp": "tsp_dragonfly"}
 
 # Groq ISCA 2022, Fig. 11. Also used for older external TSP configuration files.
 TSP_VECTOR_BYTES = 320
@@ -22,7 +22,7 @@ def digest(value):
 
 def load_config(arch, folder=CONFIG_DIR):
     config = json.loads((folder / (CONFIGS[arch] + ".json")).read_bytes())
-    if config["family"] != ("tsp" if arch == "tsp_cim" else arch):
+    if config["family"] != ("tsp" if arch == "cim_tsp" else arch):
         raise ValueError("Fabric family does not match architecture")
     # Old external configuration files inherit new mechanisms, preserving their
     # explicitly supplied timing parameters and topology settings.

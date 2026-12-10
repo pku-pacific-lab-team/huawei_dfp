@@ -7,7 +7,7 @@ from functools import lru_cache
 from ..core import block_elementwise, block_embedding, block_rope
 from ..core.composite import RowSchedule, rmsnorm, softmax
 from ..core.kv_cache import make_path as cache_path, simulate as cache_kernel, simulate_payloads
-from ..core.tsp_cim.hemisphere import CIMWeightResidency
+from ..core.cim_tsp.hemisphere import CIMWeightResidency
 from ..core.vector import tile_groups
 from ..core.vector_resources import resident_allocation
 from ..hardware.blocks import load_block_execution
@@ -37,6 +37,8 @@ class LocalCost:
     private: dict
     macs: int = 0
     tile_details: dict | None = None
+    arithmetic_cycles: int = 0
+    control_cycles: int = 0
 
 
 @dataclass(frozen=True)
@@ -66,11 +68,11 @@ class DecoderKernels:
         self.backend = get_backend(arch, spec)
         self.execution = load_vector_execution(arch, config_dir=config_dir)
         self.block = load_block_execution(config_dir=config_dir)
-        self.resident = arch in ("tsp", "tsp_cim")
+        self.resident = arch in ("tsp", "cim_tsp")
         self.allocation = None
         self.stripe = 1
         if self.resident:
-            native = spec.native_reference_spec if arch == "tsp_cim" else spec
+            native = spec.native_reference_spec if arch == "cim_tsp" else spec
             self.allocation = resident_allocation(native, None, None, 0, 0, label="Decoder")
             self.stripe = len(self.allocation.slices)
             self.capacity = native.mem_slice_capacity_bytes * self.stripe
@@ -115,7 +117,8 @@ class DecoderKernels:
 
     def _cost(self, result, scratch=0, macs=0):
         private = {k: v for k, v in result.resource_requirements.items() if k not in ("mem", "hbm")}
-        return LocalCost(result.cycle_count, result.action_ledger.counts_dict(), scratch, private, macs)
+        return LocalCost(result.cycle_count, result.action_ledger.counts_dict(), scratch, private, macs,
+                         arithmetic_cycles=result.arithmetic_cycles, control_cycles=result.control_cycles)
 
     def _kernel(self, kind, *dims, tile=None, weight_residency=None):
         arch, spec, mode = self.arch, self.spec, self.mode
@@ -125,7 +128,7 @@ class DecoderKernels:
             if isinstance(tile, TPUGemmChoice):
                 policy = dict(tile=tile.mkn, **tile.cmem_options())
             elif tile is not None:
-                policy = {"tile_m": tile[0]} if arch == "tsp_cim" else {"tile": tile}
+                policy = {"tile_m": tile[0]} if arch == "cim_tsp" else {"tile": tile}
             if arch == "tsp":
                 policy["report_weight_buffer"] = True
             if weight_residency is not None:
@@ -251,7 +254,7 @@ class DecoderKernels:
         for action in (("fp32_add",) if kind == "rmsnorm" else ("fp32_max", "fp32_add")):
             schedule.group("merge_" + action)
             schedule.step("merge", [("local", 1), ("peer", 1)], [("state", 1)], action, 1, reduction=True)
-        counts, cycles = {}, Counter()
+        counts, cycles, active, control = {}, Counter(), Counter(), Counter()
         for group in schedule.groups:
             phase = group["phase"]
             amounts = counts.setdefault(phase, Counter())
@@ -259,7 +262,10 @@ class DecoderKernels:
                 repeats = group["repetitions_per_row"]
                 amounts.update({k: v*repeats for k, v in stage["counts_per_execution"].items()})
                 if self.mode == "timing":
-                    cycles[phase] += repeats * sum(stage["cycles_per_execution"].values())
+                    times = stage["cycles_per_execution"]
+                    cycles[phase] += repeats * sum(times.values())
+                    active[phase] += repeats * times.get("compute", 0)
+                    control[phase] += repeats * times.get("reduction_dependency", 0)
         private = memory_requirements(path.memory)
         private.pop("hbm", None)
         private.pop("mem", None)
@@ -278,5 +284,6 @@ class DecoderKernels:
                     category = "nonlinear" if key in ("fp32_exp", "fp32_rcp", "fp32_rsqrt") else "vector"
                 actions[key] = dict(component=component, name=name, category=category, basis=basis,
                                     unit=unit, count=value, dtype="FP32", role="action", status="available")
-            phases[phase] = LocalCost(cycles[phase] if self.mode == "timing" else None, actions, scratch, private)
+            phases[phase] = LocalCost(cycles[phase] if self.mode == "timing" else None, actions, scratch, private,
+                                      arithmetic_cycles=active[phase], control_cycles=control[phase])
         return phases

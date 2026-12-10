@@ -31,7 +31,7 @@ def make_workspace_path(arch, spec, execution, mode, live_bytes, capacity, alloc
     """Shared architectural services with caller-declared, disjoint tile slots."""
     timed = mode == "timing"
     resident = allocation is not None
-    native = spec.native_reference_spec if arch == "tsp_cim" else spec
+    native = spec.native_reference_spec if arch == "cim_tsp" else spec
     if resident:
         local = None
         # Scratch is one byte-striped pool, with disjoint logical subranges.

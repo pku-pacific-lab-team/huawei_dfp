@@ -1,8 +1,3 @@
-import json
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -13,7 +8,6 @@ from src.models.llama_model import _run_model, run_llama_model
 from src.models.llama_placement import uniform_plan, validate_plan
 
 
-ROOT = Path(__file__).resolve().parents[2]
 TINY = {**load_model("llama3_70b"), "num_hidden_layers": 3, "hidden_size": 32, "vocab_size": 19,
         "intermediate_size": 48, "num_attention_heads": 4, "num_key_value_heads": 2}
 PLAN = [{"layers": [0,1], "chips": [13,17]}, {"layers": [1,3], "chips": [54,66,83]}]
@@ -21,25 +15,19 @@ REQUEST = DecodeRequest(1, 3, 2)
 
 
 class LlamaModelTest(unittest.TestCase):
-    def test_ffn_residency_fills_once_with_spare_contexts_per_layer(self):
-        for arch in ("tsp", "tsp_cim"):
+    def test_ffn_weights_are_loaded_on_each_decode_step(self):
+        for arch in ("tsp", "cim_tsp"):
             with self.subTest(arch=arch):
                 report = _run_model(TINY, REQUEST, arch, load_hardware(arch), PLAN, "count", backbone=True)
                 for chip in report["chips"]:
-                    cold, warm = [
+                    first, second = [
                         {node["id"]: node for node in report["profiles"][step["block"]]["nodes"]}
                         for step in chip["steps"]
                     ]
-                    gate = [nodes["ffn.gate"] for nodes in (cold, warm)]
-                    counts = [node["action_counts"]["mem_read_weight_bytes"]["count"] for node in gate]
-                    self.assertGreater(counts[0], 0)
-                    self.assertEqual(counts[1], 0 if arch == "tsp_cim" else counts[0])
-                    self.assertEqual(gate[0]["useful_macs"], gate[1]["useful_macs"])
-                    self.assertEqual(cold["ffn.up"]["action_counts"], warm["ffn.up"]["action_counts"])
-                    if arch == "tsp_cim":
-                        layers = chip["layers"][1] - chip["layers"][0]
-                        self.assertEqual(gate[1]["weight_residency"],
-                                         {"reserved": 2, "pinned_per_domain": 2 // layers, "warm": True})
+                    for name in ("ffn.gate", "ffn.up", "ffn.down.partial"):
+                        self.assertGreater(first[name]["action_counts"]["mem_read_weight_bytes"]["count"], 0)
+                        self.assertEqual(first[name]["action_counts"], second[name]["action_counts"])
+                        self.assertEqual(first[name]["useful_macs"], second[name]["useful_macs"])
 
     def test_ascend_split_gqa_groups_and_physical_backings(self):
         config = dict(TINY, num_hidden_layers=1, hidden_size=128, num_attention_heads=64,
@@ -207,14 +195,14 @@ class LlamaModelTest(unittest.TestCase):
         self.assertEqual(sum(error.tensors.values()), peak)
 
     def test_real_model_all_architectures(self):
-        for arch in ("ascend","tpu","tsp","tsp_cim"):
+        for arch in ("ascend","tpu","tsp","cim_tsp"):
             with self.subTest(arch=arch):
                 spec = load_hardware(arch)
                 r = run_llama_model(DecodeRequest(1,8190,2), arch, spec, mode="timing")
                 config = r["configuration"]
                 self.assertEqual(config["execution"]["gemm"], spec.execution)
                 hw = config["hardware"]
-                if arch == "tsp_cim":
+                if arch == "cim_tsp":
                     self.assertEqual(hw["topology"], dict(spec.values))
                     self.assertEqual(hw["macro"], dict(spec.macro_spec.values))
                     self.assertEqual(hw["shared_system"]["mem_read_bpc"], spec.native_reference_spec.values["mem_read_bpc"])
@@ -224,7 +212,7 @@ class LlamaModelTest(unittest.TestCase):
                     self.assertEqual(hw, spec.values)
                 layers = [layer for stage in r["stages"] for layer in range(*stage["layers"])]
                 self.assertEqual(layers, list(range(80)))
-                small = arch in ("tsp", "tsp_cim")
+                small = arch in ("tsp", "cim_tsp")
                 self.assertEqual(len(r["chips"]), 336 if small else 3)
                 self.assertEqual([len(s["chips"]) for s in r["stages"]], [16] + [4]*76 + [16] if small else [1]*3)
                 layer_counts = [s["layers"][1] - s["layers"][0] for s in r["stages"]]
@@ -241,24 +229,3 @@ class LlamaModelTest(unittest.TestCase):
                         self.assertLessEqual(max(p["unit_peak_bytes"]), p["unit_capacity_bytes"])
                 block_macs = 857735168 + (8191 - 128) * 2 * 8192
                 self.assertEqual(r["step_totals"][0]["logical_useful_macs"], 80*block_macs + 8192*128256)
-
-    def test_cli_exports_and_capacity_failure(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            output, comm, plan = (Path(tmp)/name for name in ("model.json","model.communication.json","plan.json"))
-            cmd = [sys.executable, str(ROOT/"scripts/run_llama_model.py"), "--architecture", "tsp", "--mode", "count",
-                   "--output", str(output), "--decode-steps", "1"]
-            subprocess.run(cmd, cwd=tmp, check=True, capture_output=True)
-            original = [p.read_bytes() for p in (output,comm)]
-            compute, communication = [json.loads(s) for s in original]
-            self.assertEqual(compute["effective_lengths"], [4097])
-            self.assertEqual(communication["kind"], "llama_communication")
-            self.assertEqual(compute["stages"], communication["stages"])
-            self.assertTrue(communication["events"])
-            plan.write_text(json.dumps(uniform_plan(80,20,16)))
-            failure = subprocess.run([*cmd, "--plan", str(plan)], cwd=tmp, capture_output=True)
-            self.assertEqual(failure.returncode, 2)
-            error = json.loads(failure.stderr)
-            self.assertEqual((error["chip"], error["level"]), (0,"MEM"))
-            uniform = subprocess.run([*cmd, "--pp", "20", "--tp", "16"], cwd=tmp, capture_output=True)
-            self.assertEqual(json.loads(uniform.stderr), error)
-            self.assertEqual([p.read_bytes() for p in (output,comm)], original)

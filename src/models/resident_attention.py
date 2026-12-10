@@ -1,4 +1,4 @@
-"""LLaMA GQA on the two private MEM hemispheres of native TSP and TSP-CIM."""
+"""LLaMA GQA on the two private MEM hemispheres of native TSP and CIM-TSP."""
 from itertools import accumulate, zip_longest
 
 from .block_graph import widths

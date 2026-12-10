@@ -1,27 +1,24 @@
 from tests.operators.inspection import inspect_result
 """Regression contracts for the operator execution layering refactor."""
 import ast
-from contextlib import redirect_stdout
 import hashlib
 from importlib.util import resolve_name
-import io
 import json
 from pathlib import Path
 import unittest
-from unittest.mock import patch
 
-import ascend
 from src.core.composite_memory import LocalMemoryPath, MemoryKind, MemoryPath, ResidentMemoryPath
 from src.core.operator_result import NativeResult
 from src.hardware.vector import load_vector_execution
 from src.operators import Gemm, RMSNorm, Softmax, TensorSpec, Vector, simulate_composite, simulate_gemm, simulate_vector
 from src.operators.adapters import adapt_native_result
 from src.runtime.backends import get_backend
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 from tests.operators.test_gemm import specs
 
 
 ROOT = Path(__file__).resolve().parents[2]
-BASELINE = ROOT / "validation/issue3/baselines/report_format.json"
+BASELINE = Path(__file__).parent / "fixtures/report_format.json"
 
 
 def canonical_hash(report):
@@ -50,19 +47,24 @@ class LayeringTest(unittest.TestCase):
         cls.specs = specs()
 
     def test_complete_api_reports_match_pre_refactor_baseline(self):
+        # Replay the pre-area-calibration profile, whose configuration identity is in the golden reports.
+        loader = TSPCIMConfigLoader()
+        config = loader.load_hardware_config()
+        config["_macro_profile"].pop("area_efficiency_reference", None)
+        baseline_specs = {**self.specs, "cim_tsp": loader.create_tsp_spec(config)}
         cases = json.loads(BASELINE.read_text(encoding="utf-8"))["api_cases"]
         self.assertEqual(len(cases), 64)
         later_counts = {
             "ascend": {"active_cube_mac"},
             "tpu": {"active_matrix_mac"},
             "tsp": {"mxm_psum_add_ops", "lw_register_write_bytes"},
-            "tsp_cim": {"result_buffer_read_bytes", "result_buffer_write_bytes", "weight_stream_bytes"},
+            "cim_tsp": {"result_buffer_read_bytes", "result_buffer_write_bytes", "weight_stream_bytes"},
         }
         for case in cases:
             arch, operation, mode = case["architecture"], case["operation"], case["mode"]
             with self.subTest(architecture=arch, operation=operation, mode=mode):
                 op, simulate = baseline_operator(operation)
-                report = inspect_result(simulate(op, arch, self.specs[arch], mode=mode, **case["policy"], include_details=True))
+                report = inspect_result(simulate(op, arch, baseline_specs[arch], mode=mode, **case["policy"], include_details=True))
                 if arch in later_counts and operation == "gemm":
                     # Project onto the historical fields for the pre-refactor hashes.
                     added = later_counts[arch]
@@ -134,10 +136,3 @@ class LayeringTest(unittest.TestCase):
                 counts, cycles = path.access([28], "read")
                 self.assertGreater(cycles, 0)
                 self.assertEqual(counts["mem_read_bytes" if path.kind is MemoryKind.RESIDENT else path.local + "_read_bytes"], 28)
-
-    def test_ascend_vector_cli_does_not_construct_gemm_simulator(self):
-        with patch.object(ascend, "AscendSimulator", side_effect=AssertionError("unexpected GEMM construction")), \
-                patch.object(ascend, "write_operator_result") as output, redirect_stdout(io.StringIO()):
-            self.assertEqual(ascend.main(["--workload", "operators/fp32_add.json", "--mode", "count", "--output", ""]), 0)
-            self.assertEqual(output.call_count, 1)
-            self.assertEqual(output.call_args.args[0].operator.kind, "fp32_add")

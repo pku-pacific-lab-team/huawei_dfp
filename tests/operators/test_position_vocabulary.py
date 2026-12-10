@@ -113,7 +113,7 @@ class PositionVocabularyTest(unittest.TestCase):
             self.assertEqual(len(node["native_report"]["schedule"]["tile_groups"]), 1)
 
     def test_rope_striped_global_and_temporary_peak(self):
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             r = self.run_block(rope(), arch, mem_slices=[0, 1, 2], streams=2, reserved_bytes=17, tile_elements=4)
             life = r.native_report["memory"]["lifetime_validation"]
             self.assertEqual([s["storage_bytes"] for s in life["steps"]], [582, 624])

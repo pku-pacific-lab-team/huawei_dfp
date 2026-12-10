@@ -14,7 +14,7 @@ PATHS = {"ascend": "hbm_ub_bypass_l2", "tpu": "hbm_vmem_bypass_cmem", "tsp": "re
 
 class VectorExecution:
     def __init__(self, config, architecture):
-        if architecture not in {"ascend", "tpu", "tsp", "tsp_cim"}:
+        if architecture not in {"ascend", "tpu", "tsp", "cim_tsp"}:
             raise ValueError("Unsupported Vector architecture")
         if not isinstance(config, dict) or type(config.get("schema_version")) is not int or config["schema_version"] not in (1, 2):
             raise ValueError("Expected Vector execution schema 1 or 2")
@@ -70,7 +70,7 @@ class VectorExecution:
                     integer=name == "reduction_round_cycles", required=False)
         self.architecture = architecture
         self.config = deepcopy(config)
-        self.policy = deepcopy(config["policies"]["tsp" if architecture == "tsp_cim" else architecture])
+        self.policy = deepcopy(config["policies"]["tsp" if architecture == "cim_tsp" else architecture])
         self.reference_id = config["profile_id"] + ":" + hashlib.sha256(
             json.dumps(config, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
 

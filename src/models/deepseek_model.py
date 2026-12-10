@@ -1,5 +1,7 @@
 """Capacity-first placement and execution of the 61-layer DeepSeek-R1 decoder."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict
 from functools import lru_cache
 from collections import Counter
@@ -18,7 +20,38 @@ from .llama_model import ModelProfiles, resident
 from .projection import _column_ranges
 
 
+_route_profiles = ContextVar("route_profiles", default=None)
+
+
+@contextmanager
+def reuse_route_profiles():
+    """Reuse identical rank profiles within one fixed-request route replay."""
+    token = _route_profiles.set({})
+    try:
+        yield
+    finally:
+        _route_profiles.reset(token)
+
+
 class R1Profiles(ModelProfiles):
+    def execute(self, kernels, *, search_tiles=False):
+        cache = _route_profiles.get()
+        if cache is None:
+            return super().execute(kernels, search_tiles=search_tiles)
+        results = {}
+        for layout_key, name in self.by_key.items():
+            key = (self.request, kernels.arch, id(kernels.spec), kernels.mode, search_tiles, layout_key)
+            graph, location, remaining = self.graphs[name]
+            if key not in cache:
+                graph.k = kernels
+                row = self.checked(lambda: graph.execute(search_tiles=search_tiles), location, remaining)
+                cache[key] = dict(row, nodes=[dict(n) for n in row["nodes"]],
+                                  other_resident_bytes_per_unit=graph.reserved)
+            row = cache[key]
+            # Tile selection extracts candidate metadata from the outer node dictionaries.
+            results[name] = dict(row, nodes=[dict(n) for n in row["nodes"]])
+        return results
+
     def __init__(self, kernels, c, request):
         super().__init__(kernels, c, request)
         self.alloc = lru_cache(maxsize=None)(self._allocation)

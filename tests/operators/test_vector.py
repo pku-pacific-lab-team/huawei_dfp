@@ -10,8 +10,8 @@ from src.hardware.vector import VectorExecution, load_vector_execution
 from src.hardware.ascend import AscendSpec
 from src.hardware.tpu import TPUSpec
 from src.hardware.tsp import TSPSpec
-from src.hardware.tsp_cim import TSPCIMSpec
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.hardware.cim_tsp import TSPCIMSpec
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 from src.utils.operator_workload import parse_vector_workload
 from tests.operators.test_gemm import specs
 
@@ -66,7 +66,7 @@ class VectorTest(unittest.TestCase):
         with patch("src.core.ascend.simulator.AscendSimulator.simulate", side_effect=AssertionError("GEMM called")), \
              patch("src.core.tpu.simulator.TPUSimulator.simulate", side_effect=AssertionError("GEMM called")), \
              patch("src.core.tsp.simulator.TSPSimulator.simulate", side_effect=AssertionError("GEMM called")), \
-             patch("src.core.tsp_cim.simulator.TSPCIMSimulator.simulate", side_effect=AssertionError("GEMM called")), \
+             patch("src.core.cim_tsp.simulator.TSPCIMSimulator.simulate", side_effect=AssertionError("GEMM called")), \
              patch("src.core.cim.macro_model.CIMMacroModel.compute", side_effect=AssertionError("Macro called")):
             for arch, spec in self.hardware.items():
                 for operation in ("int32_add", "fp32_add", "fp32_mul", "fp32_exp", "fp32_rsqrt"):
@@ -116,7 +116,7 @@ class VectorTest(unittest.TestCase):
         kwargs = dict(mode="timing", tile_elements=8, mem_slices=[0], streams=1)
         a = inspect_result(simulate_vector(op, "tsp", cim.native_reference_spec, **kwargs, include_details=True))
         for hem in (0, 1):
-            b = inspect_result(simulate_vector(op, "tsp_cim", cim, hemisphere=hem, **kwargs, include_details=True))
+            b = inspect_result(simulate_vector(op, "cim_tsp", cim, hemisphere=hem, **kwargs, include_details=True))
             self.assertEqual(a["latency"], b["latency"])
             self.assertEqual(a["native_report"]["counts"], b["native_report"]["counts"])
             self.assertFalse(b["boundary"]["macro_execution_included"])
@@ -214,7 +214,7 @@ class VectorTest(unittest.TestCase):
                 native = TSPSpec(cfg)
                 cim_cfg = TSPCIMConfigLoader().load_hardware_config()
                 cim_cfg["_native_reference_config"] = cfg
-                for arch, spec in (("tsp", native), ("tsp_cim", TSPCIMSpec(cim_cfg))):
+                for arch, spec in (("tsp", native), ("cim_tsp", TSPCIMSpec(cim_cfg))):
                     report = inspect_result(simulate_vector(task(operation, 2560), arch, spec, mode="timing",
                                                             tile_elements=2560, streams=streams, include_details=True))
                     reports.append(report)

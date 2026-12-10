@@ -47,7 +47,7 @@ def node_candidates(kernels, phases):
             limits[1] = min(limits[1], kernels.spec.mxm_plane_dim)
             limits[2] = min(limits[2], kernels.spec.tile_n_capacity_per_hemisphere("INT8"))
         candidates = []
-        for axis in range(1 if arch == "tsp_cim" else 3):
+        for axis in range(1 if arch == "cim_tsp" else 3):
             unit = alignment[axis]
             limit = (limits[axis] + unit - 1) // unit * unit
             current = min(base[axis], limit)

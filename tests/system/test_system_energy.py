@@ -16,7 +16,7 @@ def record_transfer(traffic, fabric, src, dst, size, *, frames=None):
 
 class SystemEnergyTests(TestCase):
     def test_cim_transit_padded_frames_and_partial_chip(self):
-        fabric = Fabric(load_config("tsp_cim"), 65)
+        fabric = Fabric(load_config("cim_tsp"), 65)
         src, dst = fabric.order[0], fabric.order[64]
         traffic = LinkTraffic(fabric, {src: src, dst: dst})
         size = 324  # A full vector and a padded tail.
@@ -24,7 +24,7 @@ class SystemEnergyTests(TestCase):
         record_transfer(traffic, fabric, src, dst, size, frames=frame_bytes)
         route = fabric.route(src, dst)
         transit_bytes = size * (len(route) - 1)
-        report = dict(architecture="tsp_cim", request=dict(batch=2, decode_steps=3),
+        report = dict(architecture="cim_tsp", request=dict(batch=2, decode_steps=3),
                       energy=dict(modeled_dynamic_energy_pj=100., status="partial", unavailable_actions=[{}]))
         energy = summarize_system_energy(report, dict(endpoint_read_bytes=size, endpoint_write_bytes=size,
                                          transit_sram_read_bytes=transit_bytes, transit_sram_write_bytes=transit_bytes,

@@ -1,9 +1,5 @@
 """Single-chip SwiGLU FFN energy and efficiency benchmark across the four architectures."""
 
-from copy import copy, deepcopy
-from dataclasses import asdict, replace
-
-from ..core.tsp_cim.hemisphere import CIMWeightResidency
 from .block_graph import widths
 from .configuration import model_configuration
 from .decoder_kernels import DecoderKernels
@@ -54,25 +50,6 @@ class SingleChipFFN(RankOperators):
         return self
 
 
-def _apply_cim_residency(base_graph, weight_residency):
-    graph = copy(base_graph)
-    graph.nodes = deepcopy(base_graph.nodes)
-    if weight_residency is None:
-        return graph
-    transient = CIMWeightResidency(reserved=weight_residency.reserved)
-    graph.program = []
-    for node, phases in zip(graph.nodes, base_graph.program, strict=True):
-        residency = weight_residency if node["id"] == "ffn.gate" else transient
-        if residency.pinned_per_domain:
-            node["weight_residency"] = asdict(residency)
-        graph.program.append([
-            (label, [replace(call, weight_residency=residency)
-                     if call and call.kind == "gemm" else call for call in runs], repeats)
-            for label, runs, repeats in phases
-        ])
-    return graph
-
-
 def _resolve_dimensions(workload, hidden_size, intermediate_size, rms_norm_eps):
     if workload is not None:
         if workload not in FFN_PRESETS:
@@ -121,43 +98,21 @@ def run_single_chip_ffn(
     name, h, inter, eps = _resolve_dimensions(workload, hidden_size, intermediate_size, rms_norm_eps)
 
     kernels = DecoderKernels(architecture, spec, mode, config_dir=config_dir)
-    base_graph = SingleChipFFN(
+    graph = SingleChipFFN(
         kernels, batch, h, inter, rms_norm_eps=eps, include_norm_residual=include_norm_residual
     ).build()
-
-    weight_banks = spec.macro_spec.values["weight_contexts"] if architecture == "tsp_cim" else 2
-    pinned = (weight_banks - 2) if (architecture == "tsp_cim" and decode_steps > 1) else 0
-
-    profiles = {}
-    step_refs = []
-    for step_idx in range(decode_steps):
-        if pinned:
-            warm = step_idx > 0
-            key = "p_warm" if warm else "p_cold"
-            residency = CIMWeightResidency(reserved=pinned, pinned_per_domain=pinned, warm=warm)
-        else:
-            key = "p0"
-            residency = None
-        if key not in profiles:
-            graph = _apply_cim_residency(base_graph, residency)
-            profiles[key] = graph.execute(search_tiles=auto_tile)
-        step_refs.append(key)
-
+    prof = graph.execute(search_tiles=auto_tile)
     expected_step_macs = 3 * batch * h * inter
-    for ref, prof in profiles.items():
-        if prof["useful_macs"] != expected_step_macs:
-            raise ValueError(f"Profile {ref} MAC count {prof['useful_macs']} disagrees with {expected_step_macs}")
+    if prof["useful_macs"] != expected_step_macs:
+        raise ValueError(f"Profile p0 MAC count {prof['useful_macs']} disagrees with {expected_step_macs}")
 
     steps = []
     step_totals = []
     critical_path = []
-    total_cycles = 0 if mode == "timing" else None
-    peak_mem = None
-    for step_idx, ref in enumerate(step_refs):
-        prof = profiles[ref]
-        cyc = prof["local_compute_cycles"]
+    cyc = prof["local_compute_cycles"]
+    total_cycles = decode_steps * cyc if mode == "timing" else None
+    for step_idx in range(decode_steps):
         if mode == "timing":
-            total_cycles += cyc
             for node in prof["nodes"]:
                 critical_path.append(dict(
                     step=step_idx,
@@ -166,7 +121,7 @@ def run_single_chip_ffn(
                     cycles=node["local_compute_cycles"],
                 ))
         steps.append(dict(
-            block=ref,
+            block="p0",
             local_compute_cycles=cyc,
             local_compute_seconds=cyc / kernels.clock if mode == "timing" and kernels.clock else None,
             useful_macs=prof["useful_macs"],
@@ -176,11 +131,8 @@ def run_single_chip_ffn(
             logical_useful_macs=expected_step_macs,
             executed_useful_macs=prof["useful_macs"],
         ))
-        cur_peak = prof["capacity"]["peak"]
-        if peak_mem is None or cur_peak["required_bytes"] > peak_mem["required_bytes"]:
-            peak_mem = dict(cur_peak, profile=ref)
-
-    first_cap = next(iter(profiles.values()))["capacity"]
+    capacity = prof["capacity"]
+    peak_mem = dict(capacity["peak"], profile="p0")
     chip = dict(chip_id=0, layers=[0, 1], steps=steps, peak=peak_mem)
     report = dict(
         schema_version=1,
@@ -196,7 +148,7 @@ def run_single_chip_ffn(
         resources=kernels.resources,
         auto_tile=auto_tile,
         chips=[chip],
-        profiles=profiles,
+        profiles={"p0": prof},
         step_totals=step_totals,
         critical_path_cycles=total_cycles,
         critical_path_seconds=total_cycles / kernels.clock if total_cycles is not None and kernels.clock else None,
@@ -231,8 +183,8 @@ def run_single_chip_ffn(
         elapsed_us_per_step=(elapsed_s * 1e6 / decode_steps) if elapsed_s is not None else None,
         tokens_per_second=(token_count / elapsed_s) if elapsed_s else None,
         peak_memory_bytes=peak_mem["required_bytes"],
-        capacity_bytes=first_cap["capacity_bytes"],
-        peak_memory_utilization=peak_mem["required_bytes"] / first_cap["capacity_bytes"],
+        capacity_bytes=capacity["capacity_bytes"],
+        peak_memory_utilization=peak_mem["required_bytes"] / capacity["capacity_bytes"],
         logical_useful_macs=useful_macs,
         logical_useful_ops=useful_ops,
         dynamic_energy_mj=dyn_j * 1e3,

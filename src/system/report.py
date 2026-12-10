@@ -273,7 +273,7 @@ def scenario_comparison(bb, full, interval, layers, runs):
                                                 for k in ("backbone","full","extrapolated","paired_delta","paired_error_percent")})
         speedups = {}
         for scope in ("backbone","full"):
-            native, cim = cases["tsp"], cases["tsp_cim"]
+            native, cim = cases["tsp"], cases["cim_tsp"]
             a, b = native[scope]["mean"], cim[scope]["mean"]
             ratios = [x[scope]/y[scope] if x[scope] is not None and y[scope] is not None else None
                       for x,y in zip(native["by_seed"], cim["by_seed"])]

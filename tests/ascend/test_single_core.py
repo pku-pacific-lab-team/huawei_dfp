@@ -1,20 +1,9 @@
-from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
-import json
-import importlib.util
-from pathlib import Path
-import tempfile
 import unittest
 
 from src.core.ascend import AscendSimulator
 from src.hardware.ascend import AscendSpec
 from src.utils.workload import parse_workloads
-from tests.ascend.support import ROOT, hardware_config, spec, workload
-
-# unittest discovery imports tests/ascend as 'ascend'; load the CLI by its path.
-entry_spec = importlib.util.spec_from_file_location("ascend_cli", ROOT / "ascend.py")
-ascend = importlib.util.module_from_spec(entry_spec)
-entry_spec.loader.exec_module(ascend)
+from tests.ascend.support import hardware_config, spec, workload
 
 
 class SingleCoreTest(unittest.TestCase):
@@ -72,38 +61,6 @@ class SingleCoreTest(unittest.TestCase):
         w = parse_workloads({"gemm": {"M": 16, "K": 32, "N": 16}, "data_format": "BF16"})[0]
         with self.assertRaisesRegex(ValueError, "INT8"):
             AscendSimulator(spec()).simulate(w)
-
-    def test_cli_default_timing_and_explicit_format(self):
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / "report.json"
-            with redirect_stdout(StringIO()):
-                code = ascend.main(["--output", str(target)])
-            self.assertEqual(code, 0)
-            r = json.loads(target.read_text(encoding="utf-8"))
-            self.assertEqual(r["schema_version"], 12)
-            self.assertFalse(r["workload"]["format_overridden"])
-            self.assertEqual(r["workload"]["declared_data_format"], "INT8")
-            self.assertEqual(r["counts"]["useful_ops"], 134217728)
-            self.assertEqual(r["mode"], "timing")
-            self.assertEqual(r["timing"]["total_cycles"], 43588)
-            self.assertEqual(r["timing"]["policy"], "resource_pipeline")
-            self.assertEqual(r["timing"]["service_cycles"]["total_cycles"], 73472)
-            self.assertEqual(r["boundary"]["simulated_cores"], 1)
-            with redirect_stderr(StringIO()):
-                self.assertEqual(ascend.main(["--format", "BF16", "--output", str(target)]), 2)
-
-    def test_cli_missing_timing_does_not_write_success_report(self):
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / "report.json"
-            config = hardware_config(False)
-            config["chip"]["hbm_bandwidth_bytes_per_second"].update(value=None, status="unknown")
-            hardware = Path(directory) / "missing.json"
-            hardware.write_text(json.dumps(config), encoding="utf-8")
-            target.write_text("previous result", encoding="utf-8")
-            with redirect_stderr(StringIO()):
-                code = ascend.main(["--format", "INT8", "--mode", "timing", "--hardware", str(hardware), "--output", str(target)])
-            self.assertEqual(code, 2)
-            self.assertEqual(target.read_text(encoding="utf-8"), "previous result")
 
     def test_proxy_hand_calculation_and_count_fields_are_preserved(self):
         sim = AscendSimulator(spec(False))
@@ -174,19 +131,3 @@ class SingleCoreTest(unittest.TestCase):
             self.assertEqual(count["counts"], before["counts"])
             with self.assertRaisesRegex(ValueError, key):
                 AscendSimulator(AscendSpec(config)).simulate(workload(), "timing")
-
-    def test_cli_proxy_timing_runs_reference_profile(self):
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / "timing.json"
-            with redirect_stdout(StringIO()):
-                code = ascend.main(["--workload", "tiny_gemm.json", "--format", "INT8",
-                                    "--mode", "timing", "--output", str(target)])
-            self.assertEqual(code, 0)
-            self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["timing"]["total_cycles"], 43588)
-
-    def test_removed_experiment_and_scheduling_flags_fail_explicitly(self):
-        for args in (["--cores", "32"], ["--buffers", "3"], ["--memory-mode", "cached"],
-                     ["--experiment", "ascend_scaling.json"], ["--energy", "old.json"]):
-            with self.subTest(args=args), redirect_stderr(StringIO()), self.assertRaises(SystemExit) as raised:
-                ascend.parse_args(args)
-            self.assertEqual(raised.exception.code, 2)

@@ -7,6 +7,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts.run_single_chip_energy import main as run_cli
 from src.models.block_graph import BlockCapacityError
@@ -19,7 +20,7 @@ class SingleChipEnergyTest(unittest.TestCase):
         expected_macs = 3 * 1 * 4096 * 14336
         expected_ops = 2 * expected_macs
         results = {}
-        for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+        for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
             with self.subTest(arch=arch):
                 report = run_single_chip_ffn(arch, load_hardware(arch), workload="llama3_8b_ffn",
                                              batch=1, decode_steps=1, auto_tile=True)
@@ -43,7 +44,7 @@ class SingleChipEnergyTest(unittest.TestCase):
                 )
                 results[arch] = s
         # At 12nm / 1GHz on 1 chip, CIM-TSP should beat native TSP, and both should beat HBM chips.
-        self.assertGreater(results["tsp_cim"]["effective_tops_per_w"],
+        self.assertGreater(results["cim_tsp"]["effective_tops_per_w"],
                            results["tsp"]["effective_tops_per_w"])
         self.assertGreater(results["tsp"]["effective_tops_per_w"],
                            results["ascend"]["effective_tops_per_w"])
@@ -51,24 +52,35 @@ class SingleChipEnergyTest(unittest.TestCase):
                            results["tpu"]["effective_tops_per_w"])
 
     def test_70b_ffn_exceeds_single_tsp_chip_capacity(self):
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             with self.subTest(arch=arch), self.assertRaises(BlockCapacityError):
                 run_single_chip_ffn(arch, load_hardware(arch), workload=None,
                                     hidden_size=8192, intermediate_size=28672,
                                     batch=1, decode_steps=1, auto_tile=False)
 
-    def test_include_norm_residual_and_multistep_cim_pinning(self):
-        report = run_single_chip_ffn("tsp_cim", load_hardware("tsp_cim"),
+    def test_include_norm_residual_and_reload_weights_each_step(self):
+        report = run_single_chip_ffn("cim_tsp", load_hardware("cim_tsp"),
                                      workload="deepseek_r1_expert_ffn",
                                      batch=1, decode_steps=2, auto_tile=True,
                                      include_norm_residual=True)
         self.assertIn("rmsnorm", report["by_operator"])
         self.assertIn("residual", report["by_operator"])
-        self.assertEqual(set(report["profiles"]), {"p_cold", "p_warm"})
         steps = report["energy"]["by_step"]
         self.assertEqual(len(steps), 2)
-        # Step 2 reuses pinned CIM gate contexts, reducing dynamic energy vs cold step 1.
-        self.assertLess(steps[1]["modeled_dynamic_energy_pj"], steps[0]["modeled_dynamic_energy_pj"])
+        first, second = report["chips"][0]["steps"]
+        self.assertGreater(first["local_compute_cycles"], 0)
+        self.assertEqual(first["local_compute_cycles"], second["local_compute_cycles"])
+        self.assertGreater(steps[0]["modeled_dynamic_energy_pj"], 0)
+        self.assertEqual(steps[0]["modeled_dynamic_energy_pj"], steps[1]["modeled_dynamic_energy_pj"])
+
+    def test_default_output_separates_the_two_report_workloads(self):
+        with tempfile.TemporaryDirectory() as temp, patch("scripts.run_single_chip_energy.ROOT", Path(temp)):
+            for workload in FFN_PRESETS:
+                with self.subTest(workload=workload), redirect_stdout(io.StringIO()):
+                    out = run_cli(["--workload", workload, "--arch", "cim_tsp", "--batches", "1",
+                                   "--hidden-size", "64", "--intermediate-size", "64"])
+                    self.assertEqual(out, Path(temp) / "results" / "phase2" / "energy" / workload)
+                    self.assertTrue((out / "summary.json").is_file())
 
     def test_cli_generates_summary_csv_and_json(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -76,7 +88,7 @@ class SingleChipEnergyTest(unittest.TestCase):
             with redirect_stdout(io.StringIO()):
                 returned = run_cli([
                     "--workload", "deepseek_r1_expert_ffn",
-                    "--arch", "ascend", "tsp_cim",
+                    "--arch", "ascend", "cim_tsp",
                     "--batches", "1", "8",
                     "--output-dir", str(out_dir),
                 ])
@@ -87,7 +99,7 @@ class SingleChipEnergyTest(unittest.TestCase):
                 rows = list(csv.DictReader(stream))
             self.assertEqual(len(rows), 4)
             self.assertEqual({(r["architecture"], int(r["batch"])) for r in rows},
-                             {("ascend", 1), ("ascend", 8), ("tsp_cim", 1), ("tsp_cim", 8)})
+                             {("ascend", 1), ("ascend", 8), ("cim_tsp", 1), ("cim_tsp", 8)})
             self.assertEqual(len(FFN_PRESETS), 2)
 
 

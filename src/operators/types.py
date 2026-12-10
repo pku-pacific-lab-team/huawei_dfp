@@ -108,6 +108,9 @@ class OpResult:
     action_ledger: object
     _native_report: dict | None = field(default=None, repr=False, compare=False)
 
+    arithmetic_cycles: int = 0
+    control_cycles: int = 0
+
     def __post_init__(self):
         from .actions import ActionLedger
         if not isinstance(self.operator, OperatorSpec) or not isinstance(self.action_ledger, ActionLedger):
@@ -123,9 +126,24 @@ class OpResult:
         from .resources import memory_requirements
         timing = native["timing"]
         ns = timing["time_ns"]
+        elapsed = timing.get("elapsed_cycles", {}).get("by_stage") or {}
+        services = timing.get("service_cycles", {}).get("by_stage") or {}
+        compute = timing.get("arithmetic_cycles", 0)
+        control = timing.get("control_cycles", 0)
+        if "arithmetic_cycles" not in timing and timing["total_cycles"] is not None:
+            if "matrix_compute" in services:
+                compute = services["matrix_compute"]
+                control = services.get("matrix_fill_drain", 0)
+            elif architecture == "ascend" and "compute_cycles" in timing:
+                compute = timing["compute_cycles"]
+            else:
+                compute = elapsed.get("compute", 0) + elapsed.get("vector_compute", 0)
+                control = elapsed.get("reduction_dependency", 0)
+        if timing["total_cycles"] is not None and compute + control > timing["total_cycles"]:
+            raise ValueError("Kernel timing partition exceeds elapsed time")
         return cls(operator, architecture, native["mode"], None if ns is None else ns / 1e9,
                    timing["total_cycles"], native["boundary"], native["work_counts"],
-                   memory_requirements(native["memory"]), ledger, native if include_details else None)
+                   memory_requirements(native["memory"]), ledger, native if include_details else None, compute, control)
 
     @property
     def timing_status(self):
@@ -148,7 +166,7 @@ class OpResult:
             "action_counts": self.action_ledger.counts_dict(),
             "coverage": {
                 "offchip_memory": "native_payload_counts" if self.architecture in {"ascend", "tpu"} else "outside_native_boundary",
-                "interconnect": "onchip_streams_only" if self.architecture in {"tsp", "tsp_cim"} else "not_modeled",
+                "interconnect": "onchip_streams_only" if self.architecture in {"tsp", "cim_tsp"} else "not_modeled",
                 "physical_memory_transactions": "not_modeled",
             },
             "energy": {"status": "not_evaluated", "total_pj": None},

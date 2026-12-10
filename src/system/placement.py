@@ -19,7 +19,7 @@ def compact_full_stages(model, arch):
     """Resident placements used for the reference full-system replay."""
     c = load_model(model)
     layers = c["num_hidden_layers"]
-    tsp = arch in ("tsp", "tsp_cim")
+    tsp = arch in ("tsp", "cim_tsp")
     if model == "llama3_70b":
         if not tsp:
             return uniform_plan(layers, 3, 1)
@@ -43,18 +43,17 @@ def compact_full_stages(model, arch):
                  expert_groups=groups, expert_owners=owners, shared_group=len(groups) - 1)]
 
 
-def high_compute_stages(model, arch, *, backbone=False):
-    """Single-domain high-compute placements (Scheme B) for Ascend and TPU; native compact for TSP/CIM."""
-    if arch in ("tsp", "tsp_cim"):
+def high_compute_stages(model, arch, *, backbone=False, hbm_chips=64):
+    """One PP stage on 8 or 64 Ascend/TPU chips, compact placement for TSP/CIM."""
+    if hbm_chips not in (8, 64):
+        raise ValueError("Ascend/TPU placement requires 8 or 64 chips")
+    if arch in ("tsp", "cim_tsp"):
         return None if backbone else compact_full_stages(model, arch)
     c = load_model(model)
     if model == "llama3_70b":
-        # 64 chips = 1 Ascend RoCE leaf (8 servers x 8) / 1 TPU 4x4x4 electrical ICI cube,
-        # matching the 64 query heads of LLaMA3-70B without cross-leaf/cross-cube hops.
-        return uniform_plan(c["num_hidden_layers"], 1, 64)
-    # DeepSeek-R1: 64 chips (PP=1, TP=64, EP=16, ETP=4) fits inside 1 Ascend leaf / 1 TPU cube
-    # for both Backbone (4 MoE layers) and Full (61 layers) at the compute/communication sweet spot.
-    return uniform_stages(c, arch, pp=1, tp=64, ep=16, etp=4, backbone=backbone)
+        return uniform_plan(c["num_hidden_layers"], 1, hbm_chips)
+    # Both placements keep four shards per expert and share ranks with attention.
+    return uniform_stages(c, arch, pp=1, tp=hbm_chips, ep=hbm_chips // 4, etp=4, backbone=backbone)
 
 
 def place(report, config, override=None, chip_budget=None):

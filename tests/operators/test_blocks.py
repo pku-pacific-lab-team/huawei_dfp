@@ -136,7 +136,7 @@ class BlockTest(unittest.TestCase):
             simulate_block(ffn(), "tpu", spec)
 
     def test_resident_padding_reserved_and_scratch(self):
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             r = self.run_block(ffn(), arch, mem_slices=[0, 1, 2], reserved_bytes=1).native_report
             schedule = r["memory"]["lifetime_validation"]
             self.assertEqual(schedule["reserved_bytes"], 3)
@@ -161,10 +161,10 @@ class BlockTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsupported_capacity"):
             simulate_block(residual(), "tsp", spec, mem_slices=[0])
 
-    def test_tsp_cim_share_one_vxm_not_macro_count(self):
+    def test_cim_tsp_share_one_vxm_not_macro_count(self):
         for op in (residual(65), swiglu(65)):
             native = self.run_block(op, "tsp", mode="timing", tile_elements=16)
-            cim = self.run_block(op, "tsp_cim", mode="timing", tile_elements=16)
+            cim = self.run_block(op, "cim_tsp", mode="timing", tile_elements=16)
             self.assertEqual(native.cycle_count, cim.cycle_count)
             self.assertEqual(native.to_dict()["action_counts"], cim.to_dict()["action_counts"])
 

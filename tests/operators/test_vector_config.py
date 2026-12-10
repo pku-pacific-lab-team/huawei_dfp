@@ -25,7 +25,7 @@ class VectorConfigTest(unittest.TestCase):
                 source = audit["sources"][evidence["source_id"]]
                 self.assertEqual(source["classification"], "modeling_assumption")
                 self.assertIn('id="' + evidence["section"] + '"', (ROOT / source["path"]).read_text(encoding="utf-8"))
-        self.assertEqual(load_vector_execution("tsp").policy, load_vector_execution("tsp_cim").policy)
+        self.assertEqual(load_vector_execution("tsp").policy, load_vector_execution("cim_tsp").policy)
 
     def test_strict_profile_validation_and_detached_copy(self):
         original = load_vector_execution("ascend").config

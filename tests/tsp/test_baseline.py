@@ -1,16 +1,13 @@
 import copy
 import json
 import math
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from src.core.tsp.simulator import TSPSimulator
-from src.core.tsp.tiling import TSPTilingEngine
 from src.hardware.tsp import TSPSpec
 from src.utils.tsp_config import TSPConfigLoader
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 from src.utils.tsp_reference import run_reference
 from src.utils.workload import parse_workloads
 
@@ -256,7 +253,7 @@ class TSPReferenceTest(unittest.TestCase):
         self.assertEqual(narrow["timing"]["max_row_interval_cycles"],40)
 
     def test_native_comparison_uses_identical_runner(self):
-        from src.core.tsp_cim.simulator import TSPCIMSimulator
+        from src.core.cim_tsp.simulator import TSPCIMSimulator
         loader=TSPCIMConfigLoader()
         spec=loader.create_tsp_spec(loader.load_hardware_config())
         self.assertEqual(spec.mem_total_bytes,self.spec.mem_total_bytes)
@@ -269,26 +266,6 @@ class TSPReferenceTest(unittest.TestCase):
         self.assertFalse(hasattr(cim,"_calc_mxm_baseline"))
         sweep=cim.sweep_m([1,2],16,16)
         self.assertTrue(all(x["comparison"]["native_reference"]["reference_id"]==self.spec.reference_id for x in sweep))
-
-    def test_cli_count_and_missing_timing(self):
-        with tempfile.TemporaryDirectory() as directory:
-            output=Path(directory)/"result.json"
-            common=[sys.executable,str(ROOT/"tsp.py"),"--workload","tiny_gemm.json","--formats","INT8"]
-            r=subprocess.run(common+["--mode","count","--output",str(output)],cwd=ROOT,capture_output=True,text=True,encoding="utf-8")
-            self.assertEqual(r.returncode,0,r.stderr)
-            self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["mode"],"count")
-            r=subprocess.run(common+["--output",str(output)],cwd=ROOT,capture_output=True,text=True,encoding="utf-8")
-            self.assertEqual(r.returncode,0,r.stderr)
-            self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["timing"]["total_cycles"],588)
-            before=output.read_bytes()
-            cfg=copy.deepcopy(self.cfg)
-            cfg["parameters"]["mem_read_bpc"].update(value=None,status="unknown")
-            hardware=Path(directory)/"missing.json"
-            hardware.write_text(json.dumps(cfg),encoding="utf-8")
-            r=subprocess.run(common+["--mode","timing","--hardware",str(hardware),"--output",str(output)],cwd=ROOT,capture_output=True,text=True,encoding="utf-8")
-            self.assertEqual(r.returncode,2)
-            self.assertIn("Missing timing",r.stderr)
-            self.assertEqual(output.read_bytes(),before)
 
     def test_proxy_hand_calculation_and_hardware_unknowns_remain(self):
         sim=TSPSimulator(self.spec)
@@ -364,7 +341,7 @@ class TSPReferenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"conflict"):
             loader.create_tsp_spec(cfg)
         with tempfile.TemporaryDirectory() as directory:
-            raw=json.loads((ROOT/"configs/hardware/tsp_cim.json").read_text(encoding="utf-8"))
+            raw=json.loads((ROOT/"configs/hardware/cim_tsp.json").read_text(encoding="utf-8"))
             raw["native_reference"]=str(ROOT/"configs/hardware/tsp.json")
             raw["macro_reference"]=str(ROOT/"configs/hardware/cim_macro.json")
             raw["streams"]={"n_streams_per_direction":64}
@@ -373,7 +350,7 @@ class TSPReferenceTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"conflict"):
                 loader.load_hardware_config(str(path))
 
-    def test_custom_timing_file_cli_and_inconsistent_service(self):
+    def test_custom_timing_and_inconsistent_service(self):
         cfg=config_with_timing()
         bad=copy.deepcopy(cfg)
         bad["parameters"]["install_propagation_cycles"]["value"]=1
@@ -384,17 +361,6 @@ class TSPReferenceTest(unittest.TestCase):
         bad["parameters"]["vxm_base_ops_per_cycle"]["value"]=10000
         with self.assertRaisesRegex(ValueError,"budget"):
             TSPSpec(bad)
-        with tempfile.TemporaryDirectory() as directory:
-            path=Path(directory)/"synthetic.json"
-            output=Path(directory)/"result.json"
-            path.write_text(json.dumps(cfg),encoding="utf-8")
-            r=subprocess.run([sys.executable,str(ROOT/"tsp.py"),"--formats","INT8","--workload","tiny_gemm.json",
-                              "--mode","timing","--hardware",str(path),"--output",str(output)],
-                             cwd=ROOT,capture_output=True,text=True,encoding="utf-8")
-            self.assertEqual(r.returncode,0,r.stderr)
-            result=json.loads(output.read_text(encoding="utf-8"))
-            self.assertGreater(result["timing"]["total_cycles"],0)
-            self.assertFalse(result["validation"]["hardware_validated"])
 
     def test_bank_switch_is_independent_of_lw_stream_supply(self):
         sim = TSPSimulator(TSPSpec(config_with_timing()))

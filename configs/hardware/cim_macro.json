@@ -1,7 +1,16 @@
 {
   "schema_version": 2,
-  "profile_id": "tsp-cim-int8-macro-v1",
+  "profile_id": "cim-tsp-int8-macro-v1",
   "description": "Project K16xN32 INT8 Macro, four resident weight contexts. II is not first-result latency.",
+  "area_efficiency_reference": {
+    "process_nm": 12,
+    "activation_bits": 4,
+    "weight_bits": 4,
+    "clock_hz": 800000000,
+    "tops_per_mm2": 41.6,
+    "measurement_source": "https://doi.org/10.1109/VLSITechnologyandCir46769.2022.9830438",
+    "normalization_source": "https://patents.google.com/patent/US12482520B2/en#description"
+  },
   "parameters": {
     "banks_per_context": {
       "value": 16,

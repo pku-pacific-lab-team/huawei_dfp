@@ -122,7 +122,7 @@ class SoftwareTileTest(unittest.TestCase):
 
     def test_default_tie_and_timing_requirement(self):
         stages = [dict(layers=[0, 3], chips=[0])]
-        args = TINY, DecodeRequest(1, 3, 1), "tsp_cim", load_hardware("tsp_cim"), stages
+        args = TINY, DecodeRequest(1, 3, 1), "cim_tsp", load_hardware("cim_tsp"), stages
         report = _run_model(*args, "timing", auto_tile=True)
         search = report["tile_search"]
         self.assertEqual(search["selected_policy"], "default")

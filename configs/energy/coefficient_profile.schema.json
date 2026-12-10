@@ -6,7 +6,7 @@
   "required": ["schema_version", "architecture", "operating_point", "accounting_policy", "primary_source_family", "coefficients"],
   "properties": {
     "schema_version": {"const": 1},
-    "architecture": {"enum": ["ascend", "tpu", "tsp", "tsp_cim"]},
+    "architecture": {"enum": ["ascend", "tpu", "tsp", "cim_tsp"]},
     "operating_point": {
       "type": "object",
       "additionalProperties": false,

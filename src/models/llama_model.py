@@ -1,10 +1,8 @@
 """Place all LLaMA layers, verify resident storage, then execute local profiles."""
 from collections import Counter
 from copy import copy, deepcopy
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from functools import lru_cache
-
-from ..core.tsp_cim.hemisphere import CIMWeightResidency
 
 from .block_graph import BlockCapacityError
 from .config import SOURCES, load_model
@@ -42,7 +40,7 @@ class ModelProfiles:
         groups = gqa_group_widths(layout)
         return ("block", tp, *sizes, groups)
 
-    def bind(self, shape, breakdown, chip, location, weight_residency=None):
+    def bind(self, shape, breakdown, chip, location):
         base = self.shapes(*shape)
         remaining = breakdown.copy()
         if shape[0] == "block":
@@ -51,27 +49,15 @@ class ModelProfiles:
                 remaining[group] = [a-b for a, b in zip(breakdown[group], resident(base, role), strict=True)]
         else:
             del remaining["embedding_weight" if shape[0] == "embedding" else "final_norm_and_lm_head"]
-        return self.bind_reserved(shape, remaining, chip, location, weight_residency)
+        return self.bind_reserved(shape, remaining, chip, location)
 
-    def bind_reserved(self, shape, remaining, chip, location, weight_residency=None):
+    def bind_reserved(self, shape, remaining, chip, location):
         other = tuple(map(sum, zip(*remaining.values())))
-        key = (shape, other, weight_residency)
+        key = (shape, other)
         if key not in self.by_key:
             graph = copy(self.shapes(*shape))
             graph.nodes = deepcopy(graph.nodes)
             graph.rank, graph.reserved = chip, other
-            if weight_residency is not None:
-                transient = CIMWeightResidency(reserved=weight_residency.reserved)
-                graph.program = []
-                for node, phases in zip(graph.nodes, self.shapes(*shape).program, strict=True):
-                    residency = weight_residency if node["id"] == "ffn.gate" else transient
-                    if residency.pinned_per_domain:
-                        node["weight_residency"] = asdict(residency)
-                    graph.program.append([
-                        (label, [replace(call, weight_residency=residency)
-                                 if call and call.kind == "gemm" else call for call in runs], repeats)
-                        for label, runs, repeats in phases
-                    ])
             name = f"p{len(self.graphs)}"
             self.by_key[key] = name
             self.graphs[name] = (graph, location, remaining)
@@ -143,11 +129,6 @@ def place_chips(config, lengths, stages, profiles, *, backbone=False):
     for stage_id, stage in enumerate(stages):
         start, end = stage["layers"]
         tp = len(stage["chips"])
-        # Protect the active and pending banks in both architectures. Only
-        # CIM has spare contexts. Give each resident layer distinct slots.
-        weight_banks = (profiles.k.spec.macro_spec.values["weight_contexts"]
-                        if profiles.k.arch == "tsp_cim" else 2)
-        pinned_per_layer = (weight_banks - 2) // (end - start) if len(lengths) > 1 else 0
         layouts = tp_layout(config, stage["chips"])
         hidden_slices = list(_column_ranges(config["hidden_size"], tp))
         vocab_slices = list(_column_ranges(config["vocab_size"], tp))
@@ -174,15 +155,9 @@ def place_chips(config, lengths, stages, profiles, *, backbone=False):
             total = [sum(lane) for lane in zip(*breakdown.values())]
             chip["resident_bytes_per_unit"] = breakdown
             chip["resident_bytes"] = sum(total)
-            for index, length in enumerate(lengths):
+            for length in lengths:
                 def bind(shape, label):
-                    residency = None
-                    if pinned_per_layer:
-                        pinned = pinned_per_layer if shape[0] == "block" else 0
-                        residency = CIMWeightResidency(pinned_per_layer * (end - start), pinned,
-                                                       warm=bool(pinned and index))
-                    return profiles.bind(shape, breakdown, chip["chip_id"], f"stage.{stage_id}/{label}/length.{length}",
-                                         residency)
+                    return profiles.bind(shape, breakdown, chip["chip_id"], f"stage.{stage_id}/{label}/length.{length}")
 
                 step = {}
                 if "embedding_weight" in breakdown:
@@ -258,7 +233,7 @@ def run_llama_model(request, architecture, spec, *, stages=None, pp=None, tp=Non
     if stages is None and pp is None and tp is None and not backbone:
         stages = recommended_plan(config["num_hidden_layers"], architecture)
     elif stages is None:
-        small = architecture in ("tsp", "tsp_cim")
+        small = architecture in ("tsp", "cim_tsp")
         if backbone:
             default_pp, default_tp = (config["num_hidden_layers"], 4) if small else (3, 1)
         else:

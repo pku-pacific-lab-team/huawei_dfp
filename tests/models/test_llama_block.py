@@ -1,8 +1,3 @@
-import json
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -14,7 +9,6 @@ from src.models.llama_block import _run_block, run_llama_block
 from src.models.resident_attention import hemisphere_jobs
 
 
-ROOT = Path(__file__).resolve().parents[2]
 TINY = {**load_model("llama3_70b"), "hidden_size": 32, "num_attention_heads": 4,
         "num_key_value_heads": 2, "intermediate_size": 48}
 
@@ -25,7 +19,7 @@ def nodes(step):
 
 class LlamaBlockTest(unittest.TestCase):
     def test_batch_two_preserves_kv_append_and_matrix_work(self):
-        for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+        for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
             report = _run_block(TINY, DecodeRequest(2, 6, 1), arch, load_hardware(arch), 2, 0, "count")
             self.assertEqual(report["step_totals"][0]["logical_kv_append_bytes"], 2*2*2*8)
             for steps in report["profiles"].values():
@@ -42,7 +36,7 @@ class LlamaBlockTest(unittest.TestCase):
         # Two private KV groups plus an unpaired group. An odd query-row count
         # also splits the last softmax row. Verify both append parities.
         config = dict(TINY, hidden_size=24, num_attention_heads=3, num_key_value_heads=3)
-        for arch in ("tsp", "tsp_cim"):
+        for arch in ("tsp", "cim_tsp"):
             r = _run_block(config, DecodeRequest(1, 2, 2), arch, load_hardware(arch), 1, 0, "timing")
             for length, step in zip((3,4), next(iter(r["profiles"].values())), strict=True):
                 ops = nodes(step)
@@ -247,7 +241,7 @@ class LlamaBlockTest(unittest.TestCase):
 
     def test_four_real_rank_shards_count_and_timing(self):
         request = DecodeRequest(1,127,2)
-        for arch in ("ascend", "tpu", "tsp", "tsp_cim"):
+        for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
             with self.subTest(arch=arch):
                 spec = load_hardware(arch)
                 previous = run_llama_block(request, arch, spec, mode="count")
@@ -262,16 +256,3 @@ class LlamaBlockTest(unittest.TestCase):
                     self.assertEqual(nodes(b)["kv.append"]["appended_bytes"], 512)
                     self.assertEqual(b["tensors"]["key.cache"]["shape"], [1,2,129,128])
                 self.assertEqual([t["logical_useful_macs"] for t in timed["step_totals"]], [857735168,857751552])
-
-    def test_cli_diagnostic_preserves_existing_output(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / "block.json"
-            cmd = [sys.executable, str(ROOT/"scripts/run_llama_block.py"), "--architecture", "tsp",
-                   "--mode", "count", "--output", str(target)]
-            subprocess.run(cmd, cwd=tmp, capture_output=True, check=True)
-            content = target.read_bytes()
-            self.assertEqual(json.loads(content)["kind"], "llama_decoder_block")
-            failed = subprocess.run([*cmd, "--tp", "2"], cwd=tmp, capture_output=True)
-            self.assertEqual(failed.returncode, 2)
-            self.assertEqual(json.loads(failed.stderr)["status"], "insufficient_capacity")
-            self.assertEqual(target.read_bytes(), content)

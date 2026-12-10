@@ -30,7 +30,7 @@ def cache_allocations(cache, arch, spec, stripe):
         if label == "latent":
             _, value_tokens, value_channels = gemm_storage_shape(1, cache.capacity, width, arch, spec)
             views["weighted_value"] = value_tokens * value_channels
-            if arch == "tsp_cim":
+            if arch == "cim_tsp":
                 tokens = max(score_tokens, value_tokens)
                 channels = max(score_channels, value_channels)
                 size = tokens * channels
@@ -104,7 +104,7 @@ def cache_result(operator, architecture, spec, execution, profile, mode, live, c
     report["limitations"].extend([
         "INT8 performance what-if, not official BF16/FP8 numerical simulation.",
         ("Capacity reserves one fixed token-by-channel latent rectangle; physical packing remains symbolic."
-         if architecture == "tsp_cim" else
+         if architecture == "cim_tsp" else
          "Capacity reserves the maximum native score/value view once; packing/transposition remains symbolic."),
         "Standalone read streams once per component; future attention must account for its own per-head reads."])
     return adapt_native_result(operator.spec, architecture, native, include_details=include_details)
@@ -133,7 +133,7 @@ def _run_stage(op, arch, spec, mode, execution, block, allocation, stripe, live,
     if isinstance(op, Gemm):
         if resident:
             policy["reserved_bytes"] = live - sum(stripe(v) for v in native.values())
-            if arch == "tsp_cim":
+            if arch == "cim_tsp":
                 policy["hemisphere"] = allocation.hemisphere
         result = simulate_gemm(op, arch, spec, mode=mode, include_details=True, **policy)
         report = result.native_report

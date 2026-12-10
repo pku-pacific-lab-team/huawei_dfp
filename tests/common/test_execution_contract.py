@@ -5,11 +5,11 @@ import unittest
 from src.core.ascend.simulator import AscendSimulator
 from src.core.tpu.simulator import TPUSimulator
 from src.core.tsp.simulator import TSPSimulator
-from src.core.tsp_cim.simulator import TSPCIMSimulator
+from src.core.cim_tsp.simulator import TSPCIMSimulator
 from src.hardware.tpu import TPUSpec
 from src.hardware.execution import read_execution
 from src.utils.ascend_config import AscendConfigLoader
-from src.utils.tsp_cim_config import TSPCIMConfigLoader
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 from tests.tpu.support import hardware_config, spec, workload
 
 

@@ -39,7 +39,7 @@ def build_result(op, spec, execution, mode, memory, groups, counts, stages, acti
     counts.update(useful_ops=op.numel, logical_output_bytes=op.numel * 4,
                   vector_ops=op.numel if op.category == "vector" else 0,
                   nonlinear_ops=op.numel if op.category == "nonlinear" else 0)
-    action_specs = {**action_specs, op.operation: ("vxm" if arch in {"tsp", "tsp_cim"} else "vector",
+    action_specs = {**action_specs, op.operation: ("vxm" if arch in {"tsp", "cim_tsp"} else "vector",
                                                 op.operation, op.category, "op", "logical")}
     counts[op.operation] = op.numel
     actions, metadata = {}, {}

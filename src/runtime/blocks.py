@@ -30,9 +30,9 @@ def gemm_storage_shape(m, k, n, arch, spec):
     """Padded native axes before per-allocation MEM striping."""
     if arch == "ascend":
         m, k, n = align(m, 16), align(k, 32), align(n, 16)
-    elif arch in {"tsp", "tsp_cim"}:
-        native = spec.native_reference_spec if arch == "tsp_cim" else spec
-        if arch == "tsp_cim":
+    elif arch in {"tsp", "cim_tsp"}:
+        native = spec.native_reference_spec if arch == "cim_tsp" else spec
+        if arch == "cim_tsp":
             n = align(n, spec.macro_spec.block_n_dim)
         k, n = align(k, native.supercell_dim), align(n, native.supercell_dim)
     return m, k, n
@@ -52,16 +52,16 @@ def simulate_block(operator, architecture, spec, *, mode="count", execution=None
     profile = load_block_execution() if block_execution is None else block_execution
     if not isinstance(profile, BlockExecution):
         raise ValueError("Expected a BlockExecution profile")
-    resident = architecture in {"tsp", "tsp_cim"}
+    resident = architecture in {"tsp", "cim_tsp"}
     allocation = None
     if resident:
-        native = spec.native_reference_spec if architecture == "tsp_cim" else spec
+        native = spec.native_reference_spec if architecture == "cim_tsp" else spec
         allocation = resident_allocation(native, mem_slices, streams, reserved_bytes, hemisphere, label="Block")
         capacity = native.mem_slice_capacity_bytes * len(allocation.slices)
         stripe = lambda size: align(size, len(allocation.slices))
     else:
         if mem_slices is not None or streams is not None or reserved_bytes != 0 or hemisphere != 0:
-            raise ValueError("MEM allocation options require TSP or TSP-CIM")
+            raise ValueError("MEM allocation options require TSP or CIM-TSP")
         capacity = int(positive(spec.chip["hbm_usable_bytes"] if architecture == "ascend" else spec.values["hbm_usable_bytes"], "HBM capacity"))
         stripe = lambda size: size
     tensors = {t.name: t for t in operator.inputs}
@@ -90,7 +90,7 @@ def simulate_block(operator, architecture, spec, *, mode="count", execution=None
                 own = sum(stripe(size) for size in native_sizes[node_id].values())
                 policy = dict(mem_slices=list(allocation.slices), streams=allocation.streams,
                               reserved_bytes=live["storage_bytes"] - own)
-                if architecture == "tsp_cim":
+                if architecture == "cim_tsp":
                     policy["hemisphere"] = hemisphere
             result = simulate_gemm(op, architecture, spec, mode=mode, include_details=True, **policy)
             useful_macs += op.useful_macs

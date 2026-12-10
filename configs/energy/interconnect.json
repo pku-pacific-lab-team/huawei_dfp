@@ -96,8 +96,8 @@
       "applies_to": [
         {"architecture": "tsp", "medium": "local", "scope": "Electrical C2C link within a node"},
         {"architecture": "tsp", "medium": "node", "scope": "Electrical C2C link between nodes in one rack"},
-        {"architecture": "tsp_cim", "medium": "local", "scope": "Electrical C2C link within a node"},
-        {"architecture": "tsp_cim", "medium": "node", "scope": "Electrical C2C link between nodes in one rack"}
+        {"architecture": "cim_tsp", "medium": "local", "scope": "Electrical C2C link within a node"},
+        {"architecture": "cim_tsp", "medium": "node", "scope": "Electrical C2C link between nodes in one rack"}
       ]
     },
     {
@@ -118,7 +118,7 @@
       "excludes": "Host chip SerDes, endpoint and forwarding SRAM, and reduction arithmetic.",
       "applies_to": [
         {"architecture": "tsp", "medium": "rack", "scope": "Direct inter-rack active optical cable"},
-        {"architecture": "tsp_cim", "medium": "rack", "scope": "Direct inter-rack active optical cable"}
+        {"architecture": "cim_tsp", "medium": "rack", "scope": "Direct inter-rack active optical cable"}
       ]
     }
   ]

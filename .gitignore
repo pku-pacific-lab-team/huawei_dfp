@@ -74,6 +74,16 @@ venv.bak/
 
 # Project specific
 *.png
+/deliverables/phase2/*
+!/deliverables/phase2/simulator-architecture.png
+!/deliverables/phase2/latency-64.png
+!/deliverables/phase2/latency-8.png
+!/deliverables/phase2/breakdown-64.png
+!/deliverables/phase2/breakdown-8.png
+!/deliverables/phase2/ffn-energy.png
+!/deliverables/phase2/figure-data-64.json
+!/deliverables/phase2/figure-data-8.json
+!/deliverables/phase2/table-data.json
 *.jpg
 *.jpeg
 *.gif
@@ -87,8 +97,11 @@ results/
 results.txt
 tmp/
 /validation/issue3/run/
-# Local recovery copies retained during cleanup; portable evidence.zip and manifests remain versionable.
+# Historical verification evidence stays local.
 /validation/archive/*/originals/
+/validation/archive/
+/validation/issue2/review.json
+/validation/issue2/review_context.json
 pdf/
 ppt/
 docs/
