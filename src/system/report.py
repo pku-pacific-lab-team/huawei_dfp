@@ -93,24 +93,27 @@ def check_pair(r, network, arch, model, scope):
 
 
 def publish_case(folder, pair, config, provenance, arch, model, scope, *,
-                 mapping=None, chip_budget=None, search_budget=0, simulate=None, hardware=None):
+                 mapping=None, chip_budget=None, search_budget=0, simulate=None, hardware=None,
+                 latency_only=False):
     paths = (pair, pair.with_suffix(".communication.json"))
     r, network = (json.loads(p.read_bytes()) for p in paths)
     events = check_pair(r, network, arch, model, scope)
     fabric, rank_map, placement = place(r, config, mapping, chip_budget)
     replay = Replay(r, events, fabric, rank_map)
-    link_traffic = LinkTraffic(fabric, rank_map)
+    link_traffic = None if latency_only else LinkTraffic(fabric, rank_map)
     folder.mkdir(parents=True, exist_ok=True)
     action_file = folder/"actions.jsonl"
     with action_file.open("w", encoding="utf-8", newline="\n") as stream:
         def write(row):
-            link_traffic.record(row)
+            if link_traffic is not None:
+                link_traffic.record(row)
             stream.write(json.dumps(row, separators=(",",":"), allow_nan=False)+"\n")
         run = replay.run(write)
     del replay
     cap = replay_capacity(r, rank_map, fabric, events, run)
-    search_placements(r, config, cap, simulate, hardware, search_budget,
-                      current_inputs=provenance["input_origin"] == "generated_in_same_worktree")
+    if search_budget > 0 or not latency_only:
+        search_placements(r, config, cap, simulate, hardware, search_budget,
+                          current_inputs=provenance["input_origin"] == "generated_in_same_worktree")
     ns = run["system_ns"]
     steps = r["request"]["decode_steps"]
     clock = run["clock_hz"]
@@ -150,15 +153,22 @@ def publish_case(folder, pair, config, provenance, arch, model, scope, *,
         transit = totals["hop_payload_bytes"]-totals["endpoint_tx_bytes"]
         accounting.update(transit_sram_read_bytes=transit,transit_sram_write_bytes=transit,
                           c2c_frame_byte_hops=run["frame_byte_hops"])
-    energy = summarize_system_energy(r, accounting, link_traffic, cap["level"], ns)
-    communication = energy["communication"]
-    accounting.update(energy_joules=communication["modeled_energy_joules"],
-                      coefficient_status=communication["status"])
-    row.update(chip_energy_joules=energy["chip"]["modeled_energy_joules"],
-               communication_energy_joules=communication["modeled_energy_joules"],
-               modeled_energy_joules=energy["modeled_energy_joules"],
-               modeled_energy_joules_per_token=energy["modeled_energy_joules_per_token"],
-               average_modeled_power_w=energy["average_modeled_power_w"], energy_status=energy["status"])
+    if latency_only:
+        energy = None
+        row["comm_overhead_fraction"] = (ns - pure) / ns if ns and pure is not None else None
+    else:
+        energy = summarize_system_energy(r, accounting, link_traffic, cap["level"], ns)
+        communication = energy["communication"]
+        ee = energy["energy_efficiency"]
+        accounting.update(energy_joules=communication["modeled_energy_joules"],
+                          coefficient_status=communication["status"])
+        row.update(chip_energy_joules=energy["chip"]["modeled_energy_joules"],
+                   communication_energy_joules=communication["modeled_energy_joules"],
+                   modeled_energy_joules=energy["modeled_energy_joules"],
+                   modeled_energy_joules_per_token=energy["modeled_energy_joules_per_token"],
+                   average_modeled_power_w=energy["average_modeled_power_w"],
+                   effective_tops_per_w=ee["effective_tops_per_w"],
+                   energy_status=energy["status"])
     case = dict(schema_version=2, summary=row, request=r["request"], placement=placement, stages=r["stages"],
                 capacity=cap, network=config, compute_and_network=run, directed_links=used_links,
                 shared_and_endpoint_resources={k:v for k,v in resources.items() if not k.startswith("link:")},

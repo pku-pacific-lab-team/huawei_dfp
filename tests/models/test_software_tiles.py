@@ -24,7 +24,7 @@ class SoftwareTileTest(unittest.TestCase):
         search = node["tile_search"]
         self.assertEqual(search["selected_requested"], (256, 256, 512))
         self.assertEqual(search["selected_cmem"]["cmem_mode"], "bypass")
-        self.assertEqual(node["local_compute_cycles"], 362152)
+        self.assertEqual(node["local_compute_cycles"], 361844)
         self.assertEqual(node["action_counts"]["cmem_read_bytes"]["count"], 0)
         self.assertEqual(node["private_memory"]["cmem"]["required_bytes"], 0)
         candidates = {c["requested"]: c for c in search["candidates"] if c["cmem"] == search["default_cmem"]}

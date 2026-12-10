@@ -159,6 +159,9 @@ class TPUSimulator:
         issued_macs = None if rows is None or columns is None else (
             K*sum(ceil(m/rows)*rows*r for m,r in _block_sizes(M,plan.m))
             *sum(ceil(n/columns)*columns*r for n,r in _block_sizes(N,plan.n)))
+        active_macs = None if rows is None or columns is None else (
+            M*sum(ceil(k/rows)*rows*r for k,r in _block_sizes(K,plan.k))
+            *sum(ceil(n/columns)*columns*r for n,r in _block_sizes(N,plan.n)))
         # Exact sums of MNK logical tiles, including tails. No per-tile event lists.
         nm, nk, nn = ((dim + block - 1) // block for dim, block in zip(workload.shape, (plan.m, plan.k, plan.n)))
         # VMEM 不跨输出块保留输入；CMEM 外层驻留可减少对应的 HBM 重读。
@@ -173,6 +176,7 @@ class TPUSimulator:
             "useful_macs": M * K * N,
             "useful_ops": 2 * M * K * N,
             "executed_padded_ops": None if issued_macs is None else 2 * issued_macs,
+            "active_matrix_mac": active_macs,
             "compute_blocks": nm * nk * nn,
             "output_blocks": nm * nn,
             "logical_output_bytes": c_bytes,
@@ -185,6 +189,7 @@ class TPUSimulator:
         # 同一次传输在 HBM 和 VMEM 端各有动作；端点动作与传输摘要不能重复计费。
         actions = {
             "matrix_mac": (issued_macs, "MAC", "padded_arithmetic"),
+            "active_matrix_mac": (active_macs, "MAC", "active_m_padded_kn_arithmetic"),
             "hbm_read_bytes": (traffic["hbm_input_read_bytes"], "byte", "logical_payload"),
             "hbm_write_bytes": (c_bytes, "byte", "logical_payload"),
             "cmem_write_bytes": (traffic["cmem_fill_bytes"], "byte", "logical_payload"),

@@ -34,7 +34,8 @@ class DecodeEnergyTest(unittest.TestCase):
         energy = summarize_decode_energy(report, None)
         rows = {row["native_action"]: row for row in energy["by_action"]}
         register = 0.042523412408479434
-        self.assertAlmostEqual(rows["mxm_mac"]["energy_pj"], 320 * 0.09229278476121627)
+        systolic_mac = 0.09229278476121627 + (88 / 32) * register
+        self.assertAlmostEqual(rows["mxm_mac"]["energy_pj"], 320 * systolic_mac)
         self.assertAlmostEqual(rows["mxm_psum_add_ops"]["energy_pj"], 19 * (3 * register))
         self.assertAlmostEqual(rows["lw_register_write_bytes"]["energy_pj"], 64 * register / 4)
         self.assertNotIn("weight_install_bytes", rows)
@@ -90,7 +91,7 @@ class DecodeEnergyTest(unittest.TestCase):
         weight_program = 24 * 0.019491827271473878
         result_read = 0.336343 * sqrt(12 / 22)
         result_write = 0.634648 * sqrt(12 / 22)
-        subtotal = 200 * (2 / 30.3) + result_read + result_write + weight_program
+        subtotal = 200 * (2 / 30.3) * sqrt(12 / 7) + result_read + result_write + weight_program
         self.assertAlmostEqual(rows["result_buffer_read_bytes"]["energy_pj"], result_read)
         self.assertAlmostEqual(rows["result_buffer_write_bytes"]["energy_pj"], result_write)
         self.assertAlmostEqual(rows["program_bytes"]["energy_pj"], weight_program)
@@ -101,6 +102,21 @@ class DecodeEnergyTest(unittest.TestCase):
         self.assertEqual(energy["status"], "available")
         self.assertEqual(energy["unavailable_actions"], [])
         self.assertIsNone(energy["average_modeled_dynamic_power"])
+
+    def test_active_mac_billing_excludes_m_padding_and_omits_static_power(self):
+        actions = {
+            "matrix_mac": action("mxu", "mac", "matrix", 128 * 128 * 128, "MAC", basis="padded", dtype="INT8xINT8->INT32"),
+            "active_matrix_mac": action("mxu", "active_mac", "matrix", 1 * 128 * 128, "MAC", basis="padded", dtype="INT8xINT8->INT32"),
+        }
+        chips = [dict(chip_id=0, layers=[0, 1], steps=[{"block": "p"}])]
+        report = one_profile("tpu", actions, chips, mode="timing")
+        report["critical_path_cycles"] = 1_000_000  # 1 ms at 1 GHz
+        energy = summarize_decode_energy(report, 1e9)
+        rows = {row["native_action"]: row for row in energy["by_action"]}
+        self.assertNotIn("matrix_mac", rows)
+        self.assertEqual(rows["active_matrix_mac"]["billed_count"], 128 * 128)
+        self.assertNotIn("onchip_leakage", energy)
+        self.assertNotIn("modeled_total_chip_energy_pj", energy)
 
     def test_operator_breakdown_keeps_parallel_energy_and_shared_invocations(self):
         chips = [

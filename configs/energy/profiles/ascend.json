@@ -168,7 +168,7 @@
       "attributes": {},
       "unit": "pJ/MAC",
       "boundary": "digital_mac",
-      "value": 0.09229278476121627,
+      "value": 0.20923216888453475,
       "status": "available",
       "input_bases": [
         "padded"

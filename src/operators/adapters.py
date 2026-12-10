@@ -25,6 +25,7 @@ def adapt_native_result(operator, architecture, native, *, include_details=False
 # Tuple fields: component, canonical name, category, stored/arithmetic dtype.
 ASCEND = {
     "cube_mac": ("cube", "mac", "matrix", "INT8xINT8->INT32"),
+    "active_cube_mac": ("cube", "active_mac", "matrix", "INT8xINT8->INT32"),
     "hbm_read_bytes": ("hbm", "read", "offchip_memory", "INT8"),
     "hbm_write_bytes": ("hbm", "write", "offchip_memory", "INT32"),
     "l2_fill_bytes": ("l2", "write", "onchip_memory", "INT8"),
@@ -35,6 +36,7 @@ ASCEND = {
 }
 TPU = {
     "matrix_mac": ("mxu", "mac", "matrix", "INT8xINT8->INT32"),
+    "active_matrix_mac": ("mxu", "active_mac", "matrix", "INT8xINT8->INT32"),
     "hbm_read_bytes": ("hbm", "read", "offchip_memory", "INT8"),
     "hbm_write_bytes": ("hbm", "write", "offchip_memory", "INT32"),
     "cmem_write_bytes": ("cmem", "write", "onchip_memory", "INT8"),
@@ -65,7 +67,7 @@ CIM_RESULT_BUFFER = {
     f"result_buffer_{direction}_bytes": ("cim_result_buffer", direction, "onchip_memory", "INT32")
     for direction in ("read", "write")
 }
-CIM = {**MEM, **{k: v for k, v in STREAMS.items() if k not in {"weight_stream_bytes", "result_stream_bytes"}},
+CIM = {**MEM, **{k: v for k, v in STREAMS.items() if k != "result_stream_bytes"},
        **CIM_RESULT_BUFFER,
        "useful_mac": ("macro", "mac", "matrix", "INT8xINT8->INT32"),
        "issued_mac": ("macro", "mac", "matrix", "INT8xINT8->INT32"),
@@ -130,6 +132,20 @@ def adapt_gemm_report(architecture, report, *, operator=None, include_details=Fa
         buffer_access = {**payload, "scope": "single_hem",
                          "basis": "INT32 output payload after within-tile K reduction"}
         added_actions = {key: buffer_access.copy() for key in CIM_RESULT_BUFFER}
+    elif architecture == "tsp_cim" and set(actions) == expected_actions - {"weight_stream_bytes"}:
+        added_actions = {"weight_stream_bytes": actions["mem_read_weight_bytes"].copy()}
+    elif architecture == "tsp_cim" and set(actions) == expected_actions - (CIM_RESULT_BUFFER.keys() | {"weight_stream_bytes"}):
+        payload = actions["logical_cluster_partial_bytes"]
+        buffer_access = {**payload, "scope": "single_hem",
+                         "basis": "INT32 output payload after within-tile K reduction"}
+        added_actions = {key: buffer_access.copy() for key in CIM_RESULT_BUFFER}
+        added_actions["weight_stream_bytes"] = actions["mem_read_weight_bytes"].copy()
+    elif architecture == "ascend" and set(actions) == expected_actions - {"active_cube_mac"}:
+        added_actions = {"active_cube_mac": {"count": op.useful_macs, "unit": "MAC", "scope": "core",
+                                             "basis": "active_m_padded_kn_arithmetic"}}
+    elif architecture == "tpu" and set(actions) == expected_actions - {"active_matrix_mac"}:
+        added_actions = {"active_matrix_mac": {"count": op.useful_macs, "unit": "MAC", "scope": "single_tensorcore",
+                                               "basis": "active_m_padded_kn_arithmetic"}}
     if added_actions:
         actions = {**actions, **added_actions}
         counts = {**report["counts"], **{key: action["count"] for key, action in added_actions.items()}}
@@ -147,10 +163,10 @@ def adapt_gemm_report(architecture, report, *, operator=None, include_details=Fa
         target = aliases.get(key, (key,))[0]
         component, name, category, dtype = mapping[target]
         role = "summary" if key in aliases else "reference" if architecture == "tsp_cim" and key == "useful_mac" else "action"
-        basis = "logical" if architecture == "tpu" and key != "matrix_mac" else "padded"
+        basis = "logical" if architecture == "tpu" and key not in {"matrix_mac", "active_matrix_mac"} else "padded"
         if architecture == "tsp_cim":
             basis = ("logical" if key == "useful_mac" or key.startswith(("cross_", "logical_")) else
-                     "padded" if key == "issued_mac" or key.startswith(("mem_", "activation_stream", "psum_stream", "write_stream")) else "modeled_internal")
+                     "padded" if key == "issued_mac" or key.startswith(("mem_", "weight_stream", "activation_stream", "psum_stream", "write_stream")) else "modeled_internal")
         # Preserve phase/route identities. A source transfer is never expanded
         # into invented SRAM endpoint actions or physical DRAM transactions.
         entries.append(Action(

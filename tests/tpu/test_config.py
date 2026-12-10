@@ -10,8 +10,8 @@ class TPUConfigTest(unittest.TestCase):
         s = spec()
         d, inv = s.derived(), s.inventory()
         self.assertEqual(d["core_int8_macs_per_cycle"], 65536)
-        self.assertAlmostEqual(d["core_int8_peak_tops"], 137.6256)
-        self.assertAlmostEqual(d["chip_int8_peak_tops"], 275.2512)
+        self.assertAlmostEqual(d["core_int8_peak_tops"], 131.072)
+        self.assertAlmostEqual(d["chip_int8_peak_tops"], 262.144)
         self.assertNotIn("nominal_chip_int8_tops", d)
         self.assertEqual(d["bandwidth_gbit_per_second"]["hbm_bandwidth_bytes_per_second"], 9600)
         self.assertNotIn("ici_link_one_way_bytes_per_second", d["bandwidth_gbit_per_second"])
@@ -37,13 +37,13 @@ class TPUConfigTest(unittest.TestCase):
         self.assertEqual(h["tensorcore"]["mxus_per_tensorcore"], 4)
         self.assertEqual(h["chip"]["tensorcores_per_chip"], 2)
         self.assertEqual(h["chip"]["mxus_per_chip"], chip["mxus"])
-        for level, macs, tops in (("mxu", 16384, 34.4064), ("tensorcore", 65536, 137.6256),
-                                  ("chip", 131072, 275.2512)):
+        for level, macs, tops in (("mxu", 16384, 32.768), ("tensorcore", 65536, 131.072),
+                                  ("chip", 131072, 262.144)):
             with self.subTest(level=level):
                 self.assertEqual(h[level]["scope"], level)
                 self.assertEqual(h[level]["int8_macs_per_cycle"], macs)
                 self.assertAlmostEqual(h[level]["int8_peak_tops"], tops)
-        self.assertEqual(h["peak_assumed_inputs"], ["int8_macs_per_cell_cycle"])
+        self.assertEqual(h["peak_assumed_inputs"], ["int8_macs_per_cell_cycle", "clock_hz"])
         self.assertIn("assumed_inputs_remain_assumed", h["peak_status"])
         self.assertEqual(local["scope"], "tensorcore")
         for name, expected in {"mxus": 4,
@@ -71,7 +71,7 @@ class TPUConfigTest(unittest.TestCase):
                 for name in ("shared_cmem_bytes", "external_hbm_bytes",
                              "total_area_mm2"):
                     self.assertEqual(inventory[name], chip[name], name)
-                self.assertAlmostEqual(changed.hierarchy()["chip"]["int8_peak_tops"], cores * 137.6256)
+                self.assertAlmostEqual(changed.hierarchy()["chip"]["int8_peak_tops"], cores * 131.072)
 
     def test_hierarchy_unknowns_preserve_independent_levels(self):
         for parameter, unknown_levels in (("tensorcores_per_chip", ("chip",)),
@@ -103,7 +103,7 @@ class TPUConfigTest(unittest.TestCase):
             self.assertTrue(p["source"] and p["version"] and p["conditions"], name)
             self.assertEqual(p["value"] is None, p["status"] == "unknown", name)
         self.assertEqual(set(s.derived()["assumed_inputs"]),
-                         {"int8_macs_per_cell_cycle", "vmem_usable_bytes", "hbm_usable_bytes", "vmem_bandwidth_bytes_per_second",
+                         {"clock_hz", "int8_macs_per_cell_cycle", "vmem_usable_bytes", "hbm_usable_bytes", "vmem_bandwidth_bytes_per_second",
                           "vector_base_ops_per_cycle", "vector_int32_add_cost", "vector_fp32_basic_op_cost", "vector_fp32_exp_cost", "vector_fp32_rsqrt_cost", "cmem_usable_bytes",
                           "cmem_read_bandwidth_bytes_per_second", "cmem_write_bandwidth_bytes_per_second"})
         self.assertEqual(s.missing_parameters(), [])
@@ -113,15 +113,13 @@ class TPUConfigTest(unittest.TestCase):
         s = TPUSpec(config)
         self.assertEqual(len(s.parameters), 21)
         self.assertEqual(s.execution["cmem_mode"], "bypass")
-        for direction, value in (("read", 2150704873472), ("write", 1075352436736)):
+        for direction, value in (("read", 2048290355688), ("write", 1024145177844)):
             name = f"cmem_{direction}_bandwidth_bytes_per_second"
             p = s.provenance()[name]
             self.assertEqual((p["value"], p["unit"], p["scope"], p["status"]),
                              (value, "byte/s", "chip", "assumed"))
-            self.assertIn("TPUv4i", p["conditions"])
-            self.assertIn("not validated TPU v4", p["conditions"])
-            self.assertIn("libtpu 0.0.40", p["conditions"])
-            self.assertIn("does not distinguish read and write", p["conditions"])
+            self.assertIn("1.0 GHz", p["conditions"])
+            self.assertIn("libtpu 0.0.40", p["version"])
             self.assertEqual(s.derived()["bandwidth_gbit_per_second"][name], value * 8 / 1e9)
         for mode in ("count", "timing"):
             report = TPUSimulator(s).simulate(workload(), mode=mode)

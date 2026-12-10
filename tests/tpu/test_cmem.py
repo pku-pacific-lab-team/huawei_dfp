@@ -38,7 +38,7 @@ class CMEMTest(unittest.TestCase):
         self.assertEqual(r["memory"]["cmem"]["mode"], "tiled")
         self.assertEqual(r["counts"]["hbm_input_read_bytes"], 262144)
         self.assertEqual(r["counts"]["input_transfer_bytes"], 524288)
-        self.assertEqual(r["timing"]["total_cycles"], 8228)
+        self.assertEqual(r["timing"]["total_cycles"], 8140)
 
     def test_hand_calculated_cold_fill_reuse_and_shared_endpoint_timing(self):
         sim = TPUSimulator(small_spec())
@@ -143,8 +143,8 @@ class CMEMTest(unittest.TestCase):
         config["parameters"]["tensorcores_per_chip"].update(value=4, status="assumed")
         r = TPUSimulator(TPUSpec(config)).simulate(workload(), mode="timing")
         self.assertEqual(r["memory"]["cmem"]["usable_bytes"], 32 * 2**20)
-        self.assertAlmostEqual(r["timing"]["parameters"]["cmem_read_service_bytes_per_cycle"]["value"], 2150704873472 / 4 / 1.05e9)
-        self.assertAlmostEqual(r["timing"]["cmem_transfer_services_bytes_per_cycle"]["hbm_to_cmem"], 1075352436736 / 4 / 1.05e9)
+        self.assertAlmostEqual(r["timing"]["parameters"]["cmem_read_service_bytes_per_cycle"]["value"], 2048290355688 / 4 / 1.0e9)
+        self.assertAlmostEqual(r["timing"]["cmem_transfer_services_bytes_per_cycle"]["hbm_to_cmem"], 1024145177844 / 4 / 1.0e9)
 
     def test_cold_one_use_panel_pays_fill_and_startup_without_claiming_speedup(self):
         sim = TPUSimulator(spec(cmem_mode="tiled"))

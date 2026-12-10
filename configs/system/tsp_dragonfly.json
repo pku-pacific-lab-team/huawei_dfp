@@ -89,10 +89,10 @@
       "scope": "per physical direction; runtime also applies per-port share of on-chip memory"
     },
     "reduce_adds_ns": {
-      "value": 36,
+      "value": 40,
       "unit": "INT32 adds/ns",
       "source_id": "scenario",
-      "scope": "half of the reference 576 GB/s read service / 8 B per INT32 reduction; runtime applies the actual shared memory budget"
+      "scope": "half of the 1.0 GHz reference 640 GB/s read service / 8 B per INT32 reduction; runtime applies the actual shared memory budget"
     },
     "packet_bytes": {
       "value": 32768,
@@ -101,10 +101,10 @@
       "scope": "maximum payload per launch; vectors within a launch share its startup cost"
     },
     "sram_direction_gbps": {
-      "value": 576,
+      "value": 640,
       "unit": "GB/s",
       "source_id": "scenario",
-      "scope": "assume one MEM slice-equivalent per hemisphere for C2C, 2 × 320 B/cycle × 0.9 GHz; local hardware profile caps this budget"
+      "scope": "assume one MEM slice-equivalent per hemisphere for C2C, 2 × 320 B/cycle × 1.0 GHz; local hardware profile caps this budget"
     }
   }
 }

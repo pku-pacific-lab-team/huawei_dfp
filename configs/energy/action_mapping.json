@@ -4,8 +4,8 @@
   "accounting_policy": "disjoint_components_v1",
   "boundaries": {
     "digital_mac": {
-      "includes": "Arithmetic energy of one 8-bit multiply and one INT32 accumulate per modeled issued INT8 MAC.",
-      "excludes": "Array-local data movement and register accesses, named SRAM banks, links, and static power."
+      "includes": "Systolic PE dynamic energy per active INT8 MAC (without M-padding): one 8x8 multiply, one INT32 accumulate, and PE-internal pipeline register accesses (activation 8-bit 1R+1W, stationary weight 8-bit 1R, partial sum 32-bit 1R+1W = 88 register bits/MAC).",
+      "excludes": "Named SRAM banks, stream interconnects, inter-chip links, and static leakage power."
     },
     "vector_op": {
       "includes": "One modeled scalar operation of the named dtype and its datapath-local register activity.",
@@ -62,8 +62,10 @@
   },
   "rules": [
     {"match": {"role": ["reference", "summary"]}, "disposition": "diagnostic", "reason": "Useful work and aliases are not additional actions."},
-    {"match": {"architecture": "ascend", "category": "matrix", "component": "cube", "name": "mac", "dtype": "INT8xINT8->INT32", "unit": "MAC", "basis": "padded"}, "boundary": "digital_mac", "target": {"action": "int8_mac"}},
-    {"match": {"architecture": "tpu", "category": "matrix", "component": "mxu", "name": "mac", "dtype": "INT8xINT8->INT32", "unit": "MAC", "basis": "padded"}, "boundary": "digital_mac", "target": {"action": "int8_mac"}},
+    {"match": {"architecture": "ascend", "category": "matrix", "component": "cube", "name": "active_mac", "dtype": "INT8xINT8->INT32", "unit": "MAC", "basis": "padded"}, "boundary": "digital_mac", "target": {"action": "int8_mac"}},
+    {"match": {"architecture": "ascend", "category": "matrix", "component": "cube", "name": "mac", "dtype": "INT8xINT8->INT32", "unit": "MAC", "basis": "padded"}, "boundary": "digital_mac", "disposition": "diagnostic", "reason": "Fractal M-padded Cube MAC count is retained for fractal/timing diagnostics; dynamic MAC energy bills active_cube_mac without M-padding."},
+    {"match": {"architecture": "tpu", "category": "matrix", "component": "mxu", "name": "active_mac", "dtype": "INT8xINT8->INT32", "unit": "MAC", "basis": "padded"}, "boundary": "digital_mac", "target": {"action": "int8_mac"}},
+    {"match": {"architecture": "tpu", "category": "matrix", "component": "mxu", "name": "mac", "dtype": "INT8xINT8->INT32", "unit": "MAC", "basis": "padded"}, "boundary": "digital_mac", "disposition": "diagnostic", "reason": "M-padded MXU MAC count is retained for array occupancy diagnostics; dynamic MAC energy bills active_matrix_mac without M-padding."},
     {"match": {"architecture": "tsp", "category": "matrix", "component": "mxm", "name": "mac", "dtype": "INT8xINT8->INT32", "unit": "MAC", "basis": "padded"}, "boundary": "digital_mac", "target": {"action": "int8_mac"}},
     {"match": {"architecture": "tsp_cim", "category": "matrix", "component": "macro", "native_action": "issued_mac", "name": "mac", "dtype": "INT8xINT8->INT32", "unit": "MAC", "basis": "padded"}, "boundary": "cim_mac", "target": {"action": "int8_mac"}},
     {"match": {"category": "vector", "component": ["vector", "vxm"], "name": ["fp32_add", "fp32_max", "fp32_mul", "fp32_sub"], "dtype": "FP32", "unit": "op", "basis": "logical"}, "boundary": "vector_op", "target": {}},

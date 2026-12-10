@@ -54,7 +54,7 @@ class AscendSimulator:
         schedule = Schedule(execution["rules"]["route_resources"]) if timed else None
         stages = {r: {"bytes": 0, "transfers": 0, "cycles": 0 if timed else None} for r in ROUTES}
         peak = dict.fromkeys(BUFFERS, 0)
-        macs = compute_cycles = output_tiles = compute_blocks = 0
+        macs = active_macs = compute_cycles = output_tiles = compute_blocks = 0
         panels = chunks = 0
 
         def transfer(route, size, dependencies=(), **coordinates):
@@ -86,7 +86,8 @@ class AscendSimulator:
 
         # Output remains in L0C for the complete K reduction; only final C is exported.
         for mi in range(0, workload.M, plan.m):
-            m = align_up(min(plan.m, workload.M - mi), 16)
+            m_valid = min(plan.m, workload.M - mi)
+            m = align_up(m_valid, 16)
             for ni in range(0, workload.N, plan.n):
                 n = align_up(min(plan.n, workload.N - ni), 16)
                 output_tiles += 1
@@ -112,6 +113,7 @@ class AscendSimulator:
                         a = transfer("l1_l0a", m * k, [load_a, released["L0A"][a_slot]], block=compute_blocks, **coords)
                         b = transfer("l1_l0b", k * n, [load_b, released["L0B"][b_slot]], block=compute_blocks, **coords)
                         macs += m * k * n
+                        active_macs += m_valid * k * n
                         if timed:
                             service = math.ceil(m * k * n / rate) + execution["fixed_latency_cycles"]["compute_startup"]
                             compute_cycles += service
@@ -158,6 +160,8 @@ class AscendSimulator:
         for action in actions.values():
             action["basis"] = "padded_payload; not physical HBM transactions"
         actions["cube_mac"] = {"count": macs, "unit": "MAC", "scope": "core", "basis": "padded_arithmetic"}
+        actions["active_cube_mac"] = {"count": active_macs, "unit": "MAC", "scope": "core",
+                                      "basis": "active_m_padded_kn_arithmetic"}
         result = {
             "schema_version": 12, "model": "ascend910_analytical", "mode": mode,
             "workload": workload.to_dict(),
@@ -172,6 +176,7 @@ class AscendSimulator:
                          "buffering": {"requested_slots": buffers, "effective": allocation,
                                        "policy": "keep tile; two slots only where usable capacity permits"}},
             "counts": {"useful_ops": useful, "executed_padded_ops": 2 * macs, "cube_mac": macs,
+                       "active_cube_mac": active_macs,
                        "compute_blocks": compute_blocks, "int8_fractals": macs // (16 * 32 * 16),
                        "output_tiles": output_tiles, "logical_output_bytes": 4 * workload.M * workload.N},
             "stages": stages,

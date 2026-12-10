@@ -215,6 +215,7 @@ def summarize_decode_energy(report, clock_hz, *, profile_path=None):
     total = fsum(row["energy_pj"] for row in by_action)
     cycles = report.get("critical_path_cycles")
     power = None
+    seconds = None
     if report["mode"] == "timing" and cycles and cycles > 0 and clock_hz and isfinite(clock_hz) and clock_hz > 0:
         seconds = cycles / clock_hz
         power = dict(watts=total * 1e-12 / seconds, elapsed_seconds=seconds, elapsed_cycles=cycles,

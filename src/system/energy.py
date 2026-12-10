@@ -146,7 +146,22 @@ def summarize_system_energy(report, counts, traffic, storage_level, elapsed_ns):
     total = summary["modeled_energy_joules"]
     tokens = report["request"]["batch"] * report["request"]["decode_steps"]
     elapsed_seconds = elapsed_ns * 1e-9 if elapsed_ns is not None else None
-    return dict(schema_version=1, scope="Baseline routing and timing in this system replay", **summary,
-                chip=chip, communication=communication, token_count=tokens, elapsed_seconds=elapsed_seconds,
-                modeled_energy_joules_per_token=total / tokens,
-                average_modeled_power_w=total / elapsed_seconds if elapsed_seconds else None)
+    step_totals = report.get("step_totals") or ()
+    useful_ops = 2 * sum(st.get("logical_useful_macs", 0) for st in step_totals) if step_totals else None
+    energy_efficiency = dict(
+        logical_useful_ops=useful_ops,
+        effective_tops_per_w=(useful_ops * 1e-12) / total if useful_ops and total > 0 else None,
+        tokens_per_joule=tokens / total if total > 0 else None,
+    )
+    return dict(
+        schema_version=1,
+        scope="Baseline routing and timing in this system replay",
+        **summary,
+        chip=chip,
+        communication=communication,
+        token_count=tokens,
+        elapsed_seconds=elapsed_seconds,
+        modeled_energy_joules_per_token=total / tokens,
+        average_modeled_power_w=total / elapsed_seconds if elapsed_seconds else None,
+        energy_efficiency=energy_efficiency,
+    )
