@@ -11,7 +11,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.font_manager as fonts
-from matplotlib.patches import Patch
+from matplotlib.patches import Patch, Rectangle
 from matplotlib.ticker import LogLocator, NullLocator, StrMethodFormatter
 import numpy as np
 
@@ -52,6 +52,81 @@ def setup(out=OUT):
 
 def save(fig, i, out=OUT):
     fig.savefig(out / (FILES[i] + ".png"), dpi=165, bbox_inches="tight", pad_inches=.22)
+    plt.close(fig)
+
+def simulator_architecture(out):
+    """Draw the two report workloads and their shared chip execution backends."""
+    out.mkdir(parents=True, exist_ok=True)
+    fig = plt.figure(figsize=(10.6, 5.55))
+    ax = fig.add_axes([0, 0, 1, 1], xlim=(0, 1000), ylim=(525, 0))
+    ax.set_axis_off()
+    navy, blue, teal = "#233853", "#365a82", "#428478"
+    rule, body = "#bac7d1", "#384550"
+
+    def label(x, y, text, *, size=11, color=body, bold=False, align="left"):
+        ax.text(x, y, text, fontsize=size, color=color, ha=align, va="center",
+                fontweight="bold" if bold else "normal")
+
+    def panel(x, y, width, height, fill="white"):
+        ax.add_patch(Rectangle((x, y), width, height, facecolor=fill,
+                               edgecolor=rule, linewidth=.85))
+
+    def connector(x, top, bottom, text):
+        ax.annotate("", xy=(x, bottom), xytext=(x, top),
+                    arrowprops=dict(arrowstyle="-|>", color=navy, lw=1.15,
+                                    shrinkA=0, shrinkB=0, mutation_scale=10))
+        label(x + 12, (top + bottom) / 2, text, size=10)
+
+    for x, heading, accent, line1, line2 in (
+        (18, "多片推理请求", blue, "LLaMA3-70B 的 80 层或 DeepSeek-R1 连续四层",
+         "按批量、初始 KV 长度和并行部署展开模型"),
+        (512, "单片 FFN 请求", teal, "LLaMA3-8B 单层 FFN 或 DeepSeek-R1 单个专家 FFN",
+         "给定 token 数，展开 gate、up、激活和 down 算子"),
+    ):
+        panel(x, 12, 470, 104)
+        ax.plot([x, x + 470], [12, 12], color=accent, lw=2)
+        label(x + 16, 35, heading, size=14, color=navy, bold=True)
+        label(x + 16, 69, line1)
+        label(x + 16, 94, line2)
+    connector(46, 117, 328, "片间\n通信\n事件")
+    connector(230, 117, 154, "逐片算子与张量形状")
+    connector(690, 117, 154, "单片算子与张量形状")
+
+    panel(114, 156, 868, 121, "#f6f7f9")
+    label(130, 180, "片内执行后端", size=14, color=navy, bold=True)
+    label(966, 180, "按片上容量分块，按选定架构的流水和带宽约束调度",
+          align="right")
+    ax.plot([130, 966], [201, 201], color=rule, lw=.8)
+    for i, (name, unit) in enumerate(zip(NAMES, (
+        "AI Core · Cube / Vector", "TensorCore · MXU / Vector",
+        "半片 · MXM / VXM", "半片 · CIM Cluster / VXM",
+    ))):
+        x = 114 + 217 * i
+        if i:
+            ax.plot([x, x], [213, 265], color=rule, lw=.8)
+        label(x + 108.5, 225, name, size=12.5, color=navy, bold=True, align="center")
+        label(x + 108.5, 252, unit, size=10.5, align="center")
+    connector(230, 278, 328, "算子执行周期")
+    connector(690, 278, 328, "动作计数、FFN 执行周期")
+
+    for x, heading, line1, line2, line3, result, accent in (
+        (18, "片间拓扑与事件回放", "按数据依赖安排计算、TP 归约、PP 传输与专家通信",
+         "由链路带宽和共享端口占用确定传输完成时间",
+         "沿关键路径统计各类算子耗时和未被隐藏的通信等待",
+         "系统执行时延（ms）及关键路径分解", blue),
+        (512, "单片动态能耗核算", "动态能量 = Σ（动作计数 × 对应单位能量）",
+         "动态能效 = 有效运算数 ÷ 动态能量",
+         "平均动态功耗 = 动态能量 ÷ 执行时间",
+         "整批 FFN 动态能量（mJ）与动态能效（TOPS/W）", teal),
+    ):
+        panel(x, 330, 470, 177)
+        label(x + 16, 354, heading, size=14, color=navy, bold=True)
+        label(x + 16, 388, line1)
+        label(x + 16, 414, line2)
+        label(x + 16, 440, line3)
+        ax.plot([x + 16, x + 454], [463, 463], color=rule, lw=.8)
+        label(x + 16, 485, result, size=11, color=accent, bold=True)
+    fig.savefig(out / "simulator-architecture.png", dpi=180)
     plt.close(fig)
 
 def title(fig, number, suffix=""):
@@ -322,26 +397,13 @@ def sow(point, chip_peak):
     ], estimate
 
 
-def write_main_report(article, out=OUT, filename="dfp-system-evaluation.md"):
-    """Refresh the exhibits while preserving content belonging to this report."""
+def write_exhibit_summary(article, out, filename):
+    """Write the generated summary next to the authored report."""
     report = out.parent / filename
-    start, stop = "<!-- current-exhibits:start -->", "<!-- current-exhibits:end -->"
-    previous = report.read_text(encoding="utf-8") if report.exists() else ""
     current = article.replace("](../../../", "](../../").replace("](figure-data.json)", f"]({out.name}/figure-data.json)")
     for name in FILES.values():
         current = current.replace(f"]({name}.png)", f"]({out.name}/{name}.png)")
-    current = current.replace("# 第二阶段交付件三 · 系统评估图表", "# 新型存算架构在 LLaMA3-70B 与 DeepSeek-R1 上的系统性评估", 1)
-    block = (f"{start}\n{current.rstrip()}\n\n[绘图复现命令]({out.name}/README.md#复现)\n{stop}")
-    if start in previous:
-        head, content = previous.split(start, 1)
-        _, tail = content.split(stop, 1)
-        updated = head + block + tail
-    elif previous.strip():
-        updated = (block + "\n\n<details>\n<summary>历史初稿（2026-12-08，早期部署与时钟配置）</summary>\n\n"
-                   + previous.rstrip() + "\n\n</details>\n")
-    else:
-        updated = block + "\n"
-    report.write_text(updated, encoding="utf-8")
+    report.write_text(f"{current.rstrip()}\n\n[绘图复现命令]({out.name}/README.md#复现)\n", encoding="utf-8")
 
 
 def main(hbm_chips=64):
@@ -426,7 +488,7 @@ def main(hbm_chips=64):
         notes[4] += (f"\n\n在上述代表点，8 片 Ascend 910 和 8 片 TPU v4 的 LLaMA 整模单步 Decode 时延分别为 "
                      f"{llama_ascend:.3f} 和 {llama_tpu:.3f} ms，DeepSeek 连续四层执行时延分别为 "
                      f"{ds_ascend:.3f} 和 {ds_tpu:.3f} ms。")
-    md = ["# 第二阶段交付件三 · 系统评估图表" + suffix, "",
+    md = [f"# 自动生成的图表摘要（Ascend、TPU 各 {hbm_chips} 片）", "",
           "四种架构统一到 12 nm、1 GHz，矩阵计算采用 INT8。系统时延由多片部署仿真给出，FFN 能耗采用单片动态口径。", ""]
     for i, (name, note) in enumerate(zip(TITLES, notes), 1):
         kind = "表" if i in tables else "图"
@@ -444,7 +506,7 @@ def main(hbm_chips=64):
             md.extend(markdown_table(["送入 FFN 的 token 数","执行时间（μs）","有效算力（TOPS）","平均动态功耗（W）","动态能效（TOPS/W）"], rows))
             md.append("")
     md.extend(["[逐点数据、动态能耗分项、时延分项与容量记录](figure-data.json)", ""])
-    write_main_report("\n".join(md), out, f"dfp-system-evaluation{variant}.md")
+    write_exhibit_summary("\n".join(md), out, f"dfp-system-evaluation{variant}.md")
     md.extend([
                "## 复现", "", "在工程根目录用 PowerShell 运行以下命令。绘图依赖 Matplotlib、NumPy 和中文字体。硬件、网络和动态能耗分别使用 [硬件配置](../../../configs/hardware/)、[互连配置](../../../configs/system/) 和 [能耗系数](../../../configs/energy/profiles/)。", "",
                "```powershell",
@@ -462,7 +524,8 @@ def main(hbm_chips=64):
                "如需同步现有 Word 交付件，使用安装了 python-docx 的 Python，并追加 `--docx \"交付件的完整路径.docx\"`。", ""])
     (out/"README.md").write_text("\n".join(md),encoding="utf-8")
     if hbm_chips == 64:
-        phase2_ae.update_authored_reports(macro_ae)
+        simulator_architecture(out.parent / "report-figures")
+        phase2_ae.update_markdown(phase2_ae.DELIVERY, macro_ae)
     print(out)
 
 if __name__=="__main__":

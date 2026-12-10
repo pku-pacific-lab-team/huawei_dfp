@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "audited_at": "2026-11-14 America/Los_Angeles (2026-11-15 UTC)",
-  "scope": "Four current hardware references plus shared CIM Macro; each numeric parameter reviewed, including explicit assumptions and unresolved fields. Historical 16-core target waived by user. This is source verification, not silicon calibration.",
+  "scope": "Four hardware profiles and one shared CIM Macro. Source evidence records the original hardware references. The Phase 2 normalization record identifies the report operating point. The earlier 16-core waiver was limited to Issue #2 source-verification blockers; Phase 2 evaluates the 16-core Die against the 128 TOPS target.",
   "hash_convention": "SHA256 of UTF-8 json.dumps(config, ensure_ascii=False, sort_keys=True, separators=(comma, colon)); independent of file whitespace/line endings.",
   "sources": {
     "huawei_2022": {
@@ -236,6 +236,13 @@
       "locator": "ARCHITECTURE.md#tsp-vxm-service",
       "basis": "PR #8 comment https://github.com/pku-pacific-lab-team/huawei_dfp/pull/8#issuecomment-7096080927 establishes chip peak 5120 op/cycle. User reported the reviewer in person acknowledged the omitted hemisphere scope, and authorized equal sharing on 2026-11-23.",
       "scope": "2560 op/cycle is a fixed half-chip allocation assumption, not measured sustained throughput; no additional GitHub approval is claimed."
+    },
+    "phase2_iso_frequency": {
+      "title": "12 nm, 1 GHz report operating point",
+      "commit": "21a9889f69cb9235af86663ac6fff9121e893028",
+      "baseline_commit": "e82ab0dad0cf5bfae89a1c5a18a0e0e06a845bc3",
+      "section": "ARCHITECTURE.md#system-interconnect",
+      "scope": "Model operating-point normalization for Phase 2. TPU cell geometry and TSP MAC/cycle are retained. TPU VMEM and directional CMEM rates preserve bytes per cycle; HBM bandwidth is unchanged."
     }
   },
   "configs": {
@@ -1198,24 +1205,23 @@
       ]
     },
     "configs/hardware/tpu_v4_reference.json": {
-      "canonical_json_sha256": "48660c907916d5694129b8a9763ee216b88651df4f2d8368648e635ada8fa0f3",
+      "canonical_json_sha256": "6ac26b9b145f45c49474ba37f16af154bcb278ba06751d007202a525f8bc8d0c",
       "parameter_count": 21,
       "status_counts": {
-        "documented": 9,
-        "assumed": 12
+        "assumed": 13,
+        "documented": 8
       },
       "parameters": {
         "parameters.clock_hz": {
-          "result": "verified_primary",
-          "status": "documented",
+          "result": "explicit_model_assumption",
+          "status": "assumed",
           "evidence": [
             {
-              "source_id": "tpu_paper",
-              "locator": "PDF p7, Table 4",
-              "finding": "Reference clock; not an effective instruction rate."
+              "source_id": "phase2_iso_frequency",
+              "locator": "configs/hardware/tpu_v4_reference.json#/parameters/clock_hz"
             }
           ],
-          "decision": "Reference clock; not an effective instruction rate."
+          "decision": "Iso-frequency 1 GHz evaluation clock (normalized from 1.05 GHz reference); editable JSON field."
         },
         "parameters.tensorcores_per_chip": {
           "result": "verified_primary",
@@ -1370,22 +1376,11 @@
           "status": "assumed",
           "evidence": [
             {
-              "source_id": "tpu_paper",
-              "locator": "PDF p2, section 2; PDF p7, Table 4; PDF p10, section 7.5",
-              "finding": "Effective read/write service and port sharing have not been established."
-            },
-            {
-              "source_id": "model_policy",
-              "locator": "ARCHITECTURE.md#explicit-model-parameters",
-              "finding": "User-requested migration of existing runtime proxy to explicit JSON value/derivation; no new hardware calibration or external-source verification claimed."
+              "source_id": "phase2_iso_frequency",
+              "locator": "configs/hardware/tpu_v4_reference.json#/parameters/vmem_bandwidth_bytes_per_second"
             }
           ],
-          "decision": "Method: 4 MXUs * (128 rows + 128 columns) INT8 bytes/cycle * 1.05e9 Hz = 1075200000000 B/s. Assume shared read/write service; runtime divides by clock_hz. Explicit analytical assumption, not measured hardware calibration. Fixed configuration value; update it explicitly when changing its hardware basis.",
-          "prior_hardware_disposition": {
-            "result": "unresolved",
-            "status": "unknown",
-            "decision": "Effective read/write service and port sharing have not been established."
-          }
+          "decision": "Method: 4 MXUs * (128 rows + 128 columns) INT8 bytes/cycle * 1.0e9 Hz = 1024000000000 B/s. Assume shared read/write service; runtime divides by clock_hz. Explicit analytical assumption, not measured hardware calibration. Fixed configuration value; update it explicitly when changing its hardware basis."
         },
         "parameters.cmem_physical_bytes": {
           "result": "verified_primary",
@@ -1446,114 +1441,22 @@
           "status": "assumed",
           "evidence": [
             {
-              "source_id": "tpu_v4_libtpu_0040",
-              "locator": "Pufferfish standard blob 0x0BDF3480, 624 bytes; lite blob 0x0BDF3360, 277 bytes; SharedMemory type 2, parts field 9",
-              "finding": "Both configurations contain 2150704873472 B/s (2003 GiB/s) in the shared CMEM entry; direction is unspecified."
-            },
-            {
-              "source_id": "tpu_v4i_paper",
-              "locator": "PDF p10, CMEM roofline discussion",
-              "finding": "TPUv4i read 2000 GB/s and write 1000 GB/s concurrently; use only the 2:1 ratio as a v4 model assumption."
-            },
-            {
-              "source_id": "model_policy",
-              "section": "ARCHITECTURE.md#tpu-cmem-proxy",
-              "finding": "Method: read = 2150704873472 B/s. The libtpu 0.0.40 Pufferfish standard and lite SharedMemory[CMEM].parts.bytes_per_second field is 2150704873472 B/s (2003 GiB/s), identical in both variants. The field does not distinguish read and write; assigning it to the chip read service and applying the TPUv4i 2000:1000 read/write ratio are explicit model assumptions, not validated TPU v4 directional bandwidth or silicon calibration. Decimal byte/s in this configuration; preserve the decoded integer without implying measurement precision. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
-            },
-            {
-              "source_id": "tpu_v4_xprof_cmem",
-              "locator": "GetPerfEnvFromXPlane CMEM capability stats; roofline per-TensorCore labels",
-              "finding": "Future calibration route only; no actual v4 directional profile values obtained."
+              "source_id": "phase2_iso_frequency",
+              "locator": "configs/hardware/tpu_v4_reference.json#/parameters/cmem_read_bandwidth_bytes_per_second"
             }
           ],
-          "decision": "Method: read = 2150704873472 B/s. The libtpu 0.0.40 Pufferfish standard and lite SharedMemory[CMEM].parts.bytes_per_second field is 2150704873472 B/s (2003 GiB/s), identical in both variants. The field does not distinguish read and write; assigning it to the chip read service and applying the TPUv4i 2000:1000 read/write ratio are explicit model assumptions, not validated TPU v4 directional bandwidth or silicon calibration. Decimal byte/s in this configuration; preserve the decoded integer without implying measurement precision. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction.",
-          "prior_execution_disposition": "TPUv4i chip bandwidth reused unchanged as a TPU v4 whole-chip effective-service proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal GB/s, not GiB/s. Count once per chip; do not multiply by tensorcores_per_chip or add read and write rates into one service. Reserved activation policy: independent read/write services, equal per-TensorCore shares of usable capacity and each direction, no idle-share borrowing, one CMEM buffer, and no additional OCI/bank/port bottleneck beyond these effective services. This policy is not executed: cmem_mode=bypass performs no CMEM allocation, transfer, reuse or timing; tiled mode is not implemented.",
-          "prior_execution_dispositions": [
-            "TPUv4i whole-chip service reused unchanged as a TPU v4 proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal byte/s, not GiB/s. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. One cold CMEM buffer; outer fills and inner computation do not overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
-          ],
-          "prior_bandwidth_configurations": [
-            {
-              "configuration": {
-                "value": 2000000000000,
-                "unit": "byte/s",
-                "scope": "chip",
-                "status": "assumed",
-                "source": "https://markgottscho.com/cv/papers/2021_NJouppi_ISCA.pdf (PDF p10, CMEM roofline discussion); ARCHITECTURE.md#tpu-cmem-proxy",
-                "version": "ISCA 2021, DOI 10.1109/ISCA52012.2021.00010; TPU v4 proxy adopted 2026-11-18",
-                "conditions": "TPUv4i whole-chip service reused unchanged as a TPU v4 proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal byte/s, not GiB/s. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
-              },
-              "evidence": [
-                {
-                  "source_id": "tpu_v4i_paper",
-                  "locator": "PDF p10, CMEM roofline discussion",
-                  "finding": "TPUv4i CMEM reads at 2000 GB/s and writes at 1000 GB/s concurrently. These are v4i values, not direct v4 evidence."
-                },
-                {
-                  "source_id": "model_policy",
-                  "section": "ARCHITECTURE.md#tpu-cmem-proxy",
-                  "finding": "TPUv4i chip bandwidth reused unchanged as a TPU v4 whole-chip effective-service proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal GB/s, not GiB/s. Count once per chip; do not multiply by tensorcores_per_chip or add read and write rates into one service. Reserved activation policy: independent read/write services, equal per-TensorCore shares of usable capacity and each direction, no idle-share borrowing, one CMEM buffer, and no additional OCI/bank/port bottleneck beyond these effective services. This policy is not executed: cmem_mode=bypass performs no CMEM allocation, transfer, reuse or timing; tiled mode is not implemented."
-                }
-              ],
-              "decision": "TPUv4i whole-chip service reused unchanged as a TPU v4 proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal byte/s, not GiB/s. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
-            }
-          ]
+          "decision": "Method: read = round(2150704873472 * 1.0 / 1.05) = 2048290355688 B/s at 1.0 GHz to preserve the per-cycle CMEM bus width from the 1.05 GHz libtpu reference. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing."
         },
         "parameters.cmem_write_bandwidth_bytes_per_second": {
           "result": "explicit_model_assumption",
           "status": "assumed",
           "evidence": [
             {
-              "source_id": "tpu_v4_libtpu_0040",
-              "locator": "Pufferfish standard blob 0x0BDF3480, 624 bytes; lite blob 0x0BDF3360, 277 bytes; SharedMemory type 2, parts field 9",
-              "finding": "Both configurations contain 2150704873472 B/s (2003 GiB/s) in the shared CMEM entry; direction is unspecified."
-            },
-            {
-              "source_id": "tpu_v4i_paper",
-              "locator": "PDF p10, CMEM roofline discussion",
-              "finding": "TPUv4i read 2000 GB/s and write 1000 GB/s concurrently; use only the 2:1 ratio as a v4 model assumption."
-            },
-            {
-              "source_id": "model_policy",
-              "section": "ARCHITECTURE.md#tpu-cmem-proxy",
-              "finding": "Method: write = 2150704873472 * (1000 / 2000) = 1075352436736 B/s. This is not a separately decoded write-bandwidth field. The libtpu 0.0.40 Pufferfish standard and lite SharedMemory[CMEM].parts.bytes_per_second field is 2150704873472 B/s (2003 GiB/s), identical in both variants. The field does not distinguish read and write; assigning it to the chip read service and applying the TPUv4i 2000:1000 read/write ratio are explicit model assumptions, not validated TPU v4 directional bandwidth or silicon calibration. Decimal byte/s in this configuration; preserve the decoded integer without implying measurement precision. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
-            },
-            {
-              "source_id": "tpu_v4_xprof_cmem",
-              "locator": "GetPerfEnvFromXPlane CMEM capability stats; roofline per-TensorCore labels",
-              "finding": "Future calibration route only; no actual v4 directional profile values obtained."
+              "source_id": "phase2_iso_frequency",
+              "locator": "configs/hardware/tpu_v4_reference.json#/parameters/cmem_write_bandwidth_bytes_per_second"
             }
           ],
-          "decision": "Method: write = 2150704873472 * (1000 / 2000) = 1075352436736 B/s. This is not a separately decoded write-bandwidth field. The libtpu 0.0.40 Pufferfish standard and lite SharedMemory[CMEM].parts.bytes_per_second field is 2150704873472 B/s (2003 GiB/s), identical in both variants. The field does not distinguish read and write; assigning it to the chip read service and applying the TPUv4i 2000:1000 read/write ratio are explicit model assumptions, not validated TPU v4 directional bandwidth or silicon calibration. Decimal byte/s in this configuration; preserve the decoded integer without implying measurement precision. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction.",
-          "prior_execution_disposition": "TPUv4i chip bandwidth reused unchanged as a TPU v4 whole-chip effective-service proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal GB/s, not GiB/s. Count once per chip; do not multiply by tensorcores_per_chip or add read and write rates into one service. Reserved activation policy: independent read/write services, equal per-TensorCore shares of usable capacity and each direction, no idle-share borrowing, one CMEM buffer, and no additional OCI/bank/port bottleneck beyond these effective services. This policy is not executed: cmem_mode=bypass performs no CMEM allocation, transfer, reuse or timing; tiled mode is not implemented.",
-          "prior_execution_dispositions": [
-            "TPUv4i whole-chip service reused unchanged as a TPU v4 proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal byte/s, not GiB/s. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. One cold CMEM buffer; outer fills and inner computation do not overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
-          ],
-          "prior_bandwidth_configurations": [
-            {
-              "configuration": {
-                "value": 1000000000000,
-                "unit": "byte/s",
-                "scope": "chip",
-                "status": "assumed",
-                "source": "https://markgottscho.com/cv/papers/2021_NJouppi_ISCA.pdf (PDF p10, CMEM roofline discussion); ARCHITECTURE.md#tpu-cmem-proxy",
-                "version": "ISCA 2021, DOI 10.1109/ISCA52012.2021.00010; TPU v4 proxy adopted 2026-11-18",
-                "conditions": "TPUv4i whole-chip service reused unchanged as a TPU v4 proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal byte/s, not GiB/s. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
-              },
-              "evidence": [
-                {
-                  "source_id": "tpu_v4i_paper",
-                  "locator": "PDF p10, CMEM roofline discussion",
-                  "finding": "TPUv4i CMEM reads at 2000 GB/s and writes at 1000 GB/s concurrently. These are v4i values, not direct v4 evidence."
-                },
-                {
-                  "source_id": "model_policy",
-                  "section": "ARCHITECTURE.md#tpu-cmem-proxy",
-                  "finding": "TPUv4i chip bandwidth reused unchanged as a TPU v4 whole-chip effective-service proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal GB/s, not GiB/s. Count once per chip; do not multiply by tensorcores_per_chip or add read and write rates into one service. Reserved activation policy: independent read/write services, equal per-TensorCore shares of usable capacity and each direction, no idle-share borrowing, one CMEM buffer, and no additional OCI/bank/port bottleneck beyond these effective services. This policy is not executed: cmem_mode=bypass performs no CMEM allocation, transfer, reuse or timing; tiled mode is not implemented."
-                }
-              ],
-              "decision": "TPUv4i whole-chip service reused unchanged as a TPU v4 proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal byte/s, not GiB/s. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
-            }
-          ]
+          "decision": "Method: write = cmem_read_bandwidth_bytes_per_second / 2 = 1024145177844 B/s at 1.0 GHz, preserving the 2:1 read/write ratio and per-cycle CMEM bus width from the 1.05 GHz reference."
         },
         "parameters.hbm_physical_bytes": {
           "result": "verified_primary",
@@ -2657,14 +2560,194 @@
           "report_schema_after": 13,
           "scope": "Display-only fields removed from active input and reports; execution and service formulas unchanged."
         }
-      ]
+      ],
+      "phase2_normalization": {
+        "source_id": "phase2_iso_frequency",
+        "prior_canonical_json_sha256": "48660c907916d5694129b8a9763ee216b88651df4f2d8368648e635ada8fa0f3",
+        "prior_status_counts": {
+          "documented": 9,
+          "assumed": 12
+        },
+        "prior_parameter_reviews": {
+          "parameters.clock_hz": {
+            "result": "verified_primary",
+            "status": "documented",
+            "evidence": [
+              {
+                "source_id": "tpu_paper",
+                "locator": "PDF p7, Table 4",
+                "finding": "Reference clock; not an effective instruction rate."
+              }
+            ],
+            "decision": "Reference clock; not an effective instruction rate."
+          },
+          "parameters.vmem_bandwidth_bytes_per_second": {
+            "result": "explicit_model_assumption",
+            "status": "assumed",
+            "evidence": [
+              {
+                "source_id": "tpu_paper",
+                "locator": "PDF p2, section 2; PDF p7, Table 4; PDF p10, section 7.5",
+                "finding": "Effective read/write service and port sharing have not been established."
+              },
+              {
+                "source_id": "model_policy",
+                "locator": "ARCHITECTURE.md#explicit-model-parameters",
+                "finding": "User-requested migration of existing runtime proxy to explicit JSON value/derivation; no new hardware calibration or external-source verification claimed."
+              }
+            ],
+            "decision": "Method: 4 MXUs * (128 rows + 128 columns) INT8 bytes/cycle * 1.05e9 Hz = 1075200000000 B/s. Assume shared read/write service; runtime divides by clock_hz. Explicit analytical assumption, not measured hardware calibration. Fixed configuration value; update it explicitly when changing its hardware basis.",
+            "prior_hardware_disposition": {
+              "result": "unresolved",
+              "status": "unknown",
+              "decision": "Effective read/write service and port sharing have not been established."
+            }
+          },
+          "parameters.cmem_read_bandwidth_bytes_per_second": {
+            "result": "explicit_model_assumption",
+            "status": "assumed",
+            "evidence": [
+              {
+                "source_id": "tpu_v4_libtpu_0040",
+                "locator": "Pufferfish standard blob 0x0BDF3480, 624 bytes; lite blob 0x0BDF3360, 277 bytes; SharedMemory type 2, parts field 9",
+                "finding": "Both configurations contain 2150704873472 B/s (2003 GiB/s) in the shared CMEM entry; direction is unspecified."
+              },
+              {
+                "source_id": "tpu_v4i_paper",
+                "locator": "PDF p10, CMEM roofline discussion",
+                "finding": "TPUv4i read 2000 GB/s and write 1000 GB/s concurrently; use only the 2:1 ratio as a v4 model assumption."
+              },
+              {
+                "source_id": "model_policy",
+                "section": "ARCHITECTURE.md#tpu-cmem-proxy",
+                "finding": "Method: read = 2150704873472 B/s. The libtpu 0.0.40 Pufferfish standard and lite SharedMemory[CMEM].parts.bytes_per_second field is 2150704873472 B/s (2003 GiB/s), identical in both variants. The field does not distinguish read and write; assigning it to the chip read service and applying the TPUv4i 2000:1000 read/write ratio are explicit model assumptions, not validated TPU v4 directional bandwidth or silicon calibration. Decimal byte/s in this configuration; preserve the decoded integer without implying measurement precision. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
+              },
+              {
+                "source_id": "tpu_v4_xprof_cmem",
+                "locator": "GetPerfEnvFromXPlane CMEM capability stats; roofline per-TensorCore labels",
+                "finding": "Future calibration route only; no actual v4 directional profile values obtained."
+              }
+            ],
+            "decision": "Method: read = 2150704873472 B/s. The libtpu 0.0.40 Pufferfish standard and lite SharedMemory[CMEM].parts.bytes_per_second field is 2150704873472 B/s (2003 GiB/s), identical in both variants. The field does not distinguish read and write; assigning it to the chip read service and applying the TPUv4i 2000:1000 read/write ratio are explicit model assumptions, not validated TPU v4 directional bandwidth or silicon calibration. Decimal byte/s in this configuration; preserve the decoded integer without implying measurement precision. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction.",
+            "prior_execution_disposition": "TPUv4i chip bandwidth reused unchanged as a TPU v4 whole-chip effective-service proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal GB/s, not GiB/s. Count once per chip; do not multiply by tensorcores_per_chip or add read and write rates into one service. Reserved activation policy: independent read/write services, equal per-TensorCore shares of usable capacity and each direction, no idle-share borrowing, one CMEM buffer, and no additional OCI/bank/port bottleneck beyond these effective services. This policy is not executed: cmem_mode=bypass performs no CMEM allocation, transfer, reuse or timing; tiled mode is not implemented.",
+            "prior_execution_dispositions": [
+              "TPUv4i whole-chip service reused unchanged as a TPU v4 proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal byte/s, not GiB/s. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. One cold CMEM buffer; outer fills and inner computation do not overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
+            ],
+            "prior_bandwidth_configurations": [
+              {
+                "configuration": {
+                  "value": 2000000000000,
+                  "unit": "byte/s",
+                  "scope": "chip",
+                  "status": "assumed",
+                  "source": "https://markgottscho.com/cv/papers/2021_NJouppi_ISCA.pdf (PDF p10, CMEM roofline discussion); ARCHITECTURE.md#tpu-cmem-proxy",
+                  "version": "ISCA 2021, DOI 10.1109/ISCA52012.2021.00010; TPU v4 proxy adopted 2026-11-18",
+                  "conditions": "TPUv4i whole-chip service reused unchanged as a TPU v4 proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal byte/s, not GiB/s. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
+                },
+                "evidence": [
+                  {
+                    "source_id": "tpu_v4i_paper",
+                    "locator": "PDF p10, CMEM roofline discussion",
+                    "finding": "TPUv4i CMEM reads at 2000 GB/s and writes at 1000 GB/s concurrently. These are v4i values, not direct v4 evidence."
+                  },
+                  {
+                    "source_id": "model_policy",
+                    "section": "ARCHITECTURE.md#tpu-cmem-proxy",
+                    "finding": "TPUv4i chip bandwidth reused unchanged as a TPU v4 whole-chip effective-service proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal GB/s, not GiB/s. Count once per chip; do not multiply by tensorcores_per_chip or add read and write rates into one service. Reserved activation policy: independent read/write services, equal per-TensorCore shares of usable capacity and each direction, no idle-share borrowing, one CMEM buffer, and no additional OCI/bank/port bottleneck beyond these effective services. This policy is not executed: cmem_mode=bypass performs no CMEM allocation, transfer, reuse or timing; tiled mode is not implemented."
+                  }
+                ],
+                "decision": "TPUv4i whole-chip service reused unchanged as a TPU v4 proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal byte/s, not GiB/s. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
+              }
+            ]
+          },
+          "parameters.cmem_write_bandwidth_bytes_per_second": {
+            "result": "explicit_model_assumption",
+            "status": "assumed",
+            "evidence": [
+              {
+                "source_id": "tpu_v4_libtpu_0040",
+                "locator": "Pufferfish standard blob 0x0BDF3480, 624 bytes; lite blob 0x0BDF3360, 277 bytes; SharedMemory type 2, parts field 9",
+                "finding": "Both configurations contain 2150704873472 B/s (2003 GiB/s) in the shared CMEM entry; direction is unspecified."
+              },
+              {
+                "source_id": "tpu_v4i_paper",
+                "locator": "PDF p10, CMEM roofline discussion",
+                "finding": "TPUv4i read 2000 GB/s and write 1000 GB/s concurrently; use only the 2:1 ratio as a v4 model assumption."
+              },
+              {
+                "source_id": "model_policy",
+                "section": "ARCHITECTURE.md#tpu-cmem-proxy",
+                "finding": "Method: write = 2150704873472 * (1000 / 2000) = 1075352436736 B/s. This is not a separately decoded write-bandwidth field. The libtpu 0.0.40 Pufferfish standard and lite SharedMemory[CMEM].parts.bytes_per_second field is 2150704873472 B/s (2003 GiB/s), identical in both variants. The field does not distinguish read and write; assigning it to the chip read service and applying the TPUv4i 2000:1000 read/write ratio are explicit model assumptions, not validated TPU v4 directional bandwidth or silicon calibration. Decimal byte/s in this configuration; preserve the decoded integer without implying measurement precision. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
+              },
+              {
+                "source_id": "tpu_v4_xprof_cmem",
+                "locator": "GetPerfEnvFromXPlane CMEM capability stats; roofline per-TensorCore labels",
+                "finding": "Future calibration route only; no actual v4 directional profile values obtained."
+              }
+            ],
+            "decision": "Method: write = 2150704873472 * (1000 / 2000) = 1075352436736 B/s. This is not a separately decoded write-bandwidth field. The libtpu 0.0.40 Pufferfish standard and lite SharedMemory[CMEM].parts.bytes_per_second field is 2150704873472 B/s (2003 GiB/s), identical in both variants. The field does not distinguish read and write; assigning it to the chip read service and applying the TPUv4i 2000:1000 read/write ratio are explicit model assumptions, not validated TPU v4 directional bandwidth or silicon calibration. Decimal byte/s in this configuration; preserve the decoded integer without implying measurement precision. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction.",
+            "prior_execution_disposition": "TPUv4i chip bandwidth reused unchanged as a TPU v4 whole-chip effective-service proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal GB/s, not GiB/s. Count once per chip; do not multiply by tensorcores_per_chip or add read and write rates into one service. Reserved activation policy: independent read/write services, equal per-TensorCore shares of usable capacity and each direction, no idle-share borrowing, one CMEM buffer, and no additional OCI/bank/port bottleneck beyond these effective services. This policy is not executed: cmem_mode=bypass performs no CMEM allocation, transfer, reuse or timing; tiled mode is not implemented.",
+            "prior_execution_dispositions": [
+              "TPUv4i whole-chip service reused unchanged as a TPU v4 proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal byte/s, not GiB/s. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. One cold CMEM buffer; outer fills and inner computation do not overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
+            ],
+            "prior_bandwidth_configurations": [
+              {
+                "configuration": {
+                  "value": 1000000000000,
+                  "unit": "byte/s",
+                  "scope": "chip",
+                  "status": "assumed",
+                  "source": "https://markgottscho.com/cv/papers/2021_NJouppi_ISCA.pdf (PDF p10, CMEM roofline discussion); ARCHITECTURE.md#tpu-cmem-proxy",
+                  "version": "ISCA 2021, DOI 10.1109/ISCA52012.2021.00010; TPU v4 proxy adopted 2026-11-18",
+                  "conditions": "TPUv4i whole-chip service reused unchanged as a TPU v4 proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal byte/s, not GiB/s. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
+                },
+                "evidence": [
+                  {
+                    "source_id": "tpu_v4i_paper",
+                    "locator": "PDF p10, CMEM roofline discussion",
+                    "finding": "TPUv4i CMEM reads at 2000 GB/s and writes at 1000 GB/s concurrently. These are v4i values, not direct v4 evidence."
+                  },
+                  {
+                    "source_id": "model_policy",
+                    "section": "ARCHITECTURE.md#tpu-cmem-proxy",
+                    "finding": "TPUv4i chip bandwidth reused unchanged as a TPU v4 whole-chip effective-service proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal GB/s, not GiB/s. Count once per chip; do not multiply by tensorcores_per_chip or add read and write rates into one service. Reserved activation policy: independent read/write services, equal per-TensorCore shares of usable capacity and each direction, no idle-share borrowing, one CMEM buffer, and no additional OCI/bank/port bottleneck beyond these effective services. This policy is not executed: cmem_mode=bypass performs no CMEM allocation, transfer, reuse or timing; tiled mode is not implemented."
+                  }
+                ],
+                "decision": "TPUv4i whole-chip service reused unchanged as a TPU v4 proxy; not validated TPU v4 bandwidth or silicon calibration. Decimal byte/s, not GiB/s. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing. HBM-to-CMEM fill and CMEM-to-VMEM read each reserve both endpoints at their minimum bandwidth. Capacity-checked CMEM slots permit outer-fill/inner-execution overlap under resource_pipeline. Different live slots may read and write concurrently. Fills and output exports share the same HBM service; slot reuse waits for its last read. Serial mode disables overlap. No additional OCI/bank/port bottleneck beyond these effective services. Bypass consumes neither direction."
+              }
+            ]
+          }
+        },
+        "changed_values": {
+          "parameters.clock_hz": {
+            "from": 1050000000,
+            "to": 1000000000,
+            "unit": "Hz"
+          },
+          "parameters.vmem_bandwidth_bytes_per_second": {
+            "from": 1075200000000,
+            "to": 1024000000000,
+            "unit": "byte/s"
+          },
+          "parameters.cmem_read_bandwidth_bytes_per_second": {
+            "from": 2150704873472,
+            "to": 2048290355688,
+            "unit": "byte/s"
+          },
+          "parameters.cmem_write_bandwidth_bytes_per_second": {
+            "from": 1075352436736,
+            "to": 1024145177844,
+            "unit": "byte/s"
+          }
+        }
+      }
     },
     "configs/hardware/tsp.json": {
-      "canonical_json_sha256": "aabea0b4e3fc33c5b15ca61f6fa37816bb4722e06dfe79b6a50c955e0f62a285",
+      "canonical_json_sha256": "d5c0f478c343d2a6fd44f92ddc66f0f23ec823681be721e23b8344af136c5c42",
       "parameter_count": 30,
       "status_counts": {
-        "documented": 18,
-        "assumed": 12
+        "documented": 17,
+        "assumed": 13
       },
       "parameters": {
         "parameters.superlanes": {
@@ -2875,23 +2958,15 @@
           "decision": "One stream has a 320-byte full-vector cross section across 20 SuperLanes; each local SL/SR contribution is 16 bytes. Execution is spatially staggered; 320 bytes is not the local per-SL writer width."
         },
         "parameters.clock_ghz": {
-          "result": "verified_project_spec",
-          "status": "documented",
+          "result": "explicit_model_assumption",
+          "status": "assumed",
           "evidence": [
             {
-              "source_id": "sow",
-              "section": "Table 1 architecture comparison",
-              "lines": "33-40",
-              "summary": "TSP LPU 14nm baseline clock is 900 MHz = 0.9 GHz. This is the nominal project reference, not a measured CIM ASIC clock."
-            },
-            {
-              "source_id": "isca2020",
-              "section": "Abstract; PDF page1",
-              "lines": "28-31",
-              "summary": "First14nm TSP implementation has nominal900MHz clock."
+              "source_id": "phase2_iso_frequency",
+              "locator": "configs/hardware/tsp.json#/parameters/clock_ghz"
             }
           ],
-          "decision": "TSP LPU 14nm baseline clock is 900 MHz = 0.9 GHz. This is the nominal project reference, not a measured CIM ASIC clock."
+          "decision": "Iso-frequency 1.0 GHz evaluation clock (normalized from 900 MHz LPU 14nm baseline); editable JSON field."
         },
         "parameters.mem_read_bpc": {
           "result": "verified_primary",
@@ -3675,7 +3750,43 @@
             }
           ]
         }
-      ]
+      ],
+      "phase2_normalization": {
+        "source_id": "phase2_iso_frequency",
+        "prior_canonical_json_sha256": "aabea0b4e3fc33c5b15ca61f6fa37816bb4722e06dfe79b6a50c955e0f62a285",
+        "prior_status_counts": {
+          "documented": 18,
+          "assumed": 12
+        },
+        "prior_parameter_reviews": {
+          "parameters.clock_ghz": {
+            "result": "verified_project_spec",
+            "status": "documented",
+            "evidence": [
+              {
+                "source_id": "sow",
+                "section": "Table 1 architecture comparison",
+                "lines": "33-40",
+                "summary": "TSP LPU 14nm baseline clock is 900 MHz = 0.9 GHz. This is the nominal project reference, not a measured CIM ASIC clock."
+              },
+              {
+                "source_id": "isca2020",
+                "section": "Abstract; PDF page1",
+                "lines": "28-31",
+                "summary": "First14nm TSP implementation has nominal900MHz clock."
+              }
+            ],
+            "decision": "TSP LPU 14nm baseline clock is 900 MHz = 0.9 GHz. This is the nominal project reference, not a measured CIM ASIC clock."
+          }
+        },
+        "changed_values": {
+          "parameters.clock_ghz": {
+            "from": 0.9,
+            "to": 1.0,
+            "unit": "GHz"
+          }
+        }
+      }
     },
     "configs/hardware/cim_macro.json": {
       "canonical_json_sha256": "7db666b07c9076ae6f5a88377d7b1a70b7cf3ce0769a9644980dfa688dbbf32c",
@@ -4605,7 +4716,7 @@
         "interpretation": "Sources do not state the cause; do not assert proven rounding."
       },
       "capacity_units": "SOW says220MB, while designated architecture and ISCA2020 explicitly say220MiB and geometry confirms230686720bytes. Use binary capacity from the specific architectural source.",
-      "not_blocker": "User waived historical16-core/128T requirement; excluded from audit blockers.",
+      "not_blocker": "Issue #2 historical source audit only: the 16-core/128 TOPS target was excluded from that review. Phase 2 evaluates the target in the delivery report, Table 6-1.",
       "limitations": "Project-design documentation is not measured silicon validation. Unknown timing/allocation fields remain unknown for reasons recorded per field. Broad primary-paper facts should not be silently substituted into more narrowly scoped model calibration fields."
     },
     "ascend": {
@@ -4984,15 +5095,15 @@
     }
   },
   "result_counts": {
-    "verified_primary": 17,
+    "verified_primary": 16,
     "assumption_retained": 15,
-    "explicit_model_assumption": 33,
-    "verified_project_spec": 33,
+    "explicit_model_assumption": 35,
+    "verified_project_spec": 32,
     "derived_from_verified_geometry": 1
   },
   "status_counts": {
-    "documented": 51,
-    "assumed": 48
+    "documented": 49,
+    "assumed": 50
   },
   "total_parameters_reviewed": 99,
   "completion_boundary": "User-authorized archival of eleven display-only hardware inputs across the four active profiles. Original source records and audit evidence are retained in archives and retired_parameters. Current active totals include the separate Macro profile. Execution formulas, independent Vector services and remaining structural/capacity checks are preserved. No new external verification or hardware calibration is claimed.",

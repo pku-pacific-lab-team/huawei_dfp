@@ -78,12 +78,6 @@ def update_markdown(path, ae):
         path.write_text(updated, encoding="utf-8")
 
 
-def update_authored_reports(ae):
-    update_markdown(REPORTS / "dfp-system-evaluation-integrated.md", ae)
-    if DELIVERY.exists():
-        update_markdown(DELIVERY, ae)
-
-
 def update_word(path, ae):
     # Edit the published Word template in place, keeping its table styles and all exhibits.
     from docx import Document
@@ -138,7 +132,7 @@ def main():
 
     if args.docx:
         update_word(args.docx, ae)
-    update_authored_reports(ae)
+    update_markdown(DELIVERY, ae)
     for variant, folder, path, data, ae in variants:
         payload = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
         if payload != path.read_text(encoding="utf-8"):
