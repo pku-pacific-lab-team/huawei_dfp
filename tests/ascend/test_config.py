@@ -10,9 +10,7 @@ class ConfigTest(unittest.TestCase):
         for name, p in spec(False).provenance().items():
             with self.subTest(name=name):
                 self.assertEqual(p["scope"], "chip" if name.startswith("chip.") else "core")
-                self.assertTrue(p["source"])
-                self.assertTrue(p["version"])
-                self.assertEqual(p["value"] is None, p["status"] == "unknown")
+                self.assertEqual(set(p), {"value", "unit", "scope"})
 
     def test_units_scopes_status_and_numeric_values_are_checked(self):
         for key, value in (("unit", "GB/s"), ("scope", "chip"), ("status", "verified"),
@@ -29,7 +27,7 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             AscendSpec(config)
         config = hardware_config(False)
-        config["cube"]["macs_per_cycle"].update(value=None, status="unknown")
+        config['cube']['macs_per_cycle']["value"] = None
         reference = AscendSpec(config)
         self.assertEqual(reference.missing_timing(), ["cube.macs_per_cycle"])
         with self.assertRaisesRegex(ValueError, "cube.macs_per_cycle"):
@@ -42,7 +40,7 @@ class ConfigTest(unittest.TestCase):
             lambda c: c["memory"]["L0A"]["usable_bytes"].update(value=65537),
             lambda c: c["cube"]["k"].update(value=16),
             lambda c: c["chip"]["hbm_usable_bytes"].update(value=32000000001),
-            lambda c: c["chip"]["hbm_physical_bytes"].update(value=None, status="unknown"),
+            lambda c: c['chip']['hbm_physical_bytes'].update(value=None),
             lambda c: c["chip"]["architectural_cores"].update(value=32.0),
         ):
             variant = copy.deepcopy(config)
@@ -66,11 +64,11 @@ class ConfigTest(unittest.TestCase):
         self.assertNotIn("sfu_fp32_peak_gops_per_core", derived)
         self.assertEqual(inventory["core_sram_bytes_by_level"]["L1"], 32 * 1048576)
         self.assertEqual(inventory["external_hbm_bytes"], 32000000000)
-        self.assertIsNone(inventory["area_mm2"])
+        self.assertNotIn("area_mm2", inventory)
 
     def test_frequency_is_required_for_hbm_cycle_conversion(self):
         config = hardware_config()
-        config["clock_freq_ghz"].update(value=None, status="unknown")
+        config['clock_freq_ghz']["value"] = None
         hardware = AscendSpec(config)
         with self.assertRaisesRegex(ValueError, "clock_freq_ghz"):
             hardware.require_timing()

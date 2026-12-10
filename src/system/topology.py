@@ -30,16 +30,21 @@ def load_config(arch, folder=CONFIG_DIR):
         base = load_config(arch)
         config["layout"] = base["layout"] | config["layout"]
         config["parameters"] = base["parameters"] | config["parameters"]
-        config["sources"] = base["sources"] | config["sources"]
     if config["family"] == "tsp":
-        forwarding = config.setdefault("forwarding", dict(vector_payload_bytes=TSP_VECTOR_BYTES,
-                                      source_id="fabric", location="Groq ISCA 2022, Fig. 11"))
+        forwarding = config.setdefault("forwarding", dict(vector_payload_bytes=TSP_VECTOR_BYTES))
         if forwarding["vector_payload_bytes"] != TSP_VECTOR_BYTES:
             raise ValueError("TSP forwarding requires 320-byte vectors")
+    parameter_units = {
+        "efficiency": "fraction", "startup_ns": "ns", "flight_ns": "ns",
+        "endpoint_gbps": "GB/s", "reduce_adds_ns": "INT32 adds/ns", "packet_bytes": "B",
+        "ici_fragment_bytes": "B", "credit_window_bytes": "B",
+        "sram_direction_gbps": "GB/s",
+    }
     for key, param in (config["parameters"] | config["bandwidth"]).items():
+        unit = "GB/s" if key in config["bandwidth"] else parameter_units.get(key)
+        if unit is None or not isinstance(param, dict) or param.get("unit") != unit:
+            raise ValueError(f"Invalid fabric parameter or unit for {key}")
         v = param["value"]
-        if param["source_id"] not in config["sources"]:
-            raise ValueError(f"Unknown source for {key}")
         if v is not None and (type(v) not in (float, int) or not isfinite(v) or v < 0 or
                               (v == 0 and key not in ("flight_ns", "startup_ns"))):
             raise ValueError(f"Invalid fabric parameter {key}")

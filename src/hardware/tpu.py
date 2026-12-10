@@ -1,6 +1,6 @@
 """TPU v4 MXU/TensorCore/chip specification, inventory and input validation."""
+from .parameters import read_parameter
 from .execution import read_execution
-from .documentation import without_documentation
 # 规格层负责参数校验、库存派生和预留服务占用估算；GEMM 调度/计数在 src/core/tpu。
 from dataclasses import asdict, dataclass
 from fractions import Fraction
@@ -58,40 +58,19 @@ class Parameter:
     value: float | int | None
     unit: str
     scope: str
-    status: str
-    source: str
-    version: str
-    conditions: str
 
     @classmethod
     def read(cls, raw, name, unit, scope, integer):
-        require_fields(raw, cls.__dataclass_fields__, name)
-        p = cls(**raw)
-        if p.unit != unit or p.scope != scope:
-            raise ValueError(f"{name}: invalid unit or scope")
-        if p.status not in ("documented", "measured", "assumed", "unknown"):
-            raise ValueError(f"{name}: invalid provenance status")
-        if any(not isinstance(v, str) or not v.strip() for v in (p.source, p.version, p.conditions)):
-            raise ValueError(f"{name}: source, version and conditions are required")
-        if p.value is None:
-            if p.status != "unknown":
-                raise ValueError(f"{name}: null requires unknown status")
-        elif (p.status == "unknown" or type(p.value) not in (int, float)
-              or not math.isfinite(p.value) or p.value <= 0
-              or (integer and type(p.value) is not int)):
-            raise ValueError(f"{name}: expected positive finite {'integer' if integer else 'number'}")
-        return p
+        read_parameter(raw, name, unit, scope, integer=integer, required=False)
+        return cls(**raw)
 
 
 class TPUSpec:
     def __init__(self, config):
-        config = without_documentation(config)
-        require_fields(config, ("execution", "schema_version", "model", "description", "parameters"), "hardware")
+        require_fields(config, ("execution", "schema_version", "model", "parameters"), "hardware")
         if type(config["schema_version"]) is not int or config["schema_version"] != 12 or config["model"] != "tpu_v4_count":
             raise ValueError("Expected schema 12, model tpu_v4_count; archive nominal_int8_tops and the three VPU inventory parameters from schema 11")
         self.execution = read_execution(config.get("execution"), "tpu")
-        if not isinstance(config["description"], str) or not config["description"].strip():
-            raise ValueError("description is required")
         require_fields(config["parameters"], PARAMETERS, "parameters")
         self.parameters = {name: Parameter.read(config["parameters"][name], name, *rules)
                            for name, rules in PARAMETERS.items()}
@@ -126,7 +105,6 @@ class TPUSpec:
         """One compute service; operation rates are alternatives, not additive."""
         v = self.values
         base = v["vector_base_ops_per_cycle"]
-        inputs = VECTOR_SERVICE_PARAMETERS
         return {
             "scope": "tensorcore", "status": "analytical_compute_service",
             "included_in_gemm": False, "resource_policy": "one_shared_vector_service",
@@ -138,8 +116,7 @@ class TPUSpec:
                 op: None if base is None or v[name] is None else float(Fraction(str(base)) / Fraction(str(v[name])))
                 for op, name in VECTOR_OPERATION_COSTS.items()
             },
-            "assumed_inputs": [name for name in inputs if self.parameters[name].status == "assumed"],
-            "missing_parameters": [name for name in inputs if v[name] is None],
+            "missing_parameters": [name for name in VECTOR_SERVICE_PARAMETERS if v[name] is None],
             "conditions": "Weighted work shares one service and rounds once. Compute-only ideal estimate; "
                           "no memory, padding, reduction, instruction latency or dispatch model. "
                           "EXP/RSQRT use explicit total equivalent-work costs, independently configured from basic-op cost. "
@@ -192,7 +169,6 @@ class TPUSpec:
                 for name in PARAMETERS if name.endswith("bytes_per_second")
             },
             "status": "specification_arithmetic_only; assumed_inputs_remain_assumed",
-            "assumed_inputs": [name for name, p in self.parameters.items() if p.status == "assumed"],
         }
 
     def hierarchy(self):
@@ -219,9 +195,6 @@ class TPUSpec:
             },
             "status": "specification_only; no_execution_mapping",
             "peak_status": d["status"],
-            "peak_assumed_inputs": [name for name in (
-                "mxu_rows", "mxu_columns", "int8_macs_per_cell_cycle", "mxus_per_tensorcore",
-                "tensorcores_per_chip", "clock_hz") if self.parameters[name].status == "assumed"],
         }
 
     def tensorcore_inventory(self):
@@ -248,6 +221,5 @@ class TPUSpec:
             **private,
             "shared_cmem_bytes": v["cmem_physical_bytes"],
             "external_hbm_bytes": v["hbm_physical_bytes"],
-            "total_area_mm2": None,
             "status": "partial_physical_inventory; no_unknown_components_treated_as_zero",
         }

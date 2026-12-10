@@ -83,6 +83,7 @@ venv.bak/
 !/deliverables/phase2/ffn-energy.png
 !/deliverables/phase2/figure-data-64.json
 !/deliverables/phase2/figure-data-8.json
+!/deliverables/phase2/macro-area-reference.json
 !/deliverables/phase2/table-data.json
 *.jpg
 *.jpeg
@@ -104,7 +105,8 @@ tmp/
 /validation/issue2/review_context.json
 pdf/
 ppt/
-docs/
+/docs/*
+!/docs/*.md
 .claude/
 AGENTS.md
 

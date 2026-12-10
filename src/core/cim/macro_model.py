@@ -41,18 +41,18 @@ class CIMMacroModel:
             "local_tree_adds": rows * spec.block_n_dim * (spec.block_k_dim - 1) * bits,
             "shift_accumulates": rows * spec.block_n_dim * bits,
         }
-        return {"counts": counts, "cycles": None, "energy_pj": None, "area_mm2": None}
+        return {"counts": counts, "cycles": None, "energy_pj": None}
 
     def program_context(self):
         spec = self.spec
         # 编程一套完整权重：512 byte / 每组 32 byte = 16 组 wordline 动作。
         words = spec.context_bytes // spec.values["write_wordline_bytes"]
         return {"counts": {"program_bytes": spec.context_bytes, "program_wordlines": words},
-                "cycles": None, "energy_pj": None, "area_mm2": None}
+                "cycles": None, "energy_pj": None}
 
     def switch_context(self):
         return {"counts": {"context_switches": 1}, "cycles": None,
-                "energy_pj": None, "area_mm2": None}
+                "energy_pj": None}
 
 
 class MacroContexts:

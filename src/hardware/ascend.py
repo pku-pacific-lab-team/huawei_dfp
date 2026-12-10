@@ -1,7 +1,7 @@
 """Auditable original-910 specifications for a coarse analytical GEMM entry."""
+from .parameters import read_parameter
 from .execution import read_execution
-from .documentation import without_documentation
-# 规格同时保存数值与来源。容量供分块使用，路径速率供可选 timing 使用。
+# 容量约束分块，路径速率用于估算执行时间。
 from dataclasses import asdict, dataclass
 from fractions import Fraction
 import math
@@ -30,36 +30,20 @@ class Parameter:
     value: float | int | None
     unit: str
     scope: str
-    status: str
-    source: str
-    version: str
-    conditions: str
 
     @classmethod
     def read(cls, raw, unit, scope, name, *, integer=False, required=False):
-        require_fields(raw, cls.__dataclass_fields__, name)
-        p = cls(**raw)
-        if p.unit != unit or p.scope != scope or p.status not in {"documented", "measured", "assumed", "unknown"}:
-            raise ValueError(f"{name}: invalid unit, scope or provenance status")
-        if any(not isinstance(v, str) or not v.strip() for v in (p.source, p.version, p.conditions)):
-            raise ValueError(f"{name}: source, version and conditions are required")
-        if p.value is None:
-            if required or p.status != "unknown":
-                raise ValueError(f"{name}: missing required value or inconsistent status")
-        elif (p.status == "unknown" or isinstance(p.value, bool) or not isinstance(p.value, (int, float))
-              or not math.isfinite(p.value) or p.value <= 0 or (integer and type(p.value) is not int)):
-            raise ValueError(f"{name}: expected positive finite {'integer' if integer else 'number'}")
-        return p
+        read_parameter(raw, name, unit, scope, integer=integer, required=required)
+        return cls(**raw)
 
 
 class AscendSpec:
     def __init__(self, config):
-        config = without_documentation(config)
         if type(config.get("schema_version")) is not int or config["schema_version"] != 9 or config.get("model") != "ascend910_analytical":
             raise ValueError("Expected schema 9, model ascend910_analytical; archive cube.units_per_core and vector.units_per_core from schema 8")
         self.execution = read_execution(config.get("execution"), "ascend")
-        require_fields(config, ("execution", "schema_version", "model", "description", "clock_freq_ghz",
-                                "memory", "cube", "vector", "transfers", "output_path", "chip"), "hardware")
+        require_fields(config, ("execution", "schema_version", "model", "clock_freq_ghz",
+                                "memory", "cube", "vector", "transfers", "chip"), "hardware")
         self.config = config
         self.parameters = {}
 
@@ -95,10 +79,6 @@ class AscendSpec:
                        "core", "vector." + name) for name in VECTOR_SERVICE_PARAMETERS}
         require_fields(config["transfers"], LOCAL_ROUTES, "transfers")
         self.local_routes = {route: read(config["transfers"][route], "byte/cycle", "core", f"transfers.{route}") for route in LOCAL_ROUTES}
-        self.output_path = config["output_path"]
-        require_fields(self.output_path, ("status", "source", "description"), "output_path")
-        if self.output_path["status"] not in {"assumed", "documented", "measured"} or not self.output_path["source"]:
-            raise ValueError("INT32 export path requires explicit provenance")
         chip = config["chip"]
         chip_fields = {"architectural_cores": ("core", True), "l2_bytes": ("byte", True),
                        "hbm_physical_bytes": ("byte", True), "hbm_usable_bytes": ("byte", True),
@@ -167,8 +147,6 @@ class AscendSpec:
                 for op, name in VECTOR_OPERATION_COSTS.items()},
             "gemm_operations": [], "nonlinear_included_in_gemm": False,
             "special_function_model": "algorithmic_work_proxy_not_native_instruction_timing",
-            "assumed_inputs": ["vector." + name for name in VECTOR_SERVICE_PARAMETERS
-                               if self.parameters["vector." + name].status == "assumed"],
             "missing_parameters": ["vector." + name for name in VECTOR_SERVICE_PARAMETERS if v[name] is None],
             "conditions": "Standalone compute occupancy, not full operator latency. Rates share one core budget and cannot be added. "
                           "No transfers, reductions, dependency scheduling, vector tail/issue overhead or special-function startup. "
@@ -222,7 +200,6 @@ class AscendSpec:
                 "scope": "chip", "core_count": self.architectural_cores,
                 "core_sram_bytes_by_level": {k: v * self.architectural_cores for k, v in self.physical_capacities.items()},
                 "shared_l2_bytes": self.chip["l2_bytes"], "external_hbm_bytes": self.chip["hbm_physical_bytes"],
-                "area_mm2": None,
             },
             "status": "derived_from_declared_parameters; assumed_inputs_remain_assumed",
         }

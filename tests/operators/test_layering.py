@@ -46,40 +46,19 @@ class LayeringTest(unittest.TestCase):
     def setUpClass(cls):
         cls.specs = specs()
 
-    def test_complete_api_reports_match_pre_refactor_baseline(self):
-        # Replay the pre-area-calibration profile, whose configuration identity is in the golden reports.
-        loader = TSPCIMConfigLoader()
-        config = loader.load_hardware_config()
-        config["_macro_profile"].pop("area_efficiency_reference", None)
-        baseline_specs = {**self.specs, "cim_tsp": loader.create_tsp_spec(config)}
-        cases = json.loads(BASELINE.read_text(encoding="utf-8"))["api_cases"]
+    def test_operator_work_timing_and_actions_match_reference(self):
+        cases = json.loads(BASELINE.read_bytes())["api_cases"]
         self.assertEqual(len(cases), 64)
-        later_counts = {
-            "ascend": {"active_cube_mac"},
-            "tpu": {"active_matrix_mac"},
-            "tsp": {"mxm_psum_add_ops", "lw_register_write_bytes"},
-            "cim_tsp": {"result_buffer_read_bytes", "result_buffer_write_bytes", "weight_stream_bytes"},
-        }
         for case in cases:
             arch, operation, mode = case["architecture"], case["operation"], case["mode"]
             with self.subTest(architecture=arch, operation=operation, mode=mode):
                 op, simulate = baseline_operator(operation)
-                report = inspect_result(simulate(op, arch, baseline_specs[arch], mode=mode, **case["policy"], include_details=True))
-                if arch in later_counts and operation == "gemm":
-                    # Project onto the historical fields for the pre-refactor hashes.
-                    added = later_counts[arch]
-                    native = report["native_report"]
-                    for counts in (native["counts"], native["action_counts"],
-                                   *(domain["counts"] for domain in native.get("schedule", {}).get("domains", []))):
-                        for key in added:
-                            counts.pop(key, None)
-                    ledger = report["action_ledger"]
-                    ledger["entries"] = [row for row in ledger["entries"] if row["id"] not in added]
-                    ledger["grouped_counts"] = [row for row in ledger["grouped_counts"]
-                                                if row["attributes"]["native_action"] not in added]
-                self.assertEqual(canonical_hash(report["native_report"]), case["native_sha256"])
-                self.assertEqual(canonical_hash(report["operator"]), case["operator_sha256"])
-                self.assertEqual(canonical_hash(report["action_ledger"]), case["ledger_sha256"])
+                result = simulate(op, arch, self.specs[arch], mode=mode, **case["policy"]).to_dict()
+                self.assertEqual(result["cycle_count"], case["cycles"])
+                self.assertEqual(result["latency_s"], case["latency_s"])
+                for field, key in (("operator", "operator_sha256"), ("work_counts", "work_sha256"),
+                                   ("action_counts", "actions_sha256")):
+                    self.assertEqual(canonical_hash(result[field]), case[key])
 
     def test_core_has_no_dependency_on_public_operator_or_runtime_layers(self):
         for path in (ROOT / "src/core").rglob("*.py"):

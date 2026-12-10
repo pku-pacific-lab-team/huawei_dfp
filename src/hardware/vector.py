@@ -31,17 +31,14 @@ class VectorExecution:
             raise ValueError("Expected Ascend, TPU and shared TSP Vector policies")
         for arch, policy in config["policies"].items():
             fields = {"scope", "path", "schedule", "tile_elements", "transfer_startup_cycles",
-                      "compute_startup_cycles", "status", "source", "version", "conditions"}
+                      "compute_startup_cycles"}
             if not isinstance(policy, dict) or set(policy) != fields:
                 raise ValueError("Vector policy fields mismatch")
-            if (policy["scope"], policy["path"], policy["schedule"], policy["status"]) != (SCOPES[arch], PATHS[arch], "serial_tiles_and_stages", "assumed"):
+            if (policy["scope"], policy["path"], policy["schedule"]) != (SCOPES[arch], PATHS[arch], "serial_tiles_and_stages"):
                 raise ValueError("Unsupported Vector execution policy")
             for field in ("tile_elements", "transfer_startup_cycles", "compute_startup_cycles"):
                 if type(policy[field]) is not int or policy[field] < (1 if field == "tile_elements" else 0):
                     raise ValueError(f"Invalid Vector {field}")
-            for field in ("source", "version", "conditions"):
-                if not isinstance(policy[field], str) or not policy[field].strip():
-                    raise ValueError(f"Vector policy requires {field}")
         params = config["parameters"]
         if not isinstance(params, dict) or set(params) != {"ascend_ub_read_bpc", "ascend_ub_write_bpc"}:
             raise ValueError("Vector profile requires explicit Ascend UB services")
@@ -51,16 +48,13 @@ class VectorExecution:
         self.composite_values = {}
         if config["schema_version"] == 2:
             policy = self.composite
-            fields = {"schedule", "reduction", "storage", "status", "source", "version", "conditions", "parameters"}
+            fields = {"schedule", "reduction", "storage", "parameters"}
             if not isinstance(policy, dict) or set(policy) != fields:
                 raise ValueError("Composite policy fields mismatch")
-            if (policy["schedule"], policy["reduction"], policy["storage"], policy["status"]) != (
+            if (policy["schedule"], policy["reduction"], policy["storage"]) != (
                     "serial_rows_passes_tiles", "balanced_tile_tree_serial_merge",
-                    "rmsnorm_reread_softmax_output_workspace", "assumed"):
+                    "rmsnorm_reread_softmax_output_workspace"):
                 raise ValueError("Unsupported composite execution policy")
-            for field in ("source", "version", "conditions"):
-                if not isinstance(policy[field], str) or not policy[field].strip():
-                    raise ValueError(f"Composite policy requires {field}")
             costs = {"fp32_sub_cost", "fp32_max_cost", "fp32_rcp_cost", "reduction_round_cycles"}
             if not isinstance(policy["parameters"], dict) or set(policy["parameters"]) != costs:
                 raise ValueError("Composite costs require SUB, MAX, RCP and reduction dependency latency")

@@ -74,7 +74,7 @@ def _serial_timing(spec, workload, plan, counts, *, cmem_read_bpc=None):
                 "conditions": conditions}
 
     cell_rate = spec.provenance()["int8_macs_per_cell_cycle"]
-    cell_rate["conditions"] += (" Timing v1 explicitly reuses this value as ideal active-array service; "
+    cell_rate["conditions"] = ("Timing v1 explicitly reuses this value as ideal active-array service; "
                                 "effective instruction throughput is not calibrated.")
     parameters = {
         "parallel_mxus": assumption(mxus, "unit", official,
@@ -84,7 +84,7 @@ def _serial_timing(spec, workload, plan, counts, *, cmem_read_bpc=None):
             "Even partition of chip bandwidth between TensorCores; no borrowing from an idle core."),
         "vmem_service_bytes_per_cycle": {**spec.provenance()["vmem_bandwidth_bytes_per_second"],
             "value": float(vmem_bpc), "unit": "byte/cycle", "selection": "configured",
-            "conditions": spec.parameters["vmem_bandwidth_bytes_per_second"].conditions + " " + vmem_basis},
+            "conditions": vmem_basis},
         "dma_service_bytes_per_cycle": assumption(float(dma_bpc), "byte/cycle", method,
             "Minimum of allocated HBM and VMEM service; both transfer endpoints are charged once."),
         "fill_drain_cycles_per_wave": assumption(fill_drain, "cycle", architecture,
@@ -242,7 +242,6 @@ class TPUSimulator:
             "parameter_provenance": spec.provenance(), "missing_parameters": spec.missing_parameters(),
             "timing": {"status": "not_evaluated", "total_cycles": None, "time_ns": None, "throughput_gops": None},
             "energy": {"status": "not_evaluated", "total_pj": None},
-            "area": {"status": "not_evaluated", "total_mm2": None},
             "limitations": [
                 "Chip hardware hierarchy and inventory; counts cover one TensorCore only.",
                 "Private VMEM totals are inventory, not pooled usable capacity; shared resources are counted once.",
@@ -291,7 +290,7 @@ class TPUSimulator:
                 for direction in ("read", "write"):
                     p = spec.provenance()[f"cmem_{direction}_bandwidth_bytes_per_second"]
                     p.update(value=float(services[direction]), unit="byte/cycle", scope="single_tensorcore",
-                             conditions=p["conditions"] + " Allocated service = chip byte/s / TensorCore count / clock; no idle-share borrowing.")
+                             conditions="Allocated service = chip byte/s / TensorCore count / clock; no idle-share borrowing.")
                     timing["parameters"][f"cmem_{direction}_service_bytes_per_cycle"] = p
                 timing["cmem_transfer_services_bytes_per_cycle"] = {
                     "hbm_to_cmem": float(services["fill"]), "cmem_to_vmem": float(services["to_vmem"])}

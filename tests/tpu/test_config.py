@@ -19,7 +19,7 @@ class TPUConfigTest(unittest.TestCase):
                               "private_vmem_bytes": 32 * 2**20, "shared_cmem_bytes": 128 * 2**20,
                               "external_hbm_bytes": 32 * 2**30}.items():
             self.assertEqual(inv[key], expected, key)
-        self.assertIsNone(inv["total_area_mm2"])
+        self.assertNotIn("total_area_mm2", inv)
         self.assertNotIn("sfu_units", inv)
         self.assertNotIn("scalar_units", inv)
         for field in ("register_file_bytes", "ici_links", "die_area_upper_bound_mm2", "die_area_bound_operator"):
@@ -43,7 +43,7 @@ class TPUConfigTest(unittest.TestCase):
                 self.assertEqual(h[level]["scope"], level)
                 self.assertEqual(h[level]["int8_macs_per_cycle"], macs)
                 self.assertAlmostEqual(h[level]["int8_peak_tops"], tops)
-        self.assertEqual(h["peak_assumed_inputs"], ["int8_macs_per_cell_cycle", "clock_hz"])
+
         self.assertIn("assumed_inputs_remain_assumed", h["peak_status"])
         self.assertEqual(local["scope"], "tensorcore")
         for name, expected in {"mxus": 4,
@@ -61,15 +61,14 @@ class TPUConfigTest(unittest.TestCase):
         base = TPUSpec(config)
         local, chip = base.tensorcore_inventory(), base.inventory()
         for cores in (1, 4):
-            config["parameters"]["tensorcores_per_chip"].update(value=cores, status="assumed")
+            config['parameters']['tensorcores_per_chip']["value"] = cores
             changed = TPUSpec(config)
             inventory = changed.inventory()
             with self.subTest(cores=cores):
                 self.assertEqual(changed.tensorcore_inventory(), local)
                 for name in ("mxus", "private_vmem_bytes"):
                     self.assertEqual(inventory[name], cores * local[name], name)
-                for name in ("shared_cmem_bytes", "external_hbm_bytes",
-                             "total_area_mm2"):
+                for name in ("shared_cmem_bytes", "external_hbm_bytes"):
                     self.assertEqual(inventory[name], chip[name], name)
                 self.assertAlmostEqual(changed.hierarchy()["chip"]["int8_peak_tops"], cores * 131.072)
 
@@ -79,7 +78,7 @@ class TPUConfigTest(unittest.TestCase):
                                            ("mxu_rows", ("mxu", "tensorcore", "chip")),
                                            ("clock_hz", ("mxu", "tensorcore", "chip"))):
             config = hardware_config()
-            config["parameters"][parameter].update(value=None, status="unknown")
+            config['parameters'][parameter]["value"] = None
             s = TPUSpec(config)
             h = s.hierarchy()
             with self.subTest(parameter=parameter):
@@ -98,14 +97,8 @@ class TPUConfigTest(unittest.TestCase):
     def test_every_parameter_has_provenance_and_assumptions_remain_visible(self):
         s = spec()
         self.assertEqual(set(s.provenance()), set(PARAMETERS))
-        for name, p in s.provenance().items():
-            self.assertEqual(set(p), {"value", "unit", "scope", "status", "source", "version", "conditions"})
-            self.assertTrue(p["source"] and p["version"] and p["conditions"], name)
-            self.assertEqual(p["value"] is None, p["status"] == "unknown", name)
-        self.assertEqual(set(s.derived()["assumed_inputs"]),
-                         {"clock_hz", "int8_macs_per_cell_cycle", "vmem_usable_bytes", "hbm_usable_bytes", "vmem_bandwidth_bytes_per_second",
-                          "vector_base_ops_per_cycle", "vector_int32_add_cost", "vector_fp32_basic_op_cost", "vector_fp32_exp_cost", "vector_fp32_rsqrt_cost", "cmem_usable_bytes",
-                          "cmem_read_bandwidth_bytes_per_second", "cmem_write_bandwidth_bytes_per_second"})
+        for name, param in s.provenance().items():
+            self.assertEqual(set(param), {"value", "unit", "scope"}, name)
         self.assertEqual(s.missing_parameters(), [])
 
     def test_cmem_proxy_scope_provenance_and_execution_guard(self):
@@ -116,16 +109,16 @@ class TPUConfigTest(unittest.TestCase):
         for direction, value in (("read", 2048290355688), ("write", 1024145177844)):
             name = f"cmem_{direction}_bandwidth_bytes_per_second"
             p = s.provenance()[name]
-            self.assertEqual((p["value"], p["unit"], p["scope"], p["status"]),
-                             (value, "byte/s", "chip", "assumed"))
-            self.assertIn("1.0 GHz", p["conditions"])
-            self.assertIn("libtpu 0.0.40", p["version"])
+            self.assertEqual((p["value"], p["unit"], p["scope"]),
+                             (value, "byte/s", "chip"))
+
+
             self.assertEqual(s.derived()["bandwidth_gbit_per_second"][name], value * 8 / 1e9)
         for mode in ("count", "timing"):
             report = TPUSimulator(s).simulate(workload(), mode=mode)
             self.assertEqual(report["execution_contract"]["cmem_mode"], "bypass")
             self.assertEqual(report["missing_parameters"], [])
-        config["parameters"]["tensorcores_per_chip"].update(value=4, status="assumed")
+        config['parameters']['tensorcores_per_chip']["value"] = 4
         changed = TPUSpec(config)
         for direction in ("read", "write"):
             name = f"cmem_{direction}_bandwidth_bytes_per_second"
@@ -142,7 +135,7 @@ class TPUConfigTest(unittest.TestCase):
 
     def test_bad_parameter_values_and_metadata_are_rejected(self):
         for field, value in (("value", True), ("value", -1), ("value", 0), ("value", float("nan")),
-                             ("value", float("inf")), ("value", 2.0), ("value", None),
+                             ("value", float("inf")), ("value", 2.0),
                              ("unit", "byte"), ("scope", "tensorcore"), ("status", "unknown"),
                              ("source", ""), ("version", None), ("conditions", " ")):
             config = hardware_config()
@@ -189,7 +182,7 @@ class TPUConfigTest(unittest.TestCase):
             for name in ("vector_base_ops_per_cycle", "vector_int32_add_cost", "vector_fp32_basic_op_cost",
                          "cmem_usable_bytes", "cmem_read_bandwidth_bytes_per_second",
                          "cmem_write_bandwidth_bytes_per_second"):
-                config["parameters"][name].update(value=1, status="assumed")
+                config['parameters'][name]["value"] = 1
             result = TPUSimulator(TPUSpec(config)).simulate(task, mode=mode)
             for key in ("counts", "action_counts", "counting_policy", "timing"):
                 with self.subTest(mode=mode, field=key):
@@ -228,7 +221,7 @@ class TPUConfigTest(unittest.TestCase):
         self.assertNotIn("vpus", s.inventory())
         self.assertEqual(s.vector_service_cycles({"int32_add": 4096}), 2)
         config = hardware_config()
-        config["parameters"]["vector_base_ops_per_cycle"].update(value=None, status="unknown")
+        config['parameters']['vector_base_ops_per_cycle']["value"] = None
         s = TPUSpec(config)
         self.assertIsNone(s.vector_service()["operation_rates_per_cycle"]["int32_add"])
         with self.assertRaisesRegex(ValueError, "Vector service parameters missing: vector_base_ops_per_cycle"):
@@ -236,7 +229,7 @@ class TPUConfigTest(unittest.TestCase):
 
     def test_vector_costs_are_required_only_for_used_operations(self):
         config = hardware_config()
-        config["parameters"]["vector_fp32_basic_op_cost"].update(value=None, status="unknown")
+        config['parameters']['vector_fp32_basic_op_cost']["value"] = None
         s = TPUSpec(config)
         self.assertEqual(s.vector_service_cycles({"int32_add": 2048, "fp32_mul": 0}), 1)
         self.assertIsNone(s.vector_service()["operation_rates_per_cycle"]["fp32_mul"])
@@ -254,14 +247,14 @@ class TPUConfigTest(unittest.TestCase):
         for memory in ("vmem", "cmem", "hbm"):
             config = hardware_config()
             p = config["parameters"]
-            p[f"{memory}_usable_bytes"].update(value=p[f"{memory}_physical_bytes"]["value"] + 1, status="assumed")
+            p[f'{memory}_usable_bytes']["value"] = p[f'{memory}_physical_bytes']['value'] + 1
             with self.subTest(memory=memory), self.assertRaisesRegex(ValueError, "usable capacity"):
                 TPUSpec(config)
 
     def test_unknown_inputs_propagate_and_do_not_block_independent_counts(self):
         config = hardware_config()
         for name in ("clock_hz", "mxus_per_tensorcore"):
-            config["parameters"][name].update(value=None, status="unknown")
+            config['parameters'][name]["value"] = None
         s = TPUSpec(config)
         self.assertIsNone(s.derived()["chip_int8_peak_tops"])
         self.assertIsNone(s.inventory()["mxus"])
@@ -269,6 +262,6 @@ class TPUConfigTest(unittest.TestCase):
 
     def test_missing_required_capacity_is_not_defaulted(self):
         config = hardware_config()
-        config["parameters"]["vmem_usable_bytes"].update(value=None, status="unknown")
+        config['parameters']['vmem_usable_bytes']["value"] = None
         with self.assertRaisesRegex(ValueError, "Counting parameters missing: vmem_usable_bytes"):
             TPUSimulator(TPUSpec(config)).simulate(workload())

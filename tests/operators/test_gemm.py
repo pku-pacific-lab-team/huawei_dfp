@@ -105,7 +105,7 @@ class GemmAdapterTest(unittest.TestCase):
         from src.hardware.tpu import TPUSpec
         from tests.tpu.support import hardware_config
         config = hardware_config()
-        config["parameters"]["clock_hz"].update(value=None, status="unknown")
+        config['parameters']['clock_hz']["value"] = None
         hardware = TPUSpec(config)
         result = inspect_result(simulate_gemm(Gemm(1, 1, 1), "tpu", hardware, include_details=True))
         self.assertEqual(result["latency"]["status"], "not_evaluated")
@@ -150,7 +150,7 @@ class GemmAdapterTest(unittest.TestCase):
         from src.hardware.tpu import TPUSpec
         from tests.tpu.support import hardware_config
         config = hardware_config()
-        config["parameters"]["mxu_rows"].update(value=None, status="unknown")
+        config['parameters']['mxu_rows']["value"] = None
         result = simulate_gemm(Gemm(1, 17, 33), "tpu", TPUSpec(config)).to_dict()
         self.assertEqual(result["work_counts"]["logical"]["operations"], 2 * 17 * 33)
         matrix = result["action_counts"]["matrix_mac"]
@@ -160,7 +160,7 @@ class GemmAdapterTest(unittest.TestCase):
         from src.hardware.tsp import TSPSpec
         from src.utils.tsp_config import TSPConfigLoader
         config = TSPConfigLoader().load_hardware_config()
-        config["parameters"]["clock_ghz"].update(value=None, status="unknown")
+        config['parameters']['clock_ghz']["value"] = None
         result = inspect_result(simulate_gemm(Gemm(1, 17, 33), "tsp", TSPSpec(config), mode="timing", include_details=True))
         self.assertEqual(result["latency"]["status"], "cycles_only")
         self.assertGreater(result["latency"]["cycle_count"], 0)

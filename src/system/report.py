@@ -92,6 +92,19 @@ def check_pair(r, network, arch, model, scope):
     return contracts
 
 
+def communication_counts(run, tsp):
+    totals = Counter(run["totals"])
+    accounting = dict(endpoint_read_bytes=totals["endpoint_tx_bytes"],
+                      endpoint_write_bytes=totals["endpoint_tx_bytes"], int32_adds=totals["int32_adds"],
+                      reduction_read_bytes=8*totals["int32_adds"], reduction_write_bytes=4*totals["int32_adds"],
+                      link_payload_byte_hops=totals["hop_payload_bytes"])
+    if tsp:
+        transit = totals["hop_payload_bytes"]-totals["endpoint_tx_bytes"]
+        accounting.update(transit_sram_read_bytes=transit,transit_sram_write_bytes=transit,
+                          c2c_frame_byte_hops=run["frame_byte_hops"])
+    return accounting
+
+
 def publish_case(folder, pair, config, provenance, arch, model, scope, *,
                  mapping=None, chip_budget=None, search_budget=0, simulate=None, hardware=None,
                  latency_only=False):
@@ -145,14 +158,7 @@ def publish_case(folder, pair, config, provenance, arch, model, scope, *,
                peak_link_utilization=(max((v["busy_ns"] for v in used_links.values()),default=0)/ns
                                       if ns else None),
                peak_memory_utilization=cap["peak_utilization"], timing_status=run["timing_status"])
-    accounting = dict(endpoint_read_bytes=totals["endpoint_tx_bytes"],
-                      endpoint_write_bytes=totals["endpoint_tx_bytes"], int32_adds=totals["int32_adds"],
-                      reduction_read_bytes=8*totals["int32_adds"], reduction_write_bytes=4*totals["int32_adds"],
-                      link_payload_byte_hops=totals["hop_payload_bytes"], area_mm2=None, area_basis="installed_slots")
-    if fabric.family == "tsp":
-        transit = totals["hop_payload_bytes"]-totals["endpoint_tx_bytes"]
-        accounting.update(transit_sram_read_bytes=transit,transit_sram_write_bytes=transit,
-                          c2c_frame_byte_hops=run["frame_byte_hops"])
+    accounting = communication_counts(run, fabric.family == "tsp")
     if latency_only:
         energy = None
         row["comm_overhead_fraction"] = (ns - pure) / ns if ns and pure is not None else None

@@ -20,8 +20,7 @@ def config_with_timing():
                   install_propagation_cycles=2,mxm_first_cycles=5,mxm_row_ii=1,row_io_latency_cycles=2,
                   vxm_base_ops_per_cycle=16,vxm_add_latency_cycles=1)
     for name,value in values.items():
-        cfg["parameters"][name].update(value=value,status="assumed",source="synthetic unit-test fixture",
-            source_version="fixture-v1",verification="not_hardware_measurement",conditions="Hand-computable test only")
+        cfg['parameters'][name]["value"] = value
     return cfg
 
 
@@ -42,7 +41,7 @@ class TSPReferenceTest(unittest.TestCase):
         self.assertEqual(self.spec.stream_bw_per_direction_bytes_per_cycle,10240)
         for name in ("physical_sram_mib", "local_sram_mib", "spare_superlanes"):
             self.assertNotIn(name, self.spec.area_inventory())
-        self.assertIn("dependency_verification",self.spec.derived()["geometric_int8_tops_chip"])
+        self.assertIn("dependencies",self.spec.derived()["geometric_int8_tops_chip"])
 
     def test_supercell_description_remains_geometry_only(self):
         mesh = self.spec.describe_supercell_usage(256,512,"INT8")
@@ -71,7 +70,7 @@ class TSPReferenceTest(unittest.TestCase):
         self.assertEqual(r["counts"]["vxm_add_ops"],0)
         self.assertIsNone(r["timing"]["total_cycles"])
         self.assertIsNone(r["energy"]["total_pj"])
-        self.assertIsNone(r["area"]["total_mm2"])
+        self.assertNotIn("area", r)
         self.assertEqual(r["boundary"]["scope"],"single_hem")
         self.assertEqual(TSPSimulator(self.spec).simulate(1,16,16,mode="timing")["timing"]["total_cycles"],42)
 
@@ -130,8 +129,8 @@ class TSPReferenceTest(unittest.TestCase):
 
     def test_shared_supply_and_only_used_parameters_required(self):
         cfg=config_with_timing()
-        cfg["parameters"]["vxm_base_ops_per_cycle"].update(value=None,status="unknown")
-        cfg["parameters"]["vxm_add_latency_cycles"].update(value=None,status="unknown")
+        cfg['parameters']['vxm_base_ops_per_cycle']["value"] = None
+        cfg['parameters']['vxm_add_latency_cycles']["value"] = None
         sim=TSPSimulator(TSPSpec(cfg))
         slow=sim.simulate(32,320,640,mode="timing",mem_slices=[0])
         fast=sim.simulate(32,320,640,mode="timing")
@@ -164,7 +163,7 @@ class TSPReferenceTest(unittest.TestCase):
         task = (1, 8192, 3584)
         for value, status in ((160, "assumed"), (None, "unknown")):
             with self.subTest(value=value):
-                cfg["parameters"]["install_bpc"].update(value=value, status=status)
+                cfg['parameters']['install_bpc']["value"] = value
                 r = TSPSimulator(TSPSpec(cfg)).simulate(*task, mode="timing")
                 t = r["timing"]
                 self.assertEqual(r["counts"]["weight_install_count"], 156)
@@ -200,27 +199,23 @@ class TSPReferenceTest(unittest.TestCase):
                 with self.subTest(name=name,value=value), self.assertRaises(ValueError):
                     TSPSpec(cfg)
             cfg=copy.deepcopy(self.cfg)
-            cfg["parameters"][name].update(value=None,status="unknown")
+            cfg['parameters'][name]["value"] = None
             sim=TSPSimulator(TSPSpec(cfg))
             self.assertIsNone(sim.simulate(1,321,16)["timing"]["total_cycles"])
             with self.assertRaisesRegex(ValueError,name):
                 sim.simulate(1,321,16,mode="timing")
 
     def test_retired_parameters_rejected_and_fp32_costs_not_used_by_gemm(self):
-        audit = json.loads((ROOT / "calibration/parameter_source_audit.json").read_text(encoding="utf-8"))
-        retired = audit["configs"]["configs/hardware/tsp.json"]["retired_parameters"]
-        self.assertEqual(len(retired), 10)
-        for path, entry in retired.items():
-            name = path.removeprefix("parameters.")
+        for name in ('spare_superlanes', 'physical_sram_bytes', 'local_sram_bytes', 'offchip_capacity_bytes', 'offchip_bandwidth_bpc', 'interchip_bandwidth_bpc', 'vxm_add_ops_per_cycle', 'nonlinear_ops_per_cycle', 'mem_shared_bpc', 'nominal_int8_tops'):
             cfg = copy.deepcopy(self.cfg)
-            cfg["parameters"][name] = copy.deepcopy(entry["last_configuration"])
+            cfg["parameters"][name] = dict(value=1, unit="cycle", scope="chip")
             with self.subTest(parameter=name), self.assertRaisesRegex(ValueError, "Parameter keys mismatch"):
                 TSPSpec(cfg)
         self.assertFalse(any(v is None for v in self.spec.values.values()))
         baseline = TSPSimulator(self.spec).simulate(2, 321, 641, mode="timing")
         cfg = copy.deepcopy(self.cfg)
         for name in ("vxm_fp32_basic_op_cost", "vxm_fp32_exp_cost", "vxm_fp32_rsqrt_cost"):
-            cfg["parameters"][name].update(value=100, status="assumed")
+            cfg['parameters'][name]["value"] = 100
         other = TSPSimulator(TSPSpec(cfg)).simulate(2, 321, 641, mode="timing")
         for key in ("counts", "action_counts", "memory", "timing"):
             self.assertEqual(baseline[key], other[key])
@@ -274,7 +269,6 @@ class TSPReferenceTest(unittest.TestCase):
         self.assertEqual(timed["timing"]["elapsed_cycles"]["by_stage"],{"weight_load_stall":1,"install":1,"row_service":38,"output_interlock":0,"writeback_drain":17})
         self.assertEqual(timed["timing"]["total_cycles"],57)
         self.assertAlmostEqual(timed["timing"]["time_ns"],57.0)
-        self.assertEqual(len(timed["timing"]["proxy_parameters"]),5)
         for key in ("counts","action_counts","memory","hardware_inventory","hardware_derived","parameter_provenance"):
             self.assertEqual(timed[key],count[key])
         self.assertEqual(timed["timing"]["missing_parameters"],count["timing"]["missing_parameters"])
@@ -302,27 +296,27 @@ class TSPReferenceTest(unittest.TestCase):
         self.assertEqual(slow["timing"]["derived_services"]["vxm_row_compute_cycles"],{"min":1,"max":1})
         self.assertGreaterEqual(slow["timing"]["max_row_interval_cycles"],16)
         cfg=copy.deepcopy(self.cfg)
-        cfg["parameters"]["mxm_first_cycles"].update(value=5,status="assumed")
+        cfg['parameters']['mxm_first_cycles']["value"] = 5
         custom=TSPSimulator(TSPSpec(cfg)).simulate(16,32,16,mode="timing")
         self.assertEqual(custom["timing"]["total_cycles"],57)  # Last lane still follows the 19-hop wave.
         self.assertEqual(custom["timing"]["parameters"]["mxm_first_cycles"]["selection"],"configured")
 
     def test_proxy_unknown_clock_and_missing_base(self):
         cfg=copy.deepcopy(self.cfg)
-        cfg["parameters"]["clock_ghz"].update(value=None,status="unknown")
+        cfg['parameters']['clock_ghz']["value"] = None
         r=TSPSimulator(TSPSpec(cfg)).simulate(1,1,1,mode="timing")
         self.assertEqual(r["timing"]["total_cycles"],42)
         self.assertIsNone(r["timing"]["time_ns"])
         for name in ("mem_read_bpc","mem_write_bpc"):
             bad=copy.deepcopy(cfg)
-            bad["parameters"][name].update(value=None,status="unknown")
+            bad['parameters'][name]["value"] = None
             sim=TSPSimulator(TSPSpec(bad))
             self.assertIsNone(sim.simulate(1,1,1)["timing"]["total_cycles"])
             with self.assertRaisesRegex(ValueError,name):sim.simulate(1,1,1,mode="timing")
 
     def test_clock_unknown_and_coordinate_validation(self):
         cfg=config_with_timing()
-        cfg["parameters"]["clock_ghz"].update(value=None,status="unknown")
+        cfg['parameters']['clock_ghz']["value"] = None
         spec=TSPSpec(cfg)
         r=TSPSimulator(spec).simulate(1,16,16,mode="timing",mem_slices=[0],streams=1)
         self.assertEqual(r["timing"]["total_cycles"],19)

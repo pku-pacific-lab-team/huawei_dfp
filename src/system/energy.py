@@ -20,7 +20,7 @@ def load_link_coefficients(path):
         value = row.get("value")
         if (row.get("unit") != "pJ/bit" or row.get("count_multiplier") != 8
                 or type(value) not in (int, float) or not isfinite(value) or value < 0
-                or not row.get("source") or not row.get("applies_to")):
+                or not row.get("applies_to")):
             raise ValueError(f"Invalid interconnect energy coefficient: {row}")
         for entry in row["applies_to"]:
             arch, medium = key = entry["architecture"], entry["medium"]
@@ -113,7 +113,7 @@ def _storage_and_reduction_energy(architecture, counts, storage_level):
             unit = "op" if action == "int32_add" else "bit" if component == "hbm" else "byte"
             multiplier = 8 if unit == "bit" else 1
             available = (coefficient is not None and coefficient["status"] == "available"
-                         and coefficient["origin"] != "placeholder" and coefficient["unit"] == f"pJ/{unit}"
+                         and coefficient["unit"] == f"pJ/{unit}"
                          and "logical" in coefficient["input_bases"])
             energy = count * multiplier * coefficient["value"] * 1e-12 if available else None
             by_action[name] = dict(count=count, count_multiplier=multiplier, coefficient=coefficient,

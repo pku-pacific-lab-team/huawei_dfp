@@ -147,7 +147,7 @@ class CompositeTest(unittest.TestCase):
         for arch, spec in self.hardware.items():
             cfg = load_vector_execution(arch).config
             for value in cfg["composite"]["parameters"].values():
-                value.update(value=None, status="unknown")
+                value["value"] = None
             profile = VectorExecution(cfg, arch)
             for kind in ("rmsnorm", "softmax"):
                 simulate_composite(task(kind), arch, spec, execution=profile, include_details=True)
@@ -156,7 +156,7 @@ class CompositeTest(unittest.TestCase):
             # Width-one RMSNorm has no reduction and does not use SUB/MAX/RCP.
             simulate_composite(task("rmsnorm", 1), arch, spec, execution=profile, mode="timing", include_details=True)
             cfg = load_vector_execution(arch).config
-            cfg["composite"]["parameters"]["fp32_max_cost"].update(value=None, status="unknown")
+            cfg['composite']['parameters']['fp32_max_cost']["value"] = None
             simulate_composite(task("softmax", 1), arch, spec, execution=VectorExecution(cfg, arch), mode="timing", include_details=True)
             with self.assertRaisesRegex(ValueError, "Missing"):
                 simulate_composite(task("softmax", 2), arch, spec, execution=VectorExecution(cfg, arch), mode="timing", include_details=True)
@@ -166,18 +166,18 @@ class CompositeTest(unittest.TestCase):
             cfg = raw(arch)
             cls = {"ascend": AscendSpec, "tpu": TPUSpec, "tsp": TSPSpec}[arch]
             if arch == "ascend":
-                cfg["cube"]["macs_per_cycle"].update(value=None, status="unknown")
+                cfg['cube']['macs_per_cycle']["value"] = None
                 io = cfg["chip"]["hbm_bandwidth_bytes_per_second"]
             else:
-                cfg["parameters"]["int8_macs_per_cell_cycle" if arch == "tpu" else "mxm_first_cycles"].update(value=None, status="unknown")
+                cfg['parameters']['int8_macs_per_cell_cycle' if arch == 'tpu' else 'mxm_first_cycles']["value"] = None
                 io = cfg["parameters"]["vmem_bandwidth_bytes_per_second" if arch == "tpu" else "mem_read_bpc"]
             simulate_composite(task("softmax"), arch, cls(cfg), mode="timing", include_details=True)
-            io.update(value=None, status="unknown")
+            io["value"] = None
             simulate_composite(task("softmax"), arch, cls(cfg), include_details=True)
             with self.assertRaisesRegex(ValueError, "Missing"):
                 simulate_composite(task("softmax"), arch, cls(cfg), mode="timing", include_details=True)
         cfg = raw("tsp")
-        cfg["parameters"]["clock_ghz"].update(value=None, status="unknown")
+        cfg['parameters']['clock_ghz']["value"] = None
         r = inspect_result(simulate_composite(task("softmax"), "tsp", TSPSpec(cfg), mode="timing", include_details=True))
         self.assertEqual(r["latency"]["status"], "cycles_only")
 

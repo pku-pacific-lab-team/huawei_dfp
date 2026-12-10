@@ -12,7 +12,6 @@ def print_report(report):
     print("[Inventory per TensorCore] " + json.dumps(report["hardware_inventory"]["per_tensorcore"]))
     print("[Inventory chip] " + json.dumps(report["hardware_inventory"]["chip"]))
     print("[Missing parameters] " + (", ".join(report["missing_parameters"]) or "none"))
-    print("[Assumptions] " + ", ".join(report["hardware_derived"]["assumed_inputs"]))
     if report["mode"] == "timing":
         timing = report["timing"]
         print("[Timing] " + json.dumps({k: timing[k] for k in

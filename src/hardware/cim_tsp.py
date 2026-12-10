@@ -1,6 +1,5 @@
 """Reviewed Core/Cluster/Plane topology; task domains and chip inventory are distinct."""
 from .execution import read_execution
-from .documentation import without_documentation
 # 阅读层级：Macro → Core → 单 SuperLane 上的 Cluster slice → 跨 SuperLane 的 domain。
 # 同一 slice 沿 N 拼接，沿 SuperLane 方向的 K 贡献相加；一个 Plane 内有多个独立域。
 from copy import deepcopy
@@ -89,19 +88,17 @@ class CIMPlaneSpec:
 
 class TSPCIMSpec:
     def __init__(self, config):
-        config = without_documentation(config)
         self.execution = read_execution(config.get("execution"), "cim_tsp")
-        required = {"execution", "schema_version", "model", "profile_id", "description", "supported_formats",
+        required = {"execution", "schema_version", "model", "profile_id", "supported_formats",
                     "native_reference", "macro_reference", "parameters",
                     "_native_reference_config", "_macro_profile"}
         if not isinstance(config, dict) or set(config) != required:
             raise ValueError("CIM schema 7 requires resolved profiles; legacy fields conflict with Core/Cluster/Plane topology")
-        config["_native_reference_config"] = without_documentation(config["_native_reference_config"])
         if type(config["schema_version"]) is not int or config["schema_version"] != 7:
             raise ValueError("CIM schema_version must be 7; archive the four NIM inventory parameters from schema 6")
         if config["model"] != "cim_tsp_cluster_reference" or config["supported_formats"] != ["INT8"]:
             raise ValueError("CIM Core/Cluster/Plane reference supports INT8 only")
-        for key in ("profile_id", "description", "native_reference", "macro_reference"):
+        for key in ("profile_id", "native_reference", "macro_reference"):
             if not isinstance(config[key], str) or not config[key].strip():
                 raise ValueError(f"{key} is required")
         params = config["parameters"]
@@ -204,10 +201,6 @@ class TSPCIMSpec:
             "memory_tiles": native.mem_n_slices * native.values["mem_tiles_per_slice"],
         }
 
-    def macro_area_efficiency(self):
-        clock_hz = None if self.clock_freq_ghz is None else self.clock_freq_ghz * 1e9
-        return self.macro_spec.estimate_area_efficiency(clock_hz)
-
     def derived(self):
         def quantity(value, unit, scope, formula):
             return {"value": value, "unit": unit, "scope": scope, "formula": formula,
@@ -242,10 +235,8 @@ class TSPCIMSpec:
                 "ceil(cores_per_cluster * clusters_per_superlane / lw_cores_per_cycle)")
         result["lw_full_context_scan_cycles"] = quantity(scan_cycles * wordlines, "cycle", "superlane_plane",
                 "lw_scan_cycles_per_wordline * Macro.wordlines_per_context")
-        lw_source = self._config["parameters"]["lw_cores_per_cycle"]
         for name in ("lw_capture_bpc_per_chip", "lw_scan_cycles_per_wordline", "lw_full_context_scan_cycles"):
-            result[name].update(source=lw_source["source"], source_version=lw_source["source_version"],
-                                basis="documented LW schedule arithmetic; excludes transport stalls and physical write latency")
+            result[name].update(basis="documented LW schedule arithmetic; excludes transport stalls and physical write latency")
         # 按 §3.4.6 区分每个 writer SuperLane 的目标与 Plane/半片聚合服务。
         result["int32_writer_bpc_per_writer_superlane_plane"] = quantity(self.values["int32_writer_bpc"],
                 "byte/cycle", "writer_superlane_plane", "distributed writer target; shared MEM/stream limits still apply")

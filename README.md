@@ -1,6 +1,34 @@
-# CIM-TSP 存算架构系统性评估
+# 存算架构系统级仿真器
 
-本工程复现第二阶段交付件三中的 LLaMA3-70B 和 DeepSeek-R1 评估。正文采用 Ascend、TPU 各 64 片，附录采用各 8 片。两种部署共用 TSP、CIM-TSP 的时延数据和单片 FFN 能耗。工程提供[六张报告原图与逐点数据](deliverables/phase2/)、[六张表的列名和逐格数据](deliverables/phase2/table-data.json)和[仿真架构说明](ARCHITECTURE.md)。
+本工程使用同一组算子契约评估 Ascend 910、TPU v4、TSP 和 CIM-TSP。可以单独运行一个算子、运行 LLaMA3-70B 或 DeepSeek-R1 的 Decode 计算图，也可以将片内计算和片间通信放到同一条时间轴上回放。第二阶段报告采用 12 nm、1 GHz、INT8 配置。正文中 Ascend 和 TPU 使用 64 片，附录中使用 8 片，两个版本共用 TSP、CIM-TSP 时延和单片 FFN 能耗。
+
+## 快速开始
+
+在工程根目录用 Python 3.12 运行以下命令。仿真与测试只用 Python 标准库。绘图依赖使用 `python -m pip install -r requirements.txt` 安装。
+
+```powershell
+python ascend.py --workload tiny_gemm.json
+python tpu.py --workload operators/fp32_add.json
+python tsp.py --workload operators/decode_attention.json
+python cim_tsp.py --workload operators/swiglu_ffn.json --detail
+python scripts/run_models.py llama3_70b tpu --level model --scope full --length 128
+python scripts/run_models.py deepseek_r1 cim_tsp --level system --scope backbone --batch 1 --length 2048
+```
+
+单算子结果默认写入 `results/operators/<架构>/<负载>/`，模型与系统结果分别写入 `results/model/` 和 `results/system/` 下的对应架构、模型和范围目录。每次运行输出终端摘要、`summary.json` 与 `summary.csv`。用 `--output-dir` 为不同实验指定独立目录。添加 `--detail` 保存算子或模型账本，系统入口还可用 `--trace` 保存每个物理通信事件。仅需计数的单算子任务可用 `--mode count`。
+
+## 工程导览
+
+| 目录 | 用途 |
+| --- | --- |
+| `configs/` | 硬件库存与服务率、调度策略、模型维度、物理网络、动态能耗系数、示例负载 |
+| `src/` | 架构后端、公共算子、计算图与系统回放 |
+| `scripts/` | 模型与系统仿真、报告扫参、单片能耗及绘图 |
+| `tools/energy/` | 离线系数换算、估算器工具链与冻结来源数据 |
+| `tests/` | 算子、硬件、模型、网络与交付入口回归 |
+| `deliverables/phase2/` | 成稿的六张图、两组扫描数据、表格数据与 Macro 面效文献参考 |
+
+修改架构参数、理解输出单位和复核数值时，可查阅[配置与输出说明](docs/simulator.md)、[建模原理](docs/architecture.md)、[逐项参数依据](docs/parameter-sources.md)、[模型来源](docs/model-sources.md)、[能耗工具链](docs/energy-toolchain.md)和[重构数值对账](docs/regression.md)。
 
 ## 用交付数据重绘
 

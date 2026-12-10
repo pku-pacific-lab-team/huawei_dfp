@@ -1,0 +1,74 @@
+[
+  {
+    "system_dynamic_j": 7.673836025633663,
+    "model": "llama3_70b",
+    "architecture": "ascend",
+    "active_chips": 64,
+    "system_ns": 9899093.333333338,
+    "dynamic_pj": 7583462780648.591,
+    "macs": 68620124160
+  },
+  {
+    "system_dynamic_j": 2.6297529958125136,
+    "model": "llama3_70b",
+    "architecture": "tpu",
+    "active_chips": 64,
+    "system_ns": 7742768.000000383,
+    "dynamic_pj": 2543607609259.4424,
+    "macs": 68620124160
+  },
+  {
+    "system_dynamic_j": 0.0478483940038907,
+    "model": "llama3_70b",
+    "architecture": "tsp",
+    "active_chips": 320,
+    "system_ns": 3677598.6400000546,
+    "dynamic_pj": 46181953297.60259,
+    "macs": 68620124160
+  },
+  {
+    "system_dynamic_j": 0.04017382185031476,
+    "model": "llama3_70b",
+    "architecture": "cim_tsp",
+    "active_chips": 320,
+    "system_ns": 3552655.120000051,
+    "dynamic_pj": 38507381144.02665,
+    "macs": 68620124160
+  },
+  {
+    "system_dynamic_j": 0.38249727711365517,
+    "model": "deepseek_r1",
+    "architecture": "ascend",
+    "active_chips": 64,
+    "system_ns": 760209.8666666693,
+    "dynamic_pj": 379196974507.0717,
+    "macs": 2413068288
+  },
+  {
+    "system_dynamic_j": 0.2007620057674853,
+    "model": "deepseek_r1",
+    "architecture": "tpu",
+    "active_chips": 64,
+    "system_ns": 494277.6000000007,
+    "dynamic_pj": 197671628076.1018,
+    "macs": 2413068288
+  },
+  {
+    "system_dynamic_j": 0.0027713519279117665,
+    "model": "deepseek_r1",
+    "architecture": "tsp",
+    "active_chips": 256,
+    "system_ns": 327789.36000000173,
+    "dynamic_pj": 1915586628.2211382,
+    "macs": 2413068288
+  },
+  {
+    "system_dynamic_j": 0.0024532460378009833,
+    "model": "deepseek_r1",
+    "architecture": "cim_tsp",
+    "active_chips": 256,
+    "system_ns": 339727.36000000197,
+    "dynamic_pj": 1597480738.110355,
+    "macs": 2413068288
+  }
+]

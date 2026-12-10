@@ -4,7 +4,7 @@ from itertools import groupby
 from math import prod, sqrt
 
 from .block_graph import BlockGraph, widths
-from .config import SOURCES, load_model
+from .config import model_source, load_model
 from .decoder_kernels import DecoderKernels, KernelCall
 from .grouped_attention import grouped_attention
 from .projection import _column_ranges
@@ -291,4 +291,4 @@ def _run_block(config, request, arch, spec, tp, layer, mode):
 
 def run_llama_block(request, architecture, spec, *, tp=4, layer=0, mode="count"):
     result = _run_block(load_model("llama3_70b"), request, architecture, spec, tp, layer, mode)
-    return dict(result, model="llama3_70b", source=dict(SOURCES["llama3_70b"]))
+    return dict(result, model="llama3_70b", source=model_source("llama3_70b"))

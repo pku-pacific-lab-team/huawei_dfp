@@ -4,6 +4,7 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import unittest
+from tests.operators.inspection import workload_path
 
 from src.hardware.blocks import BlockExecution, load_block_execution
 from src.hardware.tpu import TPUSpec
@@ -22,7 +23,7 @@ KINDS = ("rmsnorm_int8", "qkv_projection", "attention_output_projection")
 
 
 def config(kind):
-    return json.loads((ROOT / f"configs/workload/operators/{kind}.json").read_text(encoding="utf-8"))
+    return json.loads(workload_path(kind).read_text(encoding="utf-8"))
 
 
 class ProjectionTest(unittest.TestCase):
@@ -185,7 +186,7 @@ class ProjectionTest(unittest.TestCase):
         after = simulate_block(op, "tpu", self.hardware["tpu"], mode="timing", block_execution=BlockExecution(profile))
         self.assertEqual(before.action_ledger, after.action_ledger)
         self.assertGreater(after.cycle_count, before.cycle_count)
-        profile["parameters"]["to_fp32_cost"].update(value=None, status="unknown")
+        profile['parameters']['to_fp32_cost']["value"] = None
         profile = BlockExecution(profile)
         simulate_block(op, "tpu", self.hardware["tpu"], block_execution=profile)
         with self.assertRaises(ValueError):

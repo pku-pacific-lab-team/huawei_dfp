@@ -9,13 +9,13 @@ from .parameters import read_parameter
 
 class BlockExecution:
     def __init__(self, config):
-        fields = {"schema_version", "profile_id", "schedule", "storage", "layout", "status", "source", "conditions", "parameters"}
+        fields = {"schema_version", "profile_id", "schedule", "storage", "layout", "parameters"}
         if not isinstance(config, dict) or set(config) != fields or type(config["schema_version"]) is not int or config["schema_version"] != 1:
             raise ValueError("Expected block execution profile schema 1")
-        if (config["schedule"], config["storage"], config["layout"], config["status"]) != (
-                "serial_materialized_nodes", "persistent_inputs_reused_intermediates", "symbolic_padded_views", "assumed"):
+        if (config["schedule"], config["storage"], config["layout"]) != (
+                "serial_materialized_nodes", "persistent_inputs_reused_intermediates", "symbolic_padded_views"):
             raise ValueError("Unsupported block execution policy")
-        for key in ("profile_id", "source", "conditions"):
+        for key in ("profile_id",):
             if not isinstance(config[key], str) or not config[key].strip():
                 raise ValueError(f"Block profile requires {key}")
         costs = {"to_fp32_cost", "to_int8_cost", "fp32_rcp_cost"}

@@ -215,7 +215,6 @@ def simulate_hemisphere(spec, M, K, N, order, *, mode, hemisphere, tile_m,
         "parameter_provenance": spec.provenance(),
         "missing_parameters": spec.missing_parameters(),
         "energy": {"status": "not_evaluated", "total_pj": None, "tops_per_watt": None},
-        "area": {"status": "not_evaluated", "total_mm2": None, "tops_per_mm2": None},
         "limitations": [
             "Static hemisphere waves, not asynchronous domain refill, chip execution or an ISA scheduler.",
             "Shared bandwidth reservations are fluid analytical service, not individual stream slots or bank conflicts.",
@@ -228,15 +227,6 @@ def simulate_hemisphere(spec, M, K, N, order, *, mode, hemisphere, tile_m,
         result["policy"].update(weight_residency=asdict(residency),
                                 context_initial_state="pinned_preloaded" if residency.warm else "empty_per_simulate",
                                 context_replacement="round_robin_inactive_transient")
-    macro_ae = spec.macro_area_efficiency()
-    if macro_ae is not None:
-        result["area"]["macro_estimate"] = macro_ae
-        result["limitations"].append(
-            "Known MEM plus Macro SRAM is a subtotal. Area efficiency is estimated for the Macro array only. "
-            "Physical hemisphere and chip area, energy and FP/BFP conversion are not evaluated.")
-    else:
-        result["limitations"].append(
-            "Known MEM plus Macro SRAM is a subtotal; energy, area and FP/BFP conversion are not evaluated.")
     return attach_contract(result, {**execution, "default_tile_mkn": [tm,320,640],
                                     "weight_load_overlap": load_overlap})
 

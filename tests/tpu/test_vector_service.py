@@ -33,14 +33,14 @@ class VectorNonlinearTest(unittest.TestCase):
     def test_only_used_operation_dependencies_are_required(self):
         c = hardware_config()
         for name in VECTOR_SERVICE_PARAMETERS:
-            c["parameters"][name].update(value=None, status="unknown")
+            c['parameters'][name]["value"] = None
         s = TPUSpec(c)
         self.assertEqual(s.vector_service_cycles({}), 0)
         self.assertEqual(s.vector_service_cycles({"fp32_exp": 0}), 0)
         with self.assertRaisesRegex(ValueError, "vector_base_ops_per_cycle.*vector_fp32_exp_cost"):
             s.vector_service_cycles({"fp32_exp": 1})
-        c["parameters"]["vector_base_ops_per_cycle"].update(value=2048, status="assumed")
-        c["parameters"]["vector_fp32_exp_cost"].update(value=15, status="assumed")
+        c['parameters']['vector_base_ops_per_cycle']["value"] = 2048
+        c['parameters']['vector_fp32_exp_cost']["value"] = 15
         s = TPUSpec(c)
         self.assertEqual(s.vector_service_cycles({"fp32_exp": 2048, "fp32_rsqrt": 0}), 15)
         self.assertIsNone(s.vector_service()["operation_rates_per_cycle"]["fp32_rsqrt"])
@@ -52,7 +52,7 @@ class VectorNonlinearTest(unittest.TestCase):
             c = hardware_config(cmem_mode=cmem)
             baseline = TPUSimulator(TPUSpec(c)).simulate(workload(17, 257, 15), mode="timing")
             for name in VECTOR_SERVICE_PARAMETERS:
-                c["parameters"][name].update(value=None, status="unknown")
+                c['parameters'][name]["value"] = None
             changed = TPUSimulator(TPUSpec(c)).simulate(workload(17, 257, 15), mode="timing")
             for key in ("counts", "action_counts", "memory", "timing"):
                 with self.subTest(cmem=cmem, key=key):
@@ -69,7 +69,7 @@ class VectorNonlinearTest(unittest.TestCase):
         self.assertFalse(service["nonlinear_included_in_gemm"])
         self.assertFalse(service["included_in_gemm"])
         self.assertIn("not_native_instruction", service["special_function_model"])
-        self.assertEqual(set(service["assumed_inputs"]), set(VECTOR_SERVICE_PARAMETERS))
+        self.assertTrue(service["base_ops_per_cycle"] > 0)
         c["parameters"]["tensorcores_per_chip"]["value"] = 4
         self.assertEqual(TPUSpec(c).vector_service(), service)
         service["operation_costs"]["fp32_exp"] = 999

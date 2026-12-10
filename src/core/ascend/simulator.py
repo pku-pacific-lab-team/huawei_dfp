@@ -11,15 +11,14 @@ from .cache import PanelCache
 
 
 def _timing_inputs(spec):
-    """所有服务值从 JSON 读取；假设身份随参数保留，缺项不再隐式补齐。"""
+    """按配置读取本次计算需要的服务率。"""
     spec.require_timing()
     names = spec.timing_parameter_names()
     provenance = spec.provenance()
     parameters = {name: {**provenance[name], "selection": "configured"} for name in names}
-    proxies = [name for name in names if parameters[name]["status"] == "assumed"]
     rate = Fraction(str(parameters["cube.macs_per_cycle"]["value"]))
     routes = {route: Fraction(str(value)) for route, value in spec.route_services().items()}
-    return rate, routes, parameters, proxies
+    return rate, routes, parameters
 
 
 class AscendSimulator:
@@ -43,7 +42,7 @@ class AscendSimulator:
         timed = mode == "timing"
         spec = self.spec
         if timed:
-            rate, routes, parameters, proxies = _timing_inputs(spec)
+            rate, routes, parameters = _timing_inputs(spec)
         spec.require_count_capacities()
         plan = make_plan(workload, spec.capacities, spec.chip["hbm_usable_bytes"], tile, l1_k)
         cache = PanelCache(spec.l2_capacity())
@@ -204,9 +203,8 @@ class AscendSimulator:
                        "throughput_gops": useful / time_ns if time_ns else None,
                        "missing_parameters": spec.missing_timing()},
             "action_counts": actions,
-            "energy": {"status": "not_evaluated", "total_pj": None, "reason": "Issue 2 supplies action inputs; coefficients and energy evaluation are separate work."},
+            "energy": {"status": "not_evaluated", "total_pj": None, "reason": "Kernel counters are priced by the energy model."},
             "hardware_derived": spec.derived(), "parameter_provenance": spec.provenance(),
-            "output_path": spec.output_path,
             "limitations": [
                 "Single-core coarse analytical estimate; chip peak is specification arithmetic only.",
                 "Panel-level LRU and analytical FIFO scheduling; no cache lines, set associativity, bank/NoC/DRAM contention or cross-core scheduling.",
@@ -221,7 +219,7 @@ class AscendSimulator:
             result["timing"].update(model="single_core_l2_pipeline_v1", chip_cycles=None,
                 overlapped_service_cycles=service_cycles - cycles,
                 schedule=scheduled,
-                parameters=parameters, proxy_parameters=proxies,
+                parameters=parameters,
                 derived_services={
                     "hbm": {"scope": "single_core", "status": "assumed",
                             "share_bytes_per_second": float(spec.hbm_service()[0]),

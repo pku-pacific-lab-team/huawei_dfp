@@ -5,7 +5,7 @@ from dataclasses import asdict
 from ..operators.primitives import Gemm
 from ..runtime.simulation import simulate_gemm
 from .chip import chip_resources
-from .config import SOURCES, load_model
+from .config import model_source, load_model
 
 
 def _column_ranges(width, parts):
@@ -94,7 +94,7 @@ def run_up_projection(model, request, architecture, spec, *, tp, layer=0, mode="
     profiles = {str(width): _chip_profile(slices, local_runs) for width, slices in slices_by_width.items()}
     return {
         "schema_version": 1, "kind": "dense_up_projection", "architecture": architecture, "mode": mode,
-        "model": model, "source": dict(SOURCES[model]), "layer": layer,
+        "model": model, "source": model_source(model), "layer": layer,
         "request": asdict(request), "effective_lengths": list(lengths),
         "predecessors": [f"layers.{layer}.ffn_norm"],
         "global_operator": Gemm(m, k, n).spec.to_dict(), "tp": tp,

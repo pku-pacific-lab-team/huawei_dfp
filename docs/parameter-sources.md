@@ -1,0 +1,984 @@
+# 参数来源与调度假设
+
+按配置文件和参数路径查阅。带宽均按对应层级计，标记 assumed 的值用于分析模型。
+
+### ascend910_reference.json
+
+- _documentation / purpose — 维护注释，采用合法 JSON 字段代替 // 注释。前三节区分硬件数值、执行策略、说明依据；configuration_control 单列会参与身份/格式校验或依赖加载的字段。此 _documentation 块为可选，只供阅读，解析时整体剔除，不进入计算、报告或运行时 reference_id；完整文件仍纳入来源台账校验。
+- _documentation / hardware_parameters / clock_freq_ghz — 硬件数值参数：参考时钟，参与周期/纳秒换算及带宽派生。
+- _documentation / hardware_parameters / memory — 硬件数值参数：各本地缓冲的 physical_bytes 用于库存与容量一致性检查，usable_bytes 用于分块和驻留容量校验；两者不可互相替代。
+- _documentation / hardware_parameters / cube — 硬件数值参数：INT8 分形几何与计算服务率；几何不自动等于每周期吞吐。Cube 单元数量仅作库存，已移入归档。
+- _documentation / hardware_parameters / vector — 硬件数值参数：共享 Vector 服务预算与操作代价；独立服务 API 消费这些值，当前 GEMM 不额外计 Vector 算术。Vector 单元数量已归档。
+- _documentation / hardware_parameters / transfers — 硬件数值参数：三条核内路径的固定 byte/cycle 服务率；不是路径选择开关。
+- _documentation / hardware_parameters / chip — 硬件数值参数：芯片核数、HBM/L2 容量和带宽；按当前单核分配规则派生服务，不代表已经模拟整片执行。
+- _documentation / execution_policy / execution — 执行策略及其依据：约束/控制仿真行为，内部数值如槽数、分块和固定延迟也属于本类；其中 status/source/version/conditions 是说明与依据，详见 execution_fields。
+- _documentation / descriptive_metadata / description — 说明与依据：模型范围和局限的文字摘要，不控制实际执行。 已归档的规格/库存值见 configs/archive/ascend910_reference.json，运行时不读取或合并归档。
+- _documentation / descriptive_metadata / output_path — 说明与依据：INT32 L0C→UB→HBM 路径的来源及假设；会校验来源状态并写入报告，但修改 description 不会重连数据通路，也不是报告输出文件路径。实际动作由模拟器实现，资源映射见 execution.rules.route_resources。
+- _documentation / configuration_control / schema_version — 配置控制：解析器校验版本；不是硬件数值或自由说明，不能仅改版本来迁移字段。
+- _documentation / configuration_control / model — 配置控制：模型身份，必须匹配 Ascend 解析器支持的名称。
+- _documentation / parameter_fields — ["value: 硬件数值输入：固定能力、容量、数量、服务率或延迟；包括 status=assumed 的显式代理，不是自动求值的公式。", "unit: 单位约束：随 value 一起校验；不能仅改单位标签而不换算数值。", "scope: 作用域约束：区分 chip/core/plane 等；随参数校验，不能只改标签来缩放硬件。", "status: 说明与依据并附校验：documented/measured/assumed/unknown；描述证据强度，不是开关。null 必须显式为 unknown，不触发隐藏默认值。", "source: 说明与依据：原始来源或模型政策，文字不会自动执行或改写 value。", "version: 说明与依据：参数依据的文档/配置版本，不是本文件 schema_version。", "conditions: 说明与依据：数值取法、适用条件及消费边界；改变公式文字不会自动重算 value，应同步更新数值和实现。"]
+- _documentation / execution_fields / scope — 执行约束：允许的局部仿真范围；不能通过改字符串获得整片调度。
+- _documentation / execution_fields / resident_boundary — 执行约束：任务的输入/输出驻留边界，解析器校验支持的边界。
+- _documentation / execution_fields / schedule — 执行策略：选择解析器支持的调度模型。
+- _documentation / execution_fields / default_tile_mkn — 执行策略：默认 M/K/N 分块；不是物理阵列尺寸。支持的 CLI/API 参数可覆盖。
+- _documentation / execution_fields / buffer_slots — 执行策略：允许的缓冲槽数；容量仍由硬件数值约束，实际分配以报告为准。
+- _documentation / execution_fields / weight_load_overlap — 执行策略/约束：权重准备是否允许重叠，取值必须属于本架构支持的实现。
+- _documentation / execution_fields / fixed_latency_cycles — 执行策略：显式建模的固定周期开销，虽为数值仍属于执行策略；0 表示忽略该项开销，空对象表示没有此类配置项。
+- _documentation / execution_fields / rules — 执行规则：资源共享、屏障或映射约束；只支持已实现的值，修改说明文字不能增加新规则。
+- _documentation / execution_fields / status — 说明与依据并附校验：执行模型必须标为 assumed，不冒充硬件实测行为。
+- _documentation / execution_fields / source — 说明与依据：策略的设计依据；不会执行此字符串或访问其 URL 来决定调度。
+- _documentation / execution_fields / version — 说明与依据：策略依据的版本，不是 schema_version。
+- _documentation / execution_fields / conditions — 说明与依据：策略的适用条件和局限；用于追溯，不作为可执行表达式。
+- _documentation / execution_fields / l2 — 执行策略：冷启动、完整面板 LRU、均分容量/带宽、输出及超大块绕过等规则；容量和速率仍取自 chip 数值。
+- _documentation / maintenance_rules — ["新增或移动真实字段时同步更新本注释的分类；不要只修改注释来改变模型行为。", "硬件参数的 value、unit、scope 与来源元数据一起维护；是否参与当前 GEMM 以该参数的 conditions 和实际消费路径为准。", "执行策略仅可使用解析器已有实现；修改策略后检查容量、动作计数和时间报告，不用库存数量直接缩放任务耗时。", "说明文字仍可能接受完整性校验或出现在来源报告中；只有 _documentation 是完全独立的阅读注释。", "注释只放在根层 _documentation 中；其他未知字段及参数/策略内部的额外字段仍严格拒绝。"]
+- clock_freq_ghz / status — documented
+- clock_freq_ghz / source — https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=113 (Table 5, printed p109)
+- clock_freq_ghz / conditions — Published Ascend-Max reference frequency, 1 GHz; not measured target-SKU DVFS. NoC link clock is separately 2 GHz.
+- clock_freq_ghz / version — Communications of HUAWEI RESEARCH, June 2022; original Ascend 910 / Ascend-Max; audited 2026-11-14 America/Los_Angeles
+- memory / L1 / physical_bytes / status — assumed
+- memory / L1 / physical_bytes / source — https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=108 (Figure 9, printed p104)
+- memory / L1 / physical_bytes / conditions — Original Ascend-Max diagram reports 1 MB per core. This profile interprets KB/MB as binary KiB/MiB; exact byte normalization remains an explicit assumption. Physical inventory, not runtime-allocatable capacity.
+- memory / L1 / physical_bytes / version — Communications of HUAWEI RESEARCH, June 2022; original Ascend 910 / Ascend-Max; audited 2026-11-14 America/Los_Angeles
+- memory / L1 / usable_bytes / status — assumed
+- memory / L1 / usable_bytes / source — Model assumption: no compiler/runtime reservation in this reference scenario
+- memory / L1 / usable_bytes / conditions — Reduce to actual available capacity for a compiled kernel
+- memory / L1 / usable_bytes / version — Original Ascend 910; reference revision 2026-11-14
+- memory / L0A / physical_bytes / status — assumed
+- memory / L0A / physical_bytes / source — https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=108 (Figure 9, printed p104)
+- memory / L0A / physical_bytes / conditions — Original Ascend-Max diagram reports 64 KB per core. This profile interprets KB/MB as binary KiB/MiB; exact byte normalization remains an explicit assumption. Physical inventory, not runtime-allocatable capacity.
+- memory / L0A / physical_bytes / version — Communications of HUAWEI RESEARCH, June 2022; original Ascend 910 / Ascend-Max; audited 2026-11-14 America/Los_Angeles
+- memory / L0A / usable_bytes / status — assumed
+- memory / L0A / usable_bytes / source — Model assumption: no compiler/runtime reservation in this reference scenario
+- memory / L0A / usable_bytes / conditions — Reduce to actual available capacity for a compiled kernel
+- memory / L0A / usable_bytes / version — Original Ascend 910; reference revision 2026-11-14
+- memory / L0B / physical_bytes / status — assumed
+- memory / L0B / physical_bytes / source — https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=108 (Figure 9, printed p104)
+- memory / L0B / physical_bytes / conditions — Original Ascend-Max diagram reports 64 KB per core. This profile interprets KB/MB as binary KiB/MiB; exact byte normalization remains an explicit assumption. Physical inventory, not runtime-allocatable capacity.
+- memory / L0B / physical_bytes / version — Communications of HUAWEI RESEARCH, June 2022; original Ascend 910 / Ascend-Max; audited 2026-11-14 America/Los_Angeles
+- memory / L0B / usable_bytes / status — assumed
+- memory / L0B / usable_bytes / source — Model assumption: no compiler/runtime reservation in this reference scenario
+- memory / L0B / usable_bytes / conditions — Reduce to actual available capacity for a compiled kernel
+- memory / L0B / usable_bytes / version — Original Ascend 910; reference revision 2026-11-14
+- memory / L0C / physical_bytes / status — assumed
+- memory / L0C / physical_bytes / source — https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=108 (Figure 9, printed p104)
+- memory / L0C / physical_bytes / conditions — Original Ascend-Max diagram reports 256 KB per core. This profile interprets KB/MB as binary KiB/MiB; exact byte normalization remains an explicit assumption. Physical inventory, not runtime-allocatable capacity.
+- memory / L0C / physical_bytes / version — Communications of HUAWEI RESEARCH, June 2022; original Ascend 910 / Ascend-Max; audited 2026-11-14 America/Los_Angeles
+- memory / L0C / usable_bytes / status — assumed
+- memory / L0C / usable_bytes / source — Model assumption: no compiler/runtime reservation in this reference scenario
+- memory / L0C / usable_bytes / conditions — Reduce to actual available capacity for a compiled kernel
+- memory / L0C / usable_bytes / version — Original Ascend 910; reference revision 2026-11-14
+- memory / UB / physical_bytes / status — assumed
+- memory / UB / physical_bytes / source — https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=108 (Figure 9, printed p104)
+- memory / UB / physical_bytes / conditions — Original Ascend-Max diagram reports 256 KB per core. This profile interprets KB/MB as binary KiB/MiB; exact byte normalization remains an explicit assumption. Physical inventory, not runtime-allocatable capacity.
+- memory / UB / physical_bytes / version — Communications of HUAWEI RESEARCH, June 2022; original Ascend 910 / Ascend-Max; audited 2026-11-14 America/Los_Angeles
+- memory / UB / usable_bytes / status — assumed
+- memory / UB / usable_bytes / source — Model assumption: no compiler/runtime reservation in this reference scenario
+- memory / UB / usable_bytes / conditions — Reduce to actual available capacity for a compiled kernel
+- memory / UB / usable_bytes / version — Original Ascend 910; reference revision 2026-11-14
+- cube / m / status — documented
+- cube / m / source — https://www.hiascend.com/doc_center/source/zh/CANNCommunityEdition/800alpha003/apiref/ascendcopapi/atlasascendc_api_07_0249.html
+- cube / m / conditions — INT8 input fractal; INT8 x INT8 -> INT32 support for Atlas training series; geometry is not a cycles-per-fractal guarantee.
+- cube / m / version — CANN Community Edition 8.0.0 alpha003, Mmad, function description and Table 3; audited 2026-11-14 America/Los_Angeles
+- cube / k / status — documented
+- cube / k / source — https://www.hiascend.com/doc_center/source/zh/CANNCommunityEdition/800alpha003/apiref/ascendcopapi/atlasascendc_api_07_0249.html
+- cube / k / conditions — INT8 input fractal; INT8 x INT8 -> INT32 support for Atlas training series; geometry is not a cycles-per-fractal guarantee.
+- cube / k / version — CANN Community Edition 8.0.0 alpha003, Mmad, function description and Table 3; audited 2026-11-14 America/Los_Angeles
+- cube / n / status — documented
+- cube / n / source — https://www.hiascend.com/doc_center/source/zh/CANNCommunityEdition/800alpha003/apiref/ascendcopapi/atlasascendc_api_07_0249.html
+- cube / n / conditions — INT32 result fractal; INT8 x INT8 -> INT32 support for Atlas training series; geometry is not a cycles-per-fractal guarantee.
+- cube / n / version — CANN Community Edition 8.0.0 alpha003, Mmad, function description and Table 3; audited 2026-11-14 America/Los_Angeles
+- cube / macs_per_cycle / status — assumed
+- cube / macs_per_cycle / source — https://www.cmc.ca/wp-content/uploads/2020/03/Zhan-Xu-Huawei.pdf#page=7; https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=113 (Table 5)
+- cube / macs_per_cycle / version — Communications of HUAWEI RESEARCH, June 2022; original Ascend 910 / Ascend-Max; audited 2026-11-14 America/Los_Angeles; model assumption made explicit in configuration 2026-11-16
+- cube / macs_per_cycle / conditions — Method: 16 * 32 * 16 * 1 Cube = 8192 MAC/cycle. Assume one INT8 fractal including accumulation per Cube per cycle; omit fixed startup/fill latency. Explicit analytical assumption, not measured hardware calibration. Fixed configuration value; update it explicitly when changing its hardware basis.
+- vector / base_ops_per_cycle / status — assumed
+- vector / base_ops_per_cycle / version — Ascend Vector algorithmic reference v1; 2026-11-18 America/Los_Angeles
+- vector / base_ops_per_cycle / source — https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=113 (Table 5); ARCHITECTURE.md#ascend-vector-service
+- vector / base_ops_per_cycle / conditions — Published vector width is 256 bytes. Assume one 256-byte group of 32-bit scalar-element basic operations per cycle: 256/4=64. Width alone does not establish throughput; one group/cycle is an uncalibrated model assumption, not native instruction latency or measured sustained performance. All supported operations share this fixed per-core budget; do not multiply it by Vector units or architectural core count. Transfers and instruction/tail overhead are omitted.
+- vector / int32_add_cost / status — assumed
+- vector / int32_add_cost / version — Ascend Vector algorithmic reference v1; 2026-11-18 America/Los_Angeles
+- vector / int32_add_cost / source — model-policy; ARCHITECTURE.md#ascend-vector-service
+- vector / int32_add_cost / conditions — One scalar-element INT32 add consumes one equivalent basic operation. Standalone service only: GEMM K accumulation is already included in Cube MACs and does not execute a separate Vector add.
+- vector / fp32_basic_op_cost / status — assumed
+- vector / fp32_basic_op_cost / version — Ascend Vector algorithmic reference v1; 2026-11-18 America/Los_Angeles
+- vector / fp32_basic_op_cost / source — model-policy; ARCHITECTURE.md#ascend-vector-service
+- vector / fp32_basic_op_cost / conditions — One scalar-element FP32 ADD or MUL consumes one equivalent operation. Same work convention as TSP; not measured parity with INT32. FMA, DIV, casts, reductions and complete activation operators are not implicitly supported.
+- vector / fp32_exp_cost / status — assumed
+- vector / fp32_exp_cost / version — Ascend Vector algorithmic reference v1; 2026-11-18 America/Los_Angeles
+- vector / fp32_exp_cost / source — model-policy; ARCHITECTURE.md#ascend-vector-service; ARCHITECTURE.md#tsp-vxm-service
+- vector / fp32_exp_cost / conditions — TSP-compatible algorithmic proxy: k=round(x*log2(e)), r=x-k*ln(2) costs 4 equivalent operations; degree-5 Taylor polynomial in Horner form costs 5 MUL + 5 ADD; exponent scaling costs 1, total 15. Round/scaling each count as one equivalent operation; no FMA discount. Reference domain finite x in [-80,0]. Work accounting only, no numerical evaluation or correctly-rounded FP32 accuracy claim. Not native Ascend Exp instruction throughput/latency. Shares Vector budget; no independent SFU.
+- vector / fp32_rsqrt_cost / status — assumed
+- vector / fp32_rsqrt_cost / version — Ascend Vector algorithmic reference v1; 2026-11-18 America/Los_Angeles
+- vector / fp32_rsqrt_cost / source — model-policy; ARCHITECTURE.md#ascend-vector-service; ARCHITECTURE.md#tsp-vxm-service
+- vector / fp32_rsqrt_cost / conditions — Positive-normal FP32 approximation work proxy: bit seed bits(y)=0x5f3759df-(bits(x)>>1) costs 2 (shift and subtraction; bit reinterpretation costs 0), then two iterations y=(0.5*y)*(3-x*y*y), each 4 MUL + 1 SUB, total 12. No fused-operation discount. No correctly-rounded FP32 or exceptional-value accuracy claim. This analytical service counts work only, does not evaluate rsqrt numerically, and is not native Ascend RSqrt instruction throughput or latency. Shares the Vector budget; memory and dependencies are separate. No independent SFU.
+- transfers / l1_l0a / status — assumed
+- transfers / l1_l0a / source — https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=108 (Figure 9), #page=113 (Table 5), #page=114 (section 4.1.3)
+- transfers / l1_l0a / version — Communications of HUAWEI RESEARCH, June 2022; original Ascend 910 / Ascend-Max; audited 2026-11-14 America/Los_Angeles; model assumption made explicit in configuration 2026-11-16
+- transfers / l1_l0a / conditions — Method: 16 * 32 = 512 INT8 bytes/cycle. One input fractal per cycle; omit fixed DMA latency. Explicit analytical assumption, not measured hardware calibration. Fixed configuration value; update it explicitly when changing its hardware basis.
+- transfers / l1_l0b / status — assumed
+- transfers / l1_l0b / source — https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=108 (Figure 9), #page=113 (Table 5), #page=114 (section 4.1.3)
+- transfers / l1_l0b / version — Communications of HUAWEI RESEARCH, June 2022; original Ascend 910 / Ascend-Max; audited 2026-11-14 America/Los_Angeles; model assumption made explicit in configuration 2026-11-16
+- transfers / l1_l0b / conditions — Method: 32 * 16 = 512 INT8 bytes/cycle. One input fractal per cycle; omit fixed DMA latency. Explicit analytical assumption, not measured hardware calibration. Fixed configuration value; update it explicitly when changing its hardware basis.
+- transfers / l0c_ub / status — assumed
+- transfers / l0c_ub / source — https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=108 (Figure 9), #page=113 (Table 5), #page=114 (section 4.1.3)
+- transfers / l0c_ub / version — Communications of HUAWEI RESEARCH, June 2022; original Ascend 910 / Ascend-Max; audited 2026-11-14 America/Los_Angeles; model assumption made explicit in configuration 2026-11-16
+- transfers / l0c_ub / conditions — Method: 16 * 16 * 4 = 1024 INT32 bytes/cycle. One output fractal per cycle; omit fixed DMA latency. Explicit analytical assumption, not measured hardware calibration. Fixed configuration value; update it explicitly when changing its hardware basis.
+- chip / architectural_cores / status — documented
+- chip / architectural_cores / source — https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=113 (section 4.1.1, printed p109)
+- chip / architectural_cores / conditions — 32 Ascend-Max cores in original Ascend 910 compute die; architectural inventory, not available cores for every SKU.
+- chip / architectural_cores / version — Communications of HUAWEI RESEARCH, June 2022; original Ascend 910 / Ascend-Max; audited 2026-11-14 America/Los_Angeles
+- chip / l2_bytes / status — assumed
+- chip / l2_bytes / source — https://www.cmc.ca/wp-content/uploads/2020/03/Zhan-Xu-Huawei.pdf#page=19 (On-chip Buffer 32MB)
+- chip / l2_bytes / conditions — Source labels on-chip buffer 32 MB. Mapping it to shared L2 and interpreting MB as MiB remain assumptions. Execution uses all capacity, equally partitioned by architectural core count, for complete padded input panels; no runtime-reservation calibration.
+- chip / l2_bytes / version — Huawei DaVinci presentation, 2020, PDF p19; audited 2026-11-14 America/Los_Angeles
+- chip / l2_bytes_per_cycle / status — assumed
+- chip / l2_bytes_per_cycle / source — https://www.old.hotchips.org/hc31/HC31_1.11_Huawei.Davinci.HengLiao_v4.0.pdf#page=10 (3 TB/s divided by 32 cores), #page=38 (per-core NoC ports) and #page=39 (4 TB/s L2 access); https://www.cmc.ca/wp-content/uploads/2020/03/Zhan-Xu-Huawei.pdf#page=8; ARCHITECTURE.md#ascend-l2-bandwidth
+- chip / l2_bytes_per_cycle / version — Original Ascend 910; Huawei Hot Chips 2019 and DaVinci 2020 presentations; model assumption selected 2026-11-18 America/Los_Angeles
+- chip / l2_bytes_per_cycle / conditions — User-selected whole-chip L2 bandwidth assumption: 3 TB/s = 3e12 byte/s (decimal), normalized by the 1 GHz reference core/model clock to 3000 byte/cycle. Not per-core, not normalized by the 2 GHz NoC clock, and not measured sustained throughput. The same 2019 presentation also reports 4 TB/s L2 access bandwidth; its relationship to 3 TB/s, including read/write accounting, is unresolved. No measured 75% efficiency is inferred. This fixed value must be explicitly renormalized if the reference clock changes while retaining 3 TB/s. Execution divides this chip rate equally by architectural core count. Input fills and reads share one L2 service; cold panel-LRU, output/oversize bypass and serial miss fetch/fill/read are explicit model policies, not measured cache behavior.
+- chip / hbm_physical_bytes / status — assumed
+- chip / hbm_physical_bytes / source — https://www.cmc.ca/wp-content/uploads/2020/03/Zhan-Xu-Huawei.pdf#page=20 (Memory Interface)
+- chip / hbm_physical_bytes / version — Huawei DaVinci presentation, 2020, PDF p20; audited 2026-11-14 America/Los_Angeles; explicit decimal capacity assumption 2026-11-17
+- chip / hbm_physical_bytes / conditions — Published 32 GB HBM Gen2 is interpreted as 32 * 10^9 bytes for this reference scenario. Explicit unit-normalization assumption, not a verified exact SKU capacity; not 32 GiB.
+- chip / hbm_usable_bytes / status — assumed
+- chip / hbm_usable_bytes / source — Model assumption: full reference HBM capacity available to prepacked padded A/B/C
+- chip / hbm_usable_bytes / version — Huawei DaVinci presentation, 2020, PDF p20; audited 2026-11-14 America/Los_Angeles; explicit decimal capacity assumption 2026-11-17
+- chip / hbm_usable_bytes / conditions — Assume usable HBM equals the configured physical capacity, with no runtime reservation, packing workspace or host offload. Reduce for a real runtime; padded A/B/C must coexist. Capacity is shared chip storage, not divided or multiplied by core count.
+- chip / hbm_bandwidth_bytes_per_second / status — documented
+- chip / hbm_bandwidth_bytes_per_second / source — https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=113 (section 4.1.1; also p114, section 4.1.3)
+- chip / hbm_bandwidth_bytes_per_second / version — Communications of HUAWEI RESEARCH, June 2022; original Ascend 910 / Ascend-Max; audited 2026-11-14 America/Los_Angeles
+- chip / hbm_bandwidth_bytes_per_second / conditions — Published nominal aggregate HBM bandwidth, 1.2 TB/s decimal. Single-core payload service is equally partitioned by architectural core count. L2 misses and oversize bypass reads plus C output writes consume this shared service; controller and local DMA-port details are omitted.
+- execution / status — assumed
+- execution / source — Project analytical execution policy; ARCHITECTURE.md execution contract
+- execution / version — 2026-11-18 explicit cold panel-LRU L2 execution
+- execution / conditions — Explicit software modeling assumptions, not measured hardware behavior. Byte/cycle service budgets are allocated separately from chip inventory. CLI/API overrides are recorded in the effective execution contract. Fixed latencies use cycles; zero omits an uncalibrated allowance. Output-block/wave barriers and ideal input sharing remain declared approximations. L2 input panels use cold LRU, all chip capacity equally partitioned, no idle share borrowing. L2 fills and reads share the allocated bandwidth. Requests complete in program order; misses fetch/fill/read serially; C and oversize inputs bypass L2. No cache-line, bank, associativity or cross-core contention model.
+- description — Original Ascend 910 single-core INT8 GEMM: cold, equally partitioned panel-LRU L2 plus resource-constrained core pipeline. Explicit model assumptions, not calibrated silicon performance. Standalone shared Vector/Nonlinear compute services use explicit algorithmic work proxies; GEMM remains Cube-only arithmetic. Display-only specifications are preserved in configs/archive/ascend910_reference.json; the runtime does not load this archive.
+- output_path / status — assumed
+- output_path / source — https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=110 (section 3.2, printed p106)
+- output_path / description — Model a packed INT32 L0C->UB->HBM export service. Source supports L0C/vector/UB dataflow, but exact raw INT32 export instruction sequence and service still require target/CANN validation.
+
+### cim_macro.json
+
+- description — Project K16xN32 INT8 Macro, four resident weight contexts. II is not first-result latency.
+- parameters / banks_per_context / status — documented
+- parameters / banks_per_context / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / banks_per_context / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.1; lines 121
+- parameters / banks_per_context / conditions — 16 physical banks/context; bank corresponds to an N output position in native INT16 organization.
+- parameters / banks_per_context / verification — source_checked_project_spec_not_silicon
+- parameters / subarrays_per_bank / status — documented
+- parameters / subarrays_per_bank / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / subarrays_per_bank / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.1; lines 121
+- parameters / subarrays_per_bank / conditions — 16 sub-arrays/bank; sub-array corresponds to one K element.
+- parameters / subarrays_per_bank / verification — source_checked_project_spec_not_silicon
+- parameters / columns_per_subarray / status — documented
+- parameters / columns_per_subarray / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / columns_per_subarray / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.1; lines 121-131
+- parameters / columns_per_subarray / conditions — 16 bit columns/sub-array; physical columns do not change under INT8 splitting. Existing bit unit describes stored weight-bit width; this is also a count of 16 bit-columns.
+- parameters / columns_per_subarray / verification — source_checked_project_spec_not_silicon
+- parameters / weight_contexts / status — documented
+- parameters / weight_contexts / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / weight_contexts / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.5.1; lines 629-637
+- parameters / weight_contexts / conditions — The finalized project design states 4 resident 512-byte contexts per Macro (2 KiB total); earlier section 3.1 calls four an adjustable example.
+- parameters / weight_contexts / verification — source_checked_project_spec_not_silicon
+- parameters / weight_bits / status — documented
+- parameters / weight_bits / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / weight_bits / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.1 INT8 x INT8 row; lines 149-155
+- parameters / weight_bits / conditions — INT8 profile selects eight-bit weight; physical 16-column sub-array splits into two weights.
+- parameters / weight_bits / verification — source_checked_project_spec_not_silicon
+- parameters / activation_bits / status — documented
+- parameters / activation_bits / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / activation_bits / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.1 INT8 x INT8 row; lines 149-155
+- parameters / activation_bits / conditions — INT8 profile selects eight-bit activation; bit-serial input is one activation bit per cycle.
+- parameters / activation_bits / verification — source_checked_project_spec_not_silicon
+- parameters / accumulator_bits / status — documented
+- parameters / accumulator_bits / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / accumulator_bits / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.1 INT8 x INT8 row; lines 149-155
+- parameters / accumulator_bits / conditions — INT8 mode has 32-bit output per result. Do not substitute the 64-bit mantissa path described for FP/BFP processing.
+- parameters / accumulator_bits / verification — source_checked_project_spec_not_silicon
+- parameters / input_ii_cycles / status — documented
+- parameters / input_ii_cycles / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / input_ii_cycles / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.1 INT8 x INT8 row; lines 149-155
+- parameters / input_ii_cycles / conditions — Effective INT8 Macro input initiation interval is 8 cycles; not first-result latency.
+- parameters / input_ii_cycles / verification — source_checked_project_spec_not_silicon
+- parameters / write_wordline_bytes / status — documented
+- parameters / write_wordline_bytes / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / write_wordline_bytes / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.3.4 final LW rotation; lines 421-439
+- parameters / write_wordline_bytes / conditions — The L=16 write organization explicitly sets 32 bytes per Macro wordline; final LW schedule writes one wordline to each Macro in two Cores per Plane per SL. This is a documented project design choice, not silicon-verified write timing.
+- parameters / write_wordline_bytes / verification — source_checked_project_spec_not_silicon
+
+### cim_tsp.json
+
+- _documentation / purpose — 维护注释，采用合法 JSON 字段代替 // 注释。前三节区分硬件数值、执行策略、说明依据；configuration_control 单列会参与身份/格式校验或依赖加载的字段。此 _documentation 块为可选，只供阅读，解析时整体剔除，不进入计算、报告或运行时 reference_id；完整文件仍纳入来源台账校验。
+- _documentation / hardware_parameters / parameters — 硬件数值参数：CIM Core/Cluster/Plane 拓扑、LW 捕获及 INT32 writer 服务。四项 NIM 库存已归档；int32_writer_bpc 继续参与 GEMM 计时。共享 MEM/stream/VXM 从 native_reference 读取，Macro 几何从 macro_reference 读取。
+- _documentation / execution_policy / execution — 执行策略及其依据：约束/控制仿真行为，内部数值如槽数、分块和固定延迟也属于本类；其中 status/source/version/conditions 是说明与依据，详见 execution_fields。
+- _documentation / descriptive_metadata / description — 说明与依据：CIM 替换方案及建模范围的文字摘要，不控制实际执行。 已归档的规格/库存值见 configs/archive/cim_tsp.json，运行时不读取或合并归档。
+- _documentation / configuration_control / schema_version — 配置控制：解析器校验版本；不应作为任意备注修改。
+- _documentation / configuration_control / model — 配置控制：模型身份，必须匹配 CIM 解析器支持的名称。
+- _documentation / configuration_control / profile_id — 配置控制：参考配置标识，参与 reference_id 命名，不作为吞吐系数。
+- _documentation / configuration_control / supported_formats — 配置控制：支持格式约束，当前必须为 INT8；添加名称不会自动实现新精度。
+- _documentation / configuration_control / native_reference — 配置依赖：实际加载的原生 TSP JSON，提供共享系统及比较基线；相对路径以本文件所在目录为准。修改它可能改变执行和校验，不是引用文献的文字。
+- _documentation / configuration_control / macro_reference — 配置依赖：实际加载的 Macro profile，提供 Macro 几何及动作模型；相对路径以本文件所在目录为准。修改它会影响构造与计算，不是纯说明。
+- _documentation / parameter_fields — ["value: 硬件数值输入：固定能力、容量、数量、服务率或延迟；包括 status=assumed 的显式代理，不是自动求值的公式。", "unit: 单位约束：随 value 一起校验；不能仅改单位标签而不换算数值。", "scope: 作用域约束：区分 chip/core/plane 等；随参数校验，不能只改标签来缩放硬件。", "status: 说明与依据并附校验：documented/measured/assumed/unknown；描述证据强度，不是开关。null 必须显式为 unknown，不触发隐藏默认值。", "source: 说明与依据：原始来源或模型政策，文字不会自动执行或改写 value。", "source_version: 说明与依据：参数依据的文档/配置版本，不是本文件 schema_version。", "conditions: 说明与依据：数值取法、适用条件及消费边界；改变公式文字不会自动重算 value，应同步更新数值和实现。", "verification: 说明与依据：核验范围与限制；项目设计材料核验不等于硅片测量。"]
+- _documentation / execution_fields / scope — 执行约束：允许的局部仿真范围；不能通过改字符串获得整片调度。
+- _documentation / execution_fields / resident_boundary — 执行约束：任务的输入/输出驻留边界，解析器校验支持的边界。
+- _documentation / execution_fields / schedule — 执行策略：选择解析器支持的调度模型。
+- _documentation / execution_fields / default_tile_mkn — 执行策略：默认 M/K/N 分块；不是物理阵列尺寸。支持的 CLI/API 参数可覆盖。
+- _documentation / execution_fields / buffer_slots — 执行约束：当前必须为 1，表示一份 resident A/B/C 分配；不能用它设置 Macro context 数量。
+- _documentation / execution_fields / weight_load_overlap — 执行策略/约束：权重准备是否允许重叠，取值必须属于本架构支持的实现。
+- _documentation / execution_fields / fixed_latency_cycles — 执行策略：显式建模的固定周期开销，虽为数值仍属于执行策略；0 表示忽略该项开销，空对象表示没有此类配置项。
+- _documentation / execution_fields / rules — 执行规则：资源共享、屏障或映射约束；只支持已实现的值，修改说明文字不能增加新规则。
+- _documentation / execution_fields / status — 说明与依据并附校验：执行模型必须标为 assumed，不冒充硬件实测行为。
+- _documentation / execution_fields / source — 说明与依据：策略的设计依据；不会执行此字符串或访问其 URL 来决定调度。
+- _documentation / execution_fields / version — 说明与依据：策略依据的版本，不是 schema_version。
+- _documentation / execution_fields / conditions — 说明与依据：策略的适用条件和局限；用于追溯，不作为可执行表达式。
+- _documentation / maintenance_rules — ["新增或移动真实字段时同步更新本注释的分类；不要只修改注释来改变模型行为。", "硬件参数的 value、unit、scope 与来源元数据一起维护；是否参与当前 GEMM 以该参数的 conditions 和实际消费路径为准。", "执行策略仅可使用解析器已有实现；修改策略后检查容量、动作计数和时间报告，不用库存数量直接缩放任务耗时。", "说明文字仍可能接受完整性校验或出现在来源报告中；只有 _documentation 是完全独立的阅读注释。", "注释只放在根层 _documentation 中；其他未知字段及参数/策略内部的额外字段仍严格拒绝。"]
+- parameters / macros_per_core / status — documented
+- parameters / macros_per_core / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / macros_per_core / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.2; lines 184-200
+- parameters / macros_per_core / conditions — Four Macros per Core implement N shards; INT8 Core has K=16,N=128,256 MAC/cycle.
+- parameters / macros_per_core / verification — source_checked_project_spec_not_silicon
+- parameters / cores_per_cluster / status — documented
+- parameters / cores_per_cluster / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / cores_per_cluster / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.2.6; lines 301-322
+- parameters / cores_per_cluster / conditions — Five Cores per Cluster slice in one SuperLane. One task across20SL has K=320,N=640; 20SL extend K and do not multiply N.
+- parameters / cores_per_cluster / verification — source_checked_project_spec_not_silicon
+- parameters / clusters_per_superlane / status — documented
+- parameters / clusters_per_superlane / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / clusters_per_superlane / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.2.6; lines 301-322
+- parameters / clusters_per_superlane / conditions — Four independent Cluster task domains in each SuperLane of each Plane.
+- parameters / clusters_per_superlane / verification — source_checked_project_spec_not_silicon
+- parameters / superlanes_per_plane / status — documented
+- parameters / superlanes_per_plane / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / superlanes_per_plane / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.2; lines 184-202
+- parameters / superlanes_per_plane / conditions — 20 SuperLanes per Plane, chained along K. One Plane has400Cores/1600Macros.
+- parameters / superlanes_per_plane / verification — source_checked_project_spec_not_silicon
+- parameters / planes_per_hemisphere / status — documented
+- parameters / planes_per_hemisphere / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / planes_per_hemisphere / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.2; lines 184-202
+- parameters / planes_per_hemisphere / conditions — Two CIM Planes per hemisphere/MXM, preserving baseline plane organization.
+- parameters / planes_per_hemisphere / verification — source_checked_project_spec_not_silicon
+- parameters / hemispheres / status — documented
+- parameters / hemispheres / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / hemispheres / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.2;5.1; lines 184-202,744-759
+- parameters / hemispheres / conditions — Full chip has four Planes; together with two Planes per hemisphere this means two hemispheres. The early section3.1 comparison of400Macros/hemisphere is not the finalized section3.2 topology; do not apply it to the final6400Macros/chip profile.
+- parameters / hemispheres / verification — source_checked_project_spec_not_silicon
+- parameters / int32_writer_bpc / status — assumed
+- parameters / int32_writer_bpc / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/c641844c1d213d02a7d961d889838cae9b9dc8aa/docs/legacy/patent-idea-review.md
+- parameters / int32_writer_bpc / source_version — commit c641844c1d213d02a7d961d889838cae9b9dc8aa; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; sections 3.2.5, 3.4.5-3.4.6
+- parameters / int32_writer_bpc / conditions — 256 B/cycle per transposed writer SuperLane per Plane. Section 3.4.6 permits distinct Core/Cluster results on distinct writer SuperLanes, not one serial Plane-wide writer. INT32 bypass service is an explicit model assumption; aggregate traffic remains constrained by MEM and directional streams. This does not multiply FP conversion-lane inventory. Runtime INT32 bypass is reported separately as an assumed service; this is not the Plane-wide FP conversion capacity.
+- parameters / int32_writer_bpc / verification — explicit_INT32_bypass_service_assumption
+- parameters / streams_per_plane / status — documented
+- parameters / streams_per_plane / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / streams_per_plane / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.3.2-3.3.4; lines 351-390,430-439
+- parameters / streams_per_plane / conditions — 16 stream IDs allocated to each Plane within one direction/SuperLane; two Planes share the native32-ID budget.
+- parameters / streams_per_plane / verification — source_checked_project_spec_not_silicon
+- parameters / lw_cores_per_cycle / status — documented
+- parameters / lw_cores_per_cycle / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / lw_cores_per_cycle / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.3.4 final LW rotation; lines 430-439
+- parameters / lw_cores_per_cycle / conditions — Per SuperLane and Plane, two Cores/cycle*four Macros/Core*32B/wordline=256B/cycle distributed LW capture. Across20SL the width is5120B/cycle/Plane; this is not the256B/cycle individual transposed writer SuperLane service.
+- parameters / lw_cores_per_cycle / verification — source_checked_project_spec_not_silicon
+- parameters / core_stagger_cycles / status — documented
+- parameters / core_stagger_cycles / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- parameters / core_stagger_cycles / source_version — commit 7383ae43cefcddc04d01c189794356ca62eb7101; git-blob acf4798e3d0a5ed57bec576849d6c3ffb4679ab7; 3.2.5-3.2.6; lines 290-322
+- parameters / core_stagger_cycles / conditions — Adjacent Cores within a Cluster start one cycle apart, creating a five-cycle local staircase; project schedule target, not calibrated ASIC latency.
+- parameters / core_stagger_cycles / verification — source_checked_project_spec_not_silicon
+- execution / status — assumed
+- execution / source — Project analytical execution policy; ARCHITECTURE.md execution contract; ARCHITECTURE.md#tsp-mem-concurrency
+- execution / version — 2026-11-18 independent MEM read/write services v1; background LW default
+- execution / conditions — Explicit software modeling assumptions, not measured hardware behavior. Byte/cycle service budgets are allocated separately from chip inventory. CLI/API overrides are recorded in the effective execution contract. Fixed latencies use cycles; zero omits an uncalibrated allowance. Output-block/wave barriers and ideal input sharing remain declared approximations. MEM reads and writes use independent directional budgets under an assumed conflict-free bank layout. Activation, partial-sum and weight reads share the read budget. Bank placement, per-bank capacity and conflicts are not simulated; data dependencies and stream constraints still apply.
+- description — Core/Cluster/Plane topology; default single-hemisphere INT8 execution with eight Cluster domains. Display-only specifications are preserved in configs/archive/cim_tsp.json; the runtime does not load this archive.
+
+### tpu_v4_reference.json
+
+- _documentation / purpose — 维护注释，采用合法 JSON 字段代替 // 注释。前三节区分硬件数值、执行策略、说明依据；configuration_control 单列会参与身份/格式校验或依赖加载的字段。此 _documentation 块为可选，只供阅读，解析时整体剔除，不进入计算、报告或运行时 reference_id；完整文件仍纳入来源台账校验。
+- _documentation / hardware_parameters / parameters — 硬件数值参数：矩阵几何、容量、带宽、算术服务和矩阵单元库存。标称 TOPS 与 VPU/ALU 库存已归档；Vector 服务直接使用显式预算，不从归档几何推导默认吞吐。
+- _documentation / execution_policy / execution — 执行策略及其依据：约束/控制仿真行为，内部数值如槽数、分块和固定延迟也属于本类；其中 status/source/version/conditions 是说明与依据，详见 execution_fields。
+- _documentation / descriptive_metadata / description — 说明与依据：模型范围、带宽代理及已归档项目的文字说明。configs/archive/tpu_v4_reference.json 是参考资料；当前加载器不读取它来补默认值。 已归档的规格/库存值见 configs/archive/tpu_v4_reference.json，运行时不读取或合并归档。
+- _documentation / configuration_control / schema_version — 配置控制：解析器校验版本；不允许通过修改版本号自动恢复已归档参数。
+- _documentation / configuration_control / model — 配置控制：模型身份，必须匹配 TPU 解析器支持的名称。
+- _documentation / parameter_fields — ["value: 硬件数值输入：固定能力、容量、数量、服务率或延迟；包括 status=assumed 的显式代理，不是自动求值的公式。", "unit: 单位约束：随 value 一起校验；不能仅改单位标签而不换算数值。", "scope: 作用域约束：区分 chip/core/plane 等；随参数校验，不能只改标签来缩放硬件。", "status: 说明与依据并附校验：documented/measured/assumed/unknown；描述证据强度，不是开关。null 必须显式为 unknown，不触发隐藏默认值。", "source: 说明与依据：原始来源或模型政策，文字不会自动执行或改写 value。", "version: 说明与依据：参数依据的文档/配置版本，不是本文件 schema_version。", "conditions: 说明与依据：数值取法、适用条件及消费边界；改变公式文字不会自动重算 value，应同步更新数值和实现。"]
+- _documentation / execution_fields / scope — 执行约束：允许的局部仿真范围；不能通过改字符串获得整片调度。
+- _documentation / execution_fields / resident_boundary — 执行约束：任务的输入/输出驻留边界，解析器校验支持的边界。
+- _documentation / execution_fields / schedule — 执行策略：选择解析器支持的调度模型。
+- _documentation / execution_fields / default_tile_mkn — 执行策略：默认 M/K/N 分块；不是物理阵列尺寸。支持的 CLI/API 参数可覆盖。
+- _documentation / execution_fields / buffer_slots — 执行策略：允许的缓冲槽数；容量仍由硬件数值约束，实际分配以报告为准。
+- _documentation / execution_fields / weight_load_overlap — 执行策略/约束：权重准备是否允许重叠，取值必须属于本架构支持的实现。
+- _documentation / execution_fields / fixed_latency_cycles — 执行策略：显式建模的固定周期开销，虽为数值仍属于执行策略；0 表示忽略该项开销，空对象表示没有此类配置项。
+- _documentation / execution_fields / rules — 执行规则：资源共享、屏障或映射约束；只支持已实现的值，修改说明文字不能增加新规则。
+- _documentation / execution_fields / status — 说明与依据并附校验：执行模型必须标为 assumed，不冒充硬件实测行为。
+- _documentation / execution_fields / source — 说明与依据：策略的设计依据；不会执行此字符串或访问其 URL 来决定调度。
+- _documentation / execution_fields / version — 说明与依据：策略依据的版本，不是 schema_version。
+- _documentation / execution_fields / conditions — 说明与依据：策略的适用条件和局限；用于追溯，不作为可执行表达式。
+- _documentation / execution_fields / cmem_mode — 执行策略：tiled 启用完整 K 面板，bypass 旁路；实际模式还受容量约束。
+- _documentation / execution_fields / cmem_groups_mn — 执行策略：外层 CMEM 面板覆盖的 VMEM 输出块组数，不是硬件阵列数量。
+- _documentation / execution_fields / cmem_buffer_slots — 执行策略：请求的 CMEM 面板槽数，容量不足或无下一面板时可降为一个。
+- _documentation / maintenance_rules — ["新增或移动真实字段时同步更新本注释的分类；不要只修改注释来改变模型行为。", "硬件参数的 value、unit、scope 与来源元数据一起维护；是否参与当前 GEMM 以该参数的 conditions 和实际消费路径为准。", "执行策略仅可使用解析器已有实现；修改策略后检查容量、动作计数和时间报告，不用库存数量直接缩放任务耗时。", "说明文字仍可能接受完整性校验或出现在来源报告中；只有 _documentation 是完全独立的阅读注释。", "注释只放在根层 _documentation 中；其他未知字段及参数/策略内部的额外字段仍严格拒绝。"]
+- parameters / clock_hz / status — assumed
+- parameters / clock_hz / source — https://arxiv.org/pdf/2304.01433 (PDF p7, Table 4); iso-frequency 1 GHz comparison baseline
+- parameters / clock_hz / version — ISCA 2023, DOI 10.1145/3579371.3589350; normalized to 1 GHz for 12nm/1GHz architecture comparison
+- parameters / clock_hz / conditions — Iso-frequency 1 GHz evaluation clock (normalized from 1.05 GHz reference); editable JSON field.
+- parameters / tensorcores_per_chip / status — documented
+- parameters / tensorcores_per_chip / source — https://docs.cloud.google.com/tpu/docs/v4
+- parameters / tensorcores_per_chip / version — TPU v4 documentation; accessed 2026-11-15
+- parameters / tensorcores_per_chip / conditions — Architectural inventory; the counter uses one TensorCore.
+- parameters / mxus_per_tensorcore / status — documented
+- parameters / mxus_per_tensorcore / source — https://docs.cloud.google.com/tpu/docs/v4
+- parameters / mxus_per_tensorcore / version — TPU v4 documentation; accessed 2026-11-15
+- parameters / mxus_per_tensorcore / conditions — Physical inventory and maximum parallel MXUs per logical output block. The execution policy chooses block sizes; unused MXUs remain idle.
+- parameters / mxu_rows / status — documented
+- parameters / mxu_rows / source — https://arxiv.org/pdf/2304.01433 (PDF p2, section 2 opening paragraphs)
+- parameters / mxu_rows / version — ISCA 2023, DOI 10.1145/3579371.3589350; accessed 2026-11-15
+- parameters / mxu_rows / conditions — Physical matrix geometry, not a logical-block alignment rule.
+- parameters / mxu_columns / status — documented
+- parameters / mxu_columns / source — https://arxiv.org/pdf/2304.01433 (PDF p2, section 2 opening paragraphs)
+- parameters / mxu_columns / version — ISCA 2023, DOI 10.1145/3579371.3589350; accessed 2026-11-15
+- parameters / mxu_columns / conditions — Physical matrix geometry, not a logical-block alignment rule.
+- parameters / int8_macs_per_cell_cycle / status — assumed
+- parameters / int8_macs_per_cell_cycle / source — ARCHITECTURE.md#tpu-parameters: explicit logical counting assumptions
+- parameters / int8_macs_per_cell_cycle / version — TPU count model v1, 2026-11-15
+- parameters / int8_macs_per_cell_cycle / conditions — Assumed ideal active-cell INT8 MAC rate, used for specification peaks and analytical MXU compute service; not calibrated instruction throughput.
+- parameters / vector_base_ops_per_cycle / status — assumed
+- parameters / vector_base_ops_per_cycle / source — ARCHITECTURE.md#tpu-vector-service: explicit LLMCompass-style model policy
+- parameters / vector_base_ops_per_cycle / version — TPU hardware schema 3, 2026-11-17; not hardware calibration
+- parameters / vector_base_ops_per_cycle / conditions — Fixed reference assumption: 1 VPU * 128 lanes * 16 ALUs/lane, assuming each ALU supplies one equivalent basic operation/cycle. Geometry does not establish operation-specific throughput. One shared service per TensorCore; dtype rates are alternatives, not independent parallel resources. Not used by current GEMM. No runtime geometry fallback; update the value explicitly when changing its basis.
+- parameters / vector_int32_add_cost / status — assumed
+- parameters / vector_int32_add_cost / source — ARCHITECTURE.md#tpu-vector-service: explicit LLMCompass-style model policy
+- parameters / vector_int32_add_cost / version — TPU hardware schema 3, 2026-11-17; not hardware calibration
+- parameters / vector_int32_add_cost / conditions — One scalar-element INT32 addition costs one equivalent operation on the shared Vector service. Logical modeling assumption, not verified instruction throughput. No extra Vector charge for current MXU accumulation.
+- parameters / vector_fp32_basic_op_cost / status — assumed
+- parameters / vector_fp32_basic_op_cost / source — ARCHITECTURE.md#tpu-vector-service: explicit LLMCompass-style model policy
+- parameters / vector_fp32_basic_op_cost / version — TPU Vector/Nonlinear algorithmic reference v1, 2026-11-18; not hardware calibration
+- parameters / vector_fp32_basic_op_cost / conditions — One scalar-element FP32 ADD or MUL costs one equivalent operation on the shared Vector service. EXP and RSQRT have separately configured total equivalent-work costs. FMA, DIV, conversions, reductions and full nonlinear operators have no implicit cost. Not used by current GEMM.
+- parameters / vector_fp32_exp_cost / status — assumed
+- parameters / vector_fp32_exp_cost / source — Project algorithmic work proxy; ARCHITECTURE.md#tpu-vector-service; method shared with ARCHITECTURE.md#tsp-vxm-service
+- parameters / vector_fp32_exp_cost / version — TPU Vector/Nonlinear algorithmic reference v1, 2026-11-18; not hardware calibration
+- parameters / vector_fp32_exp_cost / conditions — FP32 approximation work proxy: k=round(x*log2(e)), r=x-k*ln(2) costs 4; degree-5 Taylor polynomial in Horner form costs 5 MUL + 5 ADD; exponent scaling costs 1, total 15. Round and exponent scaling each count as one equivalent operation. No fused-operation discount. Reference domain is finite x in [-80,0]; no correctly-rounded FP32 or exceptional-value accuracy claim. This analytical service counts work only, does not evaluate exp numerically, and is not native TPU Exp instruction throughput or latency. Shares the per-TensorCore Vector budget; memory and dependencies are separate. Fixed total equivalent-work cost, independent of vector_fp32_basic_op_cost. Adopts the project TSP algorithmic counting convention, not TSP throughput. Not used by current GEMM.
+- parameters / vector_fp32_rsqrt_cost / status — assumed
+- parameters / vector_fp32_rsqrt_cost / source — Project algorithmic work proxy; ARCHITECTURE.md#tpu-vector-service; method shared with ARCHITECTURE.md#tsp-vxm-service
+- parameters / vector_fp32_rsqrt_cost / version — TPU Vector/Nonlinear algorithmic reference v1, 2026-11-18; not hardware calibration
+- parameters / vector_fp32_rsqrt_cost / conditions — Positive-normal FP32 approximation work proxy: bit seed bits(y)=0x5f3759df-(bits(x)>>1) costs 2 (shift and subtraction; bit reinterpretation costs 0), then two iterations y=(0.5*y)*(3-x*y*y), each 4 MUL + 1 SUB, total 12. No fused-operation discount. No correctly-rounded FP32 or exceptional-value accuracy claim. This analytical service counts work only, does not evaluate rsqrt numerically, and is not native TPU RSqrt instruction throughput or latency. Shares the per-TensorCore Vector budget; memory and dependencies are separate. Fixed total equivalent-work cost, independent of vector_fp32_basic_op_cost. Adopts the project TSP algorithmic counting convention, not TSP throughput. Not used by current GEMM.
+- parameters / vmem_physical_bytes / status — documented
+- parameters / vmem_physical_bytes / source — https://arxiv.org/pdf/2304.01433 (PDF p2, section 2 opening paragraphs)
+- parameters / vmem_physical_bytes / version — ISCA 2023, DOI 10.1145/3579371.3589350; accessed 2026-11-15
+- parameters / vmem_physical_bytes / conditions — 16 MiB per TensorCore; binary capacity.
+- parameters / vmem_usable_bytes / status — assumed
+- parameters / vmem_usable_bytes / source — ARCHITECTURE.md#tpu-parameters: explicit logical counting assumptions
+- parameters / vmem_usable_bytes / version — TPU count model v1, 2026-11-15
+- parameters / vmem_usable_bytes / conditions — Logical scenario allows the full reference VMEM for A/B/C; runtime reservations, packing and spills are not modeled. Not a measured allocatable capacity.
+- parameters / vmem_bandwidth_bytes_per_second / status — assumed
+- parameters / vmem_bandwidth_bytes_per_second / source — ARCHITECTURE.md#tpu-parameters: parameter gaps in the cited TPU v4 paper and product documentation
+- parameters / vmem_bandwidth_bytes_per_second / version — TPU count model v1, 2026-11-15; normalized to 1 GHz preserving 1024 B/cycle
+- parameters / vmem_bandwidth_bytes_per_second / conditions — Method: 4 MXUs * (128 rows + 128 columns) INT8 bytes/cycle * 1.0e9 Hz = 1024000000000 B/s. Assume shared read/write service; runtime divides by clock_hz. Explicit analytical assumption, not measured hardware calibration. Fixed configuration value; update it explicitly when changing its hardware basis.
+- parameters / cmem_physical_bytes / status — documented
+- parameters / cmem_physical_bytes / source — https://arxiv.org/pdf/2304.01433 (PDF p2, section 2 opening paragraphs; PDF p7, Table 4)
+- parameters / cmem_physical_bytes / version — ISCA 2023, DOI 10.1145/3579371.3589350; accessed 2026-11-15
+- parameters / cmem_physical_bytes / conditions — Shared scratchpad counted once per chip, not a transparent cache.
+- parameters / cmem_usable_bytes / status — assumed
+- parameters / cmem_usable_bytes / source — ARCHITECTURE.md#tpu-vector-service: explicit LLMCompass-style model policy
+- parameters / cmem_usable_bytes / version — TPU hardware schema 3, 2026-11-17; not hardware calibration
+- parameters / cmem_usable_bytes / conditions — Assume all 128 MiB physical CMEM is usable. Single-TensorCore tiled execution gets floor(chip usable bytes / tensorcores_per_chip), with no idle-share borrowing. One or two capacity-checked cold slots hold full-K INT8 A/B panels; C remains in VMEM. This is an allocation scenario, not measured runtime capacity. Bypass allocates no CMEM.
+- parameters / cmem_read_bandwidth_bytes_per_second / status — assumed
+- parameters / cmem_read_bandwidth_bytes_per_second / source — https://pypi.org/project/libtpu/0.0.40/ (Pufferfish SharedMemory[CMEM].parts.bytes_per_second; verified binary decode); https://markgottscho.com/cv/papers/2021_NJouppi_ISCA.pdf (PDF p10, read/write ratio only); ARCHITECTURE.md#tpu-cmem-proxy
+- parameters / cmem_read_bandwidth_bytes_per_second / version — libtpu 0.0.40 cp314 Linux x86_64; CMEM directional proxy v2 scaled from 1.05 GHz to 1.0 GHz preserving bytes/cycle
+- parameters / cmem_read_bandwidth_bytes_per_second / conditions — Method: read = round(2150704873472 * 1.0 / 1.05) = 2048290355688 B/s at 1.0 GHz to preserve the per-cycle CMEM bus width from the 1.05 GHz libtpu reference. Independent read/write directions; do not multiply by TensorCore count or sum directions. Tiled execution divides each direction equally among TensorCores with no idle borrowing.
+- parameters / cmem_write_bandwidth_bytes_per_second / status — assumed
+- parameters / cmem_write_bandwidth_bytes_per_second / source — https://pypi.org/project/libtpu/0.0.40/ (Pufferfish SharedMemory[CMEM].parts.bytes_per_second; verified binary decode); https://markgottscho.com/cv/papers/2021_NJouppi_ISCA.pdf (PDF p10, read/write ratio only); ARCHITECTURE.md#tpu-cmem-proxy
+- parameters / cmem_write_bandwidth_bytes_per_second / version — libtpu 0.0.40 cp314 Linux x86_64; CMEM directional proxy v2 scaled from 1.05 GHz to 1.0 GHz preserving bytes/cycle
+- parameters / cmem_write_bandwidth_bytes_per_second / conditions — Method: write = cmem_read_bandwidth_bytes_per_second / 2 = 1024145177844 B/s at 1.0 GHz, preserving the 2:1 read/write ratio and per-cycle CMEM bus width from the 1.05 GHz reference.
+- parameters / hbm_physical_bytes / status — documented
+- parameters / hbm_physical_bytes / source — https://docs.cloud.google.com/tpu/docs/v4
+- parameters / hbm_physical_bytes / version — TPU v4 documentation; accessed 2026-11-15
+- parameters / hbm_physical_bytes / conditions — Unified physical HBM2 capacity; 32 GiB, not 32 decimal GB.
+- parameters / hbm_usable_bytes / status — assumed
+- parameters / hbm_usable_bytes / source — ARCHITECTURE.md#tpu-parameters: explicit logical counting assumptions
+- parameters / hbm_usable_bytes / version — TPU count model v1, 2026-11-15
+- parameters / hbm_usable_bytes / conditions — Logical scenario allocates up to physical HBM; real runtime reserves memory. A/B/C coexist, no host offload. Not a measured runtime limit.
+- parameters / hbm_bandwidth_bytes_per_second / status — documented
+- parameters / hbm_bandwidth_bytes_per_second / source — https://docs.cloud.google.com/tpu/docs/v4
+- parameters / hbm_bandwidth_bytes_per_second / version — TPU v4 documentation; accessed 2026-11-15
+- parameters / hbm_bandwidth_bytes_per_second / conditions — Published aggregate bandwidth, decimal GB/s; no inference of single-TensorCore effective bandwidth.
+- execution / status — assumed
+- execution / source — Project analytical execution policy; ARCHITECTURE.md execution contract
+- execution / version — 2026-12-04 single-wave output fill/drain amortized across K
+- execution / conditions — The reference fill_drain rule charges rows+columns-2 on the first K block of a single-wave output. Subsequent K boundaries waive the entire allowance even across operand stalls. Multi-wave output tiles pay per wave. Partial-sum traffic and DMA waits are charged separately. This timing assumption has no TPU v4 instruction-level calibration. CMEM starts cold with full-K A/B panels for at most cmem_groups_mn VMEM output blocks. Preserve the selected panel shape; use two slots only when capacity and remaining panels allow, otherwise one. Capacity and bandwidth are equally partitioned between TensorCores with no borrowing. If one panel does not fit, shrink groups, then report bypass if necessary. Resource-pipeline scheduling overlaps next-panel fills with inner execution and releases CMEM slots after their last input read. HBM fills and exports share one non-preemptive service; late refills are deferred until after the current output export. CMEM read and write services are independent across different live slots. Each DMA reserves both endpoints once at the minimum rate plus transfer_startup. Serial mode disables overlap. VMEM retains C across K with one or two input slots; inner output blocks remain serial. No partial-fill consumption, cross-outer/task retention, OCI/bank conflicts, physical layout or XLA mapping. CLI/API overrides, effective mode and slot counts are reported.
+- description — TPU v4 single-TensorCore INT8 GEMM with cold full-K CMEM input panels and a VMEM/MXU pipeline. CMEM uses a verified libtpu v4 configuration constant as an assumed read-service baseline and a TPUv4i-derived 2:1 read/write ratio. Bypass is available for comparison. Vector/Nonlinear supports standalone shared compute-service estimates; GEMM accumulation remains in the MXU; Scalar inventory and SparseCore/SPMEM are retired. Register capacity, ICI, process and die-area reference metadata are preserved separately in configs/archive/tpu_v4_reference.json. Display-only specifications are preserved in configs/archive/tpu_v4_reference.json; the runtime does not load this archive.
+
+### tsp.json
+
+- _documentation / purpose — 维护注释，采用合法 JSON 字段代替 // 注释。前三节区分硬件数值、执行策略、说明依据；configuration_control 单列会参与身份/格式校验或依赖加载的字段。此 _documentation 块为可选，只供阅读，解析时整体剔除，不进入计算、报告或运行时 reference_id；完整文件仍纳入来源台账校验。
+- _documentation / hardware_parameters / parameters — 硬件数值参数：拓扑、MEM/stream 容量与服务、MXM/IW 延迟、共享 VXM 服务和有限权重缓冲。含明确 assumed 的模型代理；数值用途可能为计算、校验、派生规格或库存。weight_buffer_bytes 是待用权重缓冲容量假设，不是缓冲槽数，也不额外并入物理 SRAM 库存。
+- _documentation / execution_policy / execution — 执行策略及其依据：约束/控制仿真行为，内部数值如槽数、分块和固定延迟也属于本类；其中 status/source/version/conditions 是说明与依据，详见 execution_fields。
+- _documentation / descriptive_metadata / description — 说明与依据：原生 TSP 模型范围与假设的文字摘要，不控制实际执行。 已归档的规格/库存值见 configs/archive/tsp.json，运行时不读取或合并归档。
+- _documentation / configuration_control / schema_version — 配置控制：解析器校验版本；旧配置需显式迁移数值与策略字段。
+- _documentation / configuration_control / model — 配置控制：模型身份，必须匹配原生 TSP 解析器。
+- _documentation / configuration_control / profile_id — 配置控制：参考配置标识，参与 reference_id 命名，不作为计算系数。
+- _documentation / configuration_control / memory_tile_capacity — 配置控制：强制校验 includes_both_banks，声明每个 memory_tile_bytes 已包含两个 bank；不是可忽略的文字，不能再乘 bank 数。
+- _documentation / configuration_control / supported_formats — 配置控制：支持格式约束，当前必须为 INT8；添加名称不会自动实现新精度。
+- _documentation / parameter_fields — ["value: 硬件数值输入：固定能力、容量、数量、服务率或延迟；包括 status=assumed 的显式代理，不是自动求值的公式。", "unit: 单位约束：随 value 一起校验；不能仅改单位标签而不换算数值。", "scope: 作用域约束：区分 chip/core/plane 等；随参数校验，不能只改标签来缩放硬件。", "status: 说明与依据并附校验：documented/measured/assumed/unknown；描述证据强度，不是开关。null 必须显式为 unknown，不触发隐藏默认值。", "source: 说明与依据：原始来源或模型政策，文字不会自动执行或改写 value。", "source_version: 说明与依据：参数依据的文档/配置版本，不是本文件 schema_version。", "conditions: 说明与依据：数值取法、适用条件及消费边界；改变公式文字不会自动重算 value，应同步更新数值和实现。", "verification: 说明与依据：核验范围与限制；项目设计材料核验不等于硅片测量。"]
+- _documentation / execution_fields / scope — 执行约束：允许的局部仿真范围；不能通过改字符串获得整片调度。
+- _documentation / execution_fields / resident_boundary — 执行约束：任务的输入/输出驻留边界，解析器校验支持的边界。
+- _documentation / execution_fields / schedule — 执行策略：选择解析器支持的调度模型。
+- _documentation / execution_fields / default_tile_mkn — 执行策略：默认 M/K/N 分块；不是物理阵列尺寸。支持的 CLI/API 参数可覆盖。
+- _documentation / execution_fields / buffer_slots — 执行约束：当前必须为 1，表示一份 resident A/B/C 分配；待用权重缓冲另由 parameters.weight_buffer_bytes 限制。
+- _documentation / execution_fields / weight_load_overlap — 执行策略/约束：权重准备是否允许重叠，取值必须属于本架构支持的实现。
+- _documentation / execution_fields / fixed_latency_cycles — 执行策略：显式建模的固定周期开销，虽为数值仍属于执行策略；0 表示忽略该项开销，空对象表示没有此类配置项。
+- _documentation / execution_fields / rules — 执行规则：资源共享、屏障或映射约束；只支持已实现的值，修改说明文字不能增加新规则。
+- _documentation / execution_fields / status — 说明与依据并附校验：执行模型必须标为 assumed，不冒充硬件实测行为。
+- _documentation / execution_fields / source — 说明与依据：策略的设计依据；不会执行此字符串或访问其 URL 来决定调度。
+- _documentation / execution_fields / version — 说明与依据：策略依据的版本，不是 schema_version。
+- _documentation / execution_fields / conditions — 说明与依据：策略的适用条件和局限；用于追溯，不作为可执行表达式。
+- _documentation / maintenance_rules — ["新增或移动真实字段时同步更新本注释的分类；不要只修改注释来改变模型行为。", "硬件参数的 value、unit、scope 与来源元数据一起维护；是否参与当前 GEMM 以该参数的 conditions 和实际消费路径为准。", "执行策略仅可使用解析器已有实现；修改策略后检查容量、动作计数和时间报告，不用库存数量直接缩放任务耗时。", "说明文字仍可能接受完整性校验或出现在来源报告中；只有 _documentation 是完全独立的阅读注释。", "注释只放在根层 _documentation 中；其他未知字段及参数/策略内部的额外字段仍严格拒绝。"]
+- parameters / superlanes / status — documented
+- parameters / superlanes / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / superlanes / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 2.1-2.2; lines 44-47,65
+- parameters / superlanes / conditions — 20 programmable SuperLanes; excludes unverified spare inventory.
+- parameters / superlanes / verification — source_checked_project_spec_not_silicon
+- parameters / lanes_per_superlane / status — documented
+- parameters / lanes_per_superlane / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / lanes_per_superlane / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 2.2; lines 66
+- parameters / lanes_per_superlane / conditions — 16 lanes in one SuperLane.
+- parameters / lanes_per_superlane / verification — source_checked_project_spec_not_silicon
+- parameters / hemispheres / status — documented
+- parameters / hemispheres / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / hemispheres / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 2.1;6.2; lines 59,298
+- parameters / hemispheres / conditions — Two mirrored hemispheres, each with two MXM planes.
+- parameters / hemispheres / verification — source_checked_project_spec_not_silicon
+- parameters / planes_per_hemisphere / status — documented
+- parameters / planes_per_hemisphere / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / planes_per_hemisphere / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 2.2;6.2; lines 75,298
+- parameters / planes_per_hemisphere / conditions — Two independent MXM planes per hemisphere; four per chip.
+- parameters / planes_per_hemisphere / verification — source_checked_project_spec_not_silicon
+- parameters / plane_dim / status — documented
+- parameters / plane_dim / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / plane_dim / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 6.2; lines 298,311-318
+- parameters / plane_dim / conditions — Each MXM plane is 320 by 320 MACC; K and N dimensions both 320.
+- parameters / plane_dim / verification — source_checked_project_spec_not_silicon
+- parameters / supercell_dim / status — documented
+- parameters / supercell_dim / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / supercell_dim / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 6.3; lines 322-334
+- parameters / supercell_dim / conditions — One physical Supercell covers 16 K byte positions by 16 output positions; 16 denotes each axis, not a count of Supercells. It has 16 MML, each with four MME.
+- parameters / supercell_dim / verification — source_checked_project_spec_not_silicon
+- parameters / vxm_alus_per_lane / status — documented
+- parameters / vxm_alus_per_lane / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / vxm_alus_per_lane / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 2.2;7.2-7.3; lines 77-78,443-460
+- parameters / vxm_alus_per_lane / conditions — 16 ALUs per lane arranged as four groups of four; 20*16*16=5120 ALUs per chip. This is physical inventory, not task-effective throughput.
+- parameters / vxm_alus_per_lane / verification — source_checked_project_spec_not_silicon
+- parameters / mem_slices_per_hemisphere / status — documented
+- parameters / mem_slices_per_hemisphere / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / mem_slices_per_hemisphere / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 8.2; lines 563-575
+- parameters / mem_slices_per_hemisphere / conditions — 44 MEM slices per hemisphere; 88 per chip.
+- parameters / mem_slices_per_hemisphere / verification — source_checked_project_spec_not_silicon
+- parameters / mem_tiles_per_slice / status — documented
+- parameters / mem_tiles_per_slice / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / mem_tiles_per_slice / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 8.2; lines 563
+- parameters / mem_tiles_per_slice / conditions — Each MEM slice spans all 20 SuperLanes and has one local memory tile per SuperLane.
+- parameters / mem_tiles_per_slice / verification — source_checked_project_spec_not_silicon
+- parameters / memory_tile_bytes / status — documented
+- parameters / memory_tile_bytes / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / memory_tile_bytes / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 8.2-8.3; lines 571-589
+- parameters / memory_tile_bytes / conditions — Each 16-lane memory tile has 128 KiB=131072 bytes total, including its two banks.
+- parameters / memory_tile_bytes / verification — source_checked_project_spec_not_silicon
+- parameters / banks_per_memory_tile / status — documented
+- parameters / banks_per_memory_tile / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / banks_per_memory_tile / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 8.3; lines 579-589
+- parameters / banks_per_memory_tile / conditions — Two banks per tile; read and write can overlap only when addressing different banks.
+- parameters / banks_per_memory_tile / verification — source_checked_project_spec_not_silicon
+- parameters / usable_mem_bytes / status — documented
+- parameters / usable_mem_bytes / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / usable_mem_bytes / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 8.2; lines 563-575
+- parameters / usable_mem_bytes / conditions — 2 hemispheres*44 slices*20 tiles*128 KiB=220 MiB=230686720 bytes of data MEM. Do not multiply again by bank count; not a full physical SRAM inventory.
+- parameters / usable_mem_bytes / verification — source_checked_project_spec_not_silicon
+- parameters / sr_coordinates / status — documented
+- parameters / sr_coordinates / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / sr_coordinates / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 3.5; lines 148-171
+- parameters / sr_coordinates / conditions — SR0..SR44 are 45 positions along one complete SuperLane. They are not a route hop count and are not multiplied by hemispheres.
+- parameters / sr_coordinates / verification — source_checked_project_spec_not_silicon
+- parameters / streams_per_direction / status — documented
+- parameters / streams_per_direction / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / streams_per_direction / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 2.2;3.4-3.5; lines 69-71,128-155
+- parameters / streams_per_direction / conditions — 32 stream IDs in each direction at an SR coordinate. Each SL carries its 16-byte portion using the same 32 IDs; do not multiply the ID count by 20.
+- parameters / streams_per_direction / verification — source_checked_project_spec_not_silicon
+- parameters / stream_width_bytes / status — documented
+- parameters / stream_width_bytes / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / stream_width_bytes / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 2.1;3.4; lines 44-47,128-144
+- parameters / stream_width_bytes / conditions — One stream has a 320-byte full-vector cross section across 20 SuperLanes; each local SL/SR contribution is 16 bytes. Execution is spatially staggered; 320 bytes is not the local per-SL writer width.
+- parameters / stream_width_bytes / verification — derived_from_checked_project_spec_and_confirmed_by_primary_paper
+- parameters / clock_ghz / status — assumed
+- parameters / clock_ghz / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/071573763db09594a85f2371e7abfc7615cfe509/docs/reference/SOW-Summary.md; iso-frequency 1 GHz comparison baseline
+- parameters / clock_ghz / source_version — normalized to 1.0 GHz for 12nm/1GHz architecture comparison (from 0.9 GHz baseline)
+- parameters / clock_ghz / conditions — Iso-frequency 1.0 GHz evaluation clock (normalized from 900 MHz LPU 14nm baseline); editable JSON field.
+- parameters / clock_ghz / verification — model_assumption_explicit_in_config_not_hardware_calibrated
+- parameters / mem_read_bpc / status — documented
+- parameters / mem_read_bpc / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/1db5a44ec36b6d3c7359f283fdd7d06908b212f4/docs/reference/papers/Think_Fast_A_Tensor_Streaming_Processor_TSP_for_Accelerating_Deep_Learning_Workloads.pdf
+- parameters / mem_read_bpc / source_version — commit 1db5a44ec36b6d3c7359f283fdd7d06908b212f4; git-blob de8ebc2b25c212b9c409cc88adc629b17b2af2c5; II-B Memory model (PDF pages 5-6, printed 149-150), Eq.2; III-B MEM (PDF page 8, printed 152); lines 431-470,699-713
+- parameters / mem_read_bpc / conditions — Native 14nm TSP memory geometry matches the project reference: 88 slices, 20 tiles/slice, 220 MiB total. The 320-byte vector uses staggered per-SL execution. Aggregate TB/s figures in the ISCA example assume 1 GHz and must not be reused unchanged at 900 MHz.
+- parameters / mem_read_bpc / verification — primary_paper_checked_geometry_matches_project_reference
+- parameters / mem_write_bpc / status — documented
+- parameters / mem_write_bpc / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/1db5a44ec36b6d3c7359f283fdd7d06908b212f4/docs/reference/papers/Think_Fast_A_Tensor_Streaming_Processor_TSP_for_Accelerating_Deep_Learning_Workloads.pdf
+- parameters / mem_write_bpc / source_version — commit 1db5a44ec36b6d3c7359f283fdd7d06908b212f4; git-blob de8ebc2b25c212b9c409cc88adc629b17b2af2c5; II-B Memory model (PDF pages 5-6, printed 149-150), Eq.2; III-B MEM (PDF page 8, printed 152); lines 431-470,699-713
+- parameters / mem_write_bpc / conditions — Native 14nm TSP memory geometry matches the project reference: 88 slices, 20 tiles/slice, 220 MiB total. The 320-byte vector uses staggered per-SL execution. Aggregate TB/s figures in the ISCA example assume 1 GHz and must not be reused unchanged at 900 MHz.
+- parameters / mem_write_bpc / verification — primary_paper_checked_geometry_matches_project_reference
+- parameters / install_bpc / status — assumed
+- parameters / install_bpc / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/e616e45fd487ef0c07ff4f061c75280279359bd7/docs/hardware/microarchitecture/mxm_microarchitecture.md#L530-L559
+- parameters / install_bpc / source_version — e616e45fd487ef0c07ff4f061c75280279359bd7; IW Buffer Commit and Stream Direct Install
+- parameters / install_bpc / conditions — Legacy schema-9 parameter for the former internal copy timing. LW fills the inactive banks. IW_BUFFER carries no weight payload, so GEMM does not consume this rate.
+- parameters / install_bpc / verification — model_assumption_explicit_in_config_not_hardware_calibrated
+- parameters / install_propagation_cycles / status — assumed
+- parameters / install_propagation_cycles / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/e616e45fd487ef0c07ff4f061c75280279359bd7/docs/hardware/microarchitecture/mxm_microarchitecture.md#L530-L559
+- parameters / install_propagation_cycles / source_version — e616e45fd487ef0c07ff4f061c75280279359bd7; IW Buffer Commit and Stream Direct Install
+- parameters / install_propagation_cycles / conditions — Head-to-tail travel of the IW_BUFFER wave. The first local ACC may follow the selector by one cycle. Later lanes see both commands in order; writeback readiness is checked separately.
+- parameters / install_propagation_cycles / verification — model_assumption_explicit_in_config_not_hardware_calibrated
+- parameters / mxm_first_cycles / status — assumed
+- parameters / mxm_first_cycles / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / mxm_first_cycles / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 6.6-6.7; lines 381-411; model assumption made explicit in configuration 2026-11-16
+- parameters / mxm_first_cycles / conditions — Method: 20 SuperLanes, one local ACC step each; reserve the full chain for tails and omit additional uncalibrated pipeline delays. Explicit analytical assumption, not measured hardware calibration. Fixed configuration value; update it explicitly when changing its hardware basis.
+- parameters / mxm_first_cycles / verification — model_assumption_explicit_in_config_not_hardware_calibrated
+- parameters / mxm_row_ii / status — assumed
+- parameters / mxm_row_ii / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / mxm_row_ii / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 6.5-6.7; lines 372-411; model assumption made explicit in configuration 2026-11-16
+- parameters / mxm_row_ii / conditions — Method: Resident-weight ideal compute service: one row per cycle. MEM/stream/VXM still constrain the actual task row interval. Explicit analytical assumption, not measured hardware calibration. Fixed configuration value; update it explicitly when changing its hardware basis.
+- parameters / mxm_row_ii / verification — model_assumption_explicit_in_config_not_hardware_calibrated
+- parameters / row_io_latency_cycles / status — assumed
+- parameters / row_io_latency_cycles / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / row_io_latency_cycles / source_version — commit 700b6e6509b1742878091382df0d0df3e92732e1; git-blob a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e; 6.6-6.7; lines 381-411; model assumption made explicit in configuration 2026-11-16
+- parameters / row_io_latency_cycles / conditions — Method: Explicitly omit additional fixed MEM/SR route latency. Payload services are still charged; zero is an assumption, not a measured physical latency. Explicit analytical assumption, not measured hardware calibration. Fixed configuration value; update it explicitly when changing its hardware basis.
+- parameters / row_io_latency_cycles / verification — model_assumption_explicit_in_config_not_hardware_calibrated
+- parameters / vxm_base_ops_per_cycle / status — assumed
+- parameters / vxm_base_ops_per_cycle / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / vxm_base_ops_per_cycle / source_version — vxm-half-chip-allocation-v2; 2026-11-23; PR #8 peak correction and user-reported in-person hemisphere clarification
+- parameters / vxm_base_ops_per_cycle / conditions — Chip peak is 320 lanes * 16 ALUs/lane = 5120 basic op/cycle. The reference assigns a fixed equal share to each of two hemispheres: 2560 equivalent op/cycle per task, with no borrowing of the idle half. This allocation is a modeling assumption, not measured sustained throughput or a replicated VXM. Independent vectors and native/CIM GEMM cross-K additions consume the same budget. All operation types share it; rates are alternatives, not additive. MEM/stream supply and execution dependencies are accounted separately.
+- parameters / vxm_base_ops_per_cycle / verification — model_assumption_explicit_in_config_not_hardware_calibrated
+- parameters / vxm_int32_add_cost / status — assumed
+- parameters / vxm_int32_add_cost / source — model-policy; ARCHITECTURE.md#tsp-vxm-service
+- parameters / vxm_int32_add_cost / source_version — vxm-algorithmic-reference-v1; 2026-11-18; original hardware context retained in source and retired parameter evidence
+- parameters / vxm_int32_add_cost / conditions — One scalar-element INT32 addition consumes one equivalent operation on the shared half-chip VXM service. The reference base=2560 gives a peak task allocation of 2560 adds/cycle before memory and dependency constraints. No independent add resource is introduced.
+- parameters / vxm_int32_add_cost / verification — explicit_algorithmic_assumption_not_hardware_calibrated
+- parameters / vxm_fp32_basic_op_cost / status — assumed
+- parameters / vxm_fp32_basic_op_cost / source — model-policy; ARCHITECTURE.md#tsp-vxm-service
+- parameters / vxm_fp32_basic_op_cost / source_version — vxm-algorithmic-reference-v1; 2026-11-18; original hardware context retained in source and retired parameter evidence
+- parameters / vxm_fp32_basic_op_cost / conditions — One scalar-element FP32 ADD or MUL consumes one equivalent operation on the shared VXM budget. Explicit new arithmetic-cost assumption, not measured parity with INT32. FMA, DIV, conversions, reductions and complete activation operators are not implicitly supported. Current GEMM does not execute FP32 operations.
+- parameters / vxm_fp32_basic_op_cost / verification — explicit_algorithmic_assumption_not_hardware_calibrated
+- parameters / vxm_fp32_exp_cost / status — assumed
+- parameters / vxm_fp32_exp_cost / source — model-policy; ARCHITECTURE.md#tsp-vxm-service
+- parameters / vxm_fp32_exp_cost / source_version — vxm-algorithmic-reference-v1; 2026-11-18; original hardware context retained in source and retired parameter evidence
+- parameters / vxm_fp32_exp_cost / conditions — FP32 approximation work proxy: k=round(x*log2(e)), r=x-k*ln(2) costs 4; degree-5 Taylor polynomial in Horner form costs 5 MUL + 5 ADD; exponent scaling costs 1, total 15. Round and exponent scaling each count as one equivalent operation. No fused-operation discount. Reference domain is finite x in [-80,0]; no correctly-rounded FP32 or exceptional-value accuracy claim. This analytical service counts work only, does not evaluate exp numerically, and is not native TSP Exp instruction throughput or latency. Shares the VXM budget; memory and dependencies are separate.
+- parameters / vxm_fp32_exp_cost / verification — explicit_algorithmic_assumption_not_hardware_calibrated
+- parameters / vxm_fp32_rsqrt_cost / status — assumed
+- parameters / vxm_fp32_rsqrt_cost / source — model-policy; ARCHITECTURE.md#tsp-vxm-service
+- parameters / vxm_fp32_rsqrt_cost / source_version — vxm-algorithmic-reference-v1; 2026-11-18; original hardware context retained in source and retired parameter evidence
+- parameters / vxm_fp32_rsqrt_cost / conditions — Positive-normal FP32 approximation work proxy: bit seed bits(y)=0x5f3759df-(bits(x)>>1) costs 2 (shift and subtraction; bit reinterpretation costs 0), then two iterations y=(0.5*y)*(3-x*y*y), each 4 MUL + 1 SUB, total 12. No fused-operation discount. No correctly-rounded FP32 or exceptional-value accuracy claim. This analytical service counts work only, does not evaluate rsqrt numerically, and is not native TSP RSqrt instruction throughput or latency. Shares the VXM budget; memory and dependencies are separate.
+- parameters / vxm_fp32_rsqrt_cost / verification — explicit_algorithmic_assumption_not_hardware_calibrated
+- parameters / vxm_add_latency_cycles / status — assumed
+- parameters / vxm_add_latency_cycles / source — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- parameters / vxm_add_latency_cycles / source_version — vxm-algorithmic-reference-v1; 2026-11-18; original hardware context retained in source and retired parameter evidence
+- parameters / vxm_add_latency_cycles / conditions — Explicitly omit additional fixed INT32-add pipeline latency. Runtime first-row add time is ceil(actual padded tile N * vxm_int32_add_cost / vxm_base_ops_per_cycle) plus this value. This latency applies only to GEMM INT32 addition, not to FP32 special functions. Payload transport is charged separately. Zero is a model assumption, not measured zero hardware latency.
+- parameters / vxm_add_latency_cycles / verification — model_assumption_explicit_in_config_not_hardware_calibrated
+- parameters / weight_buffer_bytes / status — assumed
+- parameters / weight_buffer_bytes / source — Answer Fast (ASAP 2022), III-C; Hot Chips 34 Groq ISA slide 25; project finite-buffer approximation
+- parameters / weight_buffer_bytes / source_version — https://arxiv.org/pdf/2206.11062#page=5; https://hc34.hotchips.org/assets/program/conference/day2/Machine%20Learning/HotChips34%20-%20Groq%20-%20Abts%20-%20final.pdf#page=25; model 2026-11-18
+- parameters / weight_buffer_bytes / conditions — One pending INT8 weight block per hemisphere: 2 planes * 320 * 320 bytes = 204800 bytes (200 KiB). Buffer existence and overlapping weight preparation are documented; capacity is a modeling assumption, not a published SRAM size. Separate from resident A/B/C MEM allocation and not added to physical SRAM inventory. No extra LW capture-port limit beyond allocated MEM/stream service.
+- parameters / weight_buffer_bytes / verification — public_mechanism_verified_capacity_assumed
+- execution / status — assumed
+- execution / source — Answer Fast III-C (https://arxiv.org/pdf/2206.11062#page=5); Hot Chips 34 ISA; ARCHITECTURE.md#tsp-weight-prefetch
+- execution / version — 2026-12-05 rolling IW and local MEM writeback v3
+- execution / conditions — One resident A/B/C allocation and one finite pending LW. LW uses residual MEM-read and stream bandwidth. Each IW takes one head issue slot and propagates through the SuperLanes. Independent tiles can issue during prior writeback; ordered MEM writes and same-output PSUM reads constrain launch. West-side route distances use the farthest selected quad. Aggregate bandwidth, masked weight tails, collector slots and conflict-free bank placement remain analytical assumptions.
+- description — INT8 single-hemisphere analytical reference with shared VXM compute service and explicit FP32 exp/rsqrt algorithmic cost assumptions; full nonlinear operators remain outside GEMM. Independent MEM read/write services assume conflict-free bank placement. Display-only specifications are preserved in configs/archive/tsp.json; the runtime does not load this archive.
+
+### attention.json
+
+- status — assumed
+- source — model-policy; ARCHITECTURE.md#decode-attention
+- conditions — Single-token Decode with uniform cache lengths. INT8 what-if storage, FP32 scale/Softmax. Preallocated per-KV-head backing is shared; each query head rereads K/V using native GEMM, with no physical repeat or transpose instruction. Q/K/V projection, position processing, output projection, cache eviction and chip execution are outside this block.
+
+### blocks.json
+
+- status — assumed
+- source — model-policy; ARCHITECTURE.md#decode-blocks
+- conditions — Single core/TensorCore/hemisphere. Native GEMM padding views share symbolic backing allocations. INT8 storage and FP32 nonlinear work; materialized outputs. No physical layout, quantization instruction or numerical accuracy claim.
+- parameters / to_fp32_cost / status — assumed
+- parameters / to_fp32_cost / source — model-policy; ARCHITECTURE.md#decode-blocks
+- parameters / to_fp32_cost / source_version — materialized-block-v1
+- parameters / to_fp32_cost / conditions — Coarse storage-boundary conversion work; no standalone instruction model.
+- parameters / to_fp32_cost / verification — explicit_uncalibrated_model_assumption
+- parameters / to_int8_cost / status — assumed
+- parameters / to_int8_cost / source — model-policy; ARCHITECTURE.md#decode-blocks
+- parameters / to_int8_cost / source_version — materialized-block-v1
+- parameters / to_int8_cost / conditions — Coarse scale/round/clamp work proxy; no numerical quantization or standalone instruction model.
+- parameters / to_int8_cost / verification — explicit_uncalibrated_model_assumption
+- parameters / fp32_rcp_cost / status — assumed
+- parameters / fp32_rcp_cost / source — model-policy; ARCHITECTURE.md#decode-blocks
+- parameters / fp32_rcp_cost / source_version — materialized-block-v1
+- parameters / fp32_rcp_cost / conditions — Reciprocal work proxy on the shared Vector/VXM budget.
+- parameters / fp32_rcp_cost / verification — explicit_uncalibrated_model_assumption
+
+### vector.json
+
+- policies / ascend / status — assumed
+- policies / ascend / source — model-policy; ARCHITECTURE.md#vector-operators
+- policies / ascend / version — vector-serial-v1
+- policies / ascend / conditions — HBM 与 UB 同时预约的 DMA 取两端最小服务率。输入 DMA、UB 操作数读取、计算、UB 结果写入、导出 DMA 分阶段串行，L2 bypass。每次算子调用为冷启动。 1024 元素为可覆盖的软件默认分块策略，不是硬件上限，也未经最优性验证；有效块大小仍受算子形状和容量约束；显式零启动开销表示未建模固定延迟，不表示实测零延迟。无跨块重叠、广播、归约、转换或原地更新。
+- policies / tpu / status — assumed
+- policies / tpu / source — model-policy; ARCHITECTURE.md#vector-operators
+- policies / tpu / version — vector-serial-v1
+- policies / tpu / conditions — HBM 按 TensorCore 数均分，VMEM 为单核共享服务。输入 DMA、操作数读取、计算、结果写入、导出 DMA 分阶段串行；CMEM bypass。 1024 元素为可覆盖的软件默认分块策略，不是硬件上限，也未经最优性验证；有效块大小仍受算子形状和容量约束；显式零启动开销表示未建模固定延迟，不表示实测零延迟。无跨块重叠、广播、归约、转换或原地更新。
+- policies / tsp / status — assumed
+- policies / tsp / source — model-policy; ARCHITECTURE.md#vector-operators
+- policies / tsp / version — vector-serial-v1
+- policies / tsp / conditions — 完整输入和输出驻留所选本侧 MEM。每个输入读取受 MEM 和输入 stream 共同约束；输出写回受 MEM 和输出 stream 共同约束。FP32/INT32 每元素 4 byte，stream 每块按完整宽度补齐，MEM 只计逻辑载荷。使用一个共享 VXM 任务预算，CIM 不复制预算。 1024 元素为可覆盖的软件默认分块策略，不是硬件上限，也未经最优性验证；有效块大小仍受算子形状和容量约束；显式零启动开销表示未建模固定延迟，不表示实测零延迟。无跨块重叠、广播、归约、转换或原地更新。
+- parameters / ascend_ub_read_bpc / status — assumed
+- parameters / ascend_ub_read_bpc / source — model-policy; ARCHITECTURE.md#vector-operators
+- parameters / ascend_ub_read_bpc / source_version — vector-serial-v1
+- parameters / ascend_ub_read_bpc / conditions — 每周期 64 个 32-bit 字作为独立 UB 端口服务代理：64*4=256 B/cycle。参考现有 Vector 预算量级选择，不是实测 UB 带宽；数值固定，不随 compute budget 修改。读写分阶段串行，DMA 同时预约 HBM 和 UB。
+- parameters / ascend_ub_read_bpc / verification — explicit_uncalibrated_model_assumption
+- parameters / ascend_ub_write_bpc / status — assumed
+- parameters / ascend_ub_write_bpc / source — model-policy; ARCHITECTURE.md#vector-operators
+- parameters / ascend_ub_write_bpc / source_version — vector-serial-v1
+- parameters / ascend_ub_write_bpc / conditions — 每周期 64 个 32-bit 字作为独立 UB 端口服务代理：64*4=256 B/cycle。参考现有 Vector 预算量级选择，不是实测 UB 带宽；数值固定，不随 compute budget 修改。读写分阶段串行，DMA 同时预约 HBM 和 UB。
+- parameters / ascend_ub_write_bpc / verification — explicit_uncalibrated_model_assumption
+- composite / status — assumed
+- composite / source — model-policy; ARCHITECTURE.md#normalization-operators
+- composite / version — normalization-serial-v1
+- composite / conditions — Last-axis FP32. Serial rows, passes and tiles. Balanced binary reduction levels wait for predecessors; partials merge into one row state. Constants are implicit; one scalar read per tile broadcasts without extra shuffle work. RMSNorm rereads x and loads weight per row. Softmax stores exp in the output allocation, then normalizes it. No numerical accuracy or hardware-instruction claims.
+- composite / parameters / fp32_sub_cost / status — assumed
+- composite / parameters / fp32_sub_cost / source — model-policy; ARCHITECTURE.md#normalization-operators
+- composite / parameters / fp32_sub_cost / source_version — normalization-serial-v1
+- composite / parameters / fp32_sub_cost / conditions — One scalar SUB modeled as one basic equivalent operation; shares native Vector/VXM budget, not calibrated.
+- composite / parameters / fp32_sub_cost / verification — explicit_uncalibrated_model_assumption
+- composite / parameters / fp32_max_cost / status — assumed
+- composite / parameters / fp32_max_cost / source — model-policy; ARCHITECTURE.md#normalization-operators
+- composite / parameters / fp32_max_cost / source_version — normalization-serial-v1
+- composite / parameters / fp32_max_cost / conditions — One pairwise MAX comparison/selection modeled as one equivalent operation; not calibrated.
+- composite / parameters / fp32_max_cost / verification — explicit_uncalibrated_model_assumption
+- composite / parameters / fp32_rcp_cost / status — assumed
+- composite / parameters / fp32_rcp_cost / source — model-policy; ARCHITECTURE.md#normalization-operators
+- composite / parameters / fp32_rcp_cost / source_version — normalization-serial-v1
+- composite / parameters / fp32_rcp_cost / conditions — Algorithmic proxy: one seed-equivalent operation plus two Newton-style updates of two MUL and one SUB each: 1+2*3=7. Seed accuracy and numerical result are not modeled; not native reciprocal timing.
+- composite / parameters / fp32_rcp_cost / verification — explicit_uncalibrated_model_assumption
+- composite / parameters / reduction_round_cycles / status — assumed
+- composite / parameters / reduction_round_cycles / source — model-policy; ARCHITECTURE.md#normalization-operators
+- composite / parameters / reduction_round_cycles / source_version — normalization-serial-v1
+- composite / parameters / reduction_round_cycles / conditions — Minimum compute dependency interval per tree level or cross-tile binary merge. Total compute is max(weighted-work cycles, this value); memory and startup charged separately. Not a measured shuffle or lane-network latency.
+- composite / parameters / reduction_round_cycles / verification — explicit_uncalibrated_model_assumption
+
+### ascend910_hccs.json
+
+- version — 3
+- sources / fabric / type — public_system_description
+- sources / fabric / url — https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf#page=117
+- sources / fabric / location — §5.2, Fig. 23
+- sources / fabric / version — 2022
+- sources / scenario / type — engineering_assumption
+- sources / scenario / version — issue6-v3
+- sources / scenario / location — Shared PCIe across groups; dedicated full-duplex NPU RoCE. Fault-free single-job scenario. Endpoint, startup, reduction and efficiency uncalibrated.
+- sources / scenario / url — null
+- sources / direct / type — published_deployment
+- sources / direct / url — https://www.usenix.org/system/files/atc25-zhou.pdf#page=21
+- sources / direct / location — Appendix A, Fig. 16 and Table 7: direct 100 Gbit/s RoCE v2 per NPU. Appendix text agrees with Huawei Fig. 23 on HCCS 30 and PCIe 32 GB/s; Table 7 reverses these two internal rates.
+- sources / direct / version — issue6-v3
+- layout_basis — One 100 Gb/s port per NPU to its leaf; eight servers per access group. Four aggregate uplinks per leaf are a deployment assumption.
+- bandwidth / hccs / source_id — fabric
+- bandwidth / hccs / scope — Single direction of reference link; effective directionality is a deployment assumption
+- bandwidth / pcie / source_id — fabric
+- bandwidth / pcie / scope — Shared cross-group bus, aggregate bidirectional arbitration assumed
+- bandwidth / roce / source_id — direct
+- bandwidth / roce / scope — per NPU per direction; same nominal speed per modeled switch uplink
+- parameters / efficiency / source_id — scenario
+- parameters / efficiency / scope — all links
+- parameters / startup_ns / source_id — scenario
+- parameters / startup_ns / scope — once per packet at sender
+- parameters / flight_ns / source_id — scenario
+- parameters / flight_ns / scope — per physical hop after serialization
+- parameters / endpoint_gbps / source_id — scenario
+- parameters / endpoint_gbps / scope — each endpoint direction
+- parameters / reduce_adds_ns / source_id — scenario
+- parameters / reduce_adds_ns / scope — dedicated per receiver
+- parameters / packet_bytes / source_id — scenario
+- parameters / packet_bytes / scope — maximum store-and-forward packet
+
+### tpu_v4_ici.json
+
+- version — 3
+- sources / fabric / type — public_specification
+- sources / fabric / url — https://www.usenix.org/system/files/nsdi24-zu.pdf#page=5
+- sources / fabric / location — §2.3 and Fig. 4 (ICI bandwidth and credit flow control); §3.5 (RTT-scaled buffering); §4.1 (fault-free dimension-order routes)
+- sources / fabric / version — NSDI 2024
+- sources / slice / type — public_specification
+- sources / slice / url — https://docs.cloud.google.com/tpu/docs/v4
+- sources / slice / location — System architecture (4096 chips per pod) and small v4 topologies
+- sources / slice / version — TPU v4
+- sources / scenario / type — engineering_assumption
+- sources / scenario / version — issue6-v3
+- sources / scenario / location — Credit-controlled ICI, fixed-order RDMA packet routes. Reserve whole packet credit until forwarded, return with one reverse flight. Fragment width and window are assumptions.
+- sources / scenario / url — null
+- layout_basis — Published mesh and regular torus sizes. Descending axis length, X/Y/Z tie-break; extend torus dimension order to small meshes by assumption. Fault-free deployment.
+- bandwidth / ici / source_id — fabric
+- bandwidth / ici / scope — Published nominal bandwidth per ICI in one direction (NSDI 2024 section 2.3). Payload efficiency and aggregate endpoint service are scenario parameters.
+- parameters / efficiency / source_id — scenario
+- parameters / efficiency / scope — all links
+- parameters / startup_ns / source_id — scenario
+- parameters / startup_ns / scope — once per packet at sender
+- parameters / flight_ns / source_id — scenario
+- parameters / flight_ns / scope — per physical hop after serialization
+- parameters / endpoint_gbps / source_id — scenario
+- parameters / endpoint_gbps / scope — each endpoint direction
+- parameters / reduce_adds_ns / source_id — scenario
+- parameters / reduce_adds_ns / scope — dedicated per receiver
+- parameters / packet_bytes / source_id — scenario
+- parameters / packet_bytes / scope — maximum store-and-forward packet
+- parameters / ici_fragment_bytes / source_id — scenario
+- parameters / ici_fragment_bytes / scope — assumed ICI forwarding quantum; final fragment uses valid bytes
+- parameters / credit_window_bytes / source_id — scenario
+- parameters / credit_window_bytes / scope — receiver credits per directed virtual channel, two maximum 32 KiB launches in the center scenario
+
+### tsp_dragonfly.json
+
+- version — 3
+- sources / fabric / type — derived_from_public_lane_rate
+- sources / fabric / url — https://doi.org/10.1145/3470496.3527405
+- sources / fabric / location — Sections 2.2 and 2.3, footnote 2. Four lanes at the common 25 Gbit/s give 12.5 GB/s; maximum lane rate 30 Gbit/s gives 15 GB/s.
+- sources / fabric / version — ISCA 2022
+- sources / vendor / type — vendor_configuration_example
+- sources / vendor / url — https://groq.humain.ai/GroqDocs/TechDoc_Scalability.pdf#page=6
+- sources / vendor / location — RealScale, Fig. 2. One-hop 600 ns and three-hop 1800 ns examples. We anchor an idle full vector to the former; message and operating conditions are assumed.
+- sources / vendor / version — 2022
+- sources / scenario / type — engineering_assumption
+- sources / scenario / version — issue6-v3
+- sources / scenario / location — Offline deterministic port schedule. Nonpreemptive compute and C2C memory intervals; simultaneous ports share a bounded SRAM bandwidth budget. Up to three edge-disjoint stripes above 8 KiB, with at most one extra hop.
+- sources / scenario / url — null
+- sources / framing / type — public_specification
+- sources / framing / url — https://doi.org/10.1145/3470496.3527405
+- sources / framing / location — Fig. 11: 320 B vector in a 328 B frame. Final partial vector padded to one frame by assumption.
+- sources / framing / version — issue6-v3
+- layout_basis — Fig. 6b inference ring, three physical links per direction; Fig. 6a clique supported. Nine nodes per rack with one eight-chip hot spare excluded from compute/transit. Equal live cross-rack multiplicity within actual port budgets; endpoint pairing is synthetic.
+- forwarding / source_id — fabric
+- forwarding / location — Groq ISCA 2022 sections 2.3 and 4, Fig. 11: 320-byte payload per full vector, 328 encoded bytes. Vectors may advance before the whole tensor arrives. Intermediate buffering uses local TSP SRAM.
+- forwarding / tail_policy — pad each final vector to a complete encoded frame
+- bandwidth / local / source_id — fabric
+- bandwidth / local / scope — Single direction of reference link; effective directionality is a deployment assumption
+- bandwidth / node / source_id — fabric
+- bandwidth / node / scope — Single direction of reference link; effective directionality is a deployment assumption
+- bandwidth / rack / source_id — fabric
+- bandwidth / rack / scope — Single direction of reference link; effective directionality is a deployment assumption
+- parameters / efficiency / source_id — framing
+- parameters / efficiency / scope — full-vector coding efficiency; no extra idle factor
+- parameters / startup_ns / source_id — scenario
+- parameters / startup_ns / scope — precompiled send schedule, fixed first-vector cost included in pipeline+flight
+- parameters / flight_ns / source_id — scenario
+- parameters / flight_ns / scope — assumed fixed pipeline+flight: 600 ns reference one-hop minus 328 B / 12.5 GB/s; applied uniformly to all media
+- parameters / endpoint_gbps / source_id — scenario
+- parameters / endpoint_gbps / scope — per physical direction; runtime also applies per-port share of on-chip memory
+- parameters / reduce_adds_ns / source_id — scenario
+- parameters / reduce_adds_ns / scope — half of the 1.0 GHz reference 640 GB/s read service / 8 B per INT32 reduction; runtime applies the actual shared memory budget
+- parameters / packet_bytes / source_id — scenario
+- parameters / packet_bytes / scope — maximum payload per launch; vectors within a launch share its startup cost
+- parameters / sram_direction_gbps / source_id — scenario
+- parameters / sram_direction_gbps / scope — assume one MEM slice-equivalent per hemisphere for C2C, 2 × 320 B/cycle × 1.0 GHz; local hardware profile caps this budget
+
+### operator_execution_audit
+
+- vector_serial_policy_v1 / title — 独立 Vector 串行执行与 UB 服务假设
+- vector_serial_policy_v1 / classification — modeling_assumption
+- vector_serial_policy_v1 / section — vector-operators
+- vector_serial_policy_v1 / verification — Explicit analytical policy; no published or measured UB bandwidth claim
+- normalization_serial_policy_v1 / title — RMSNorm/Softmax 分行分阶段执行与归约依赖假设
+- normalization_serial_policy_v1 / classification — modeling_assumption
+- normalization_serial_policy_v1 / section — normalization-operators
+- normalization_serial_policy_v1 / verification — Explicit coarse work and storage policy; no silicon calibration claim
+- materialized_block_policy_v1 / title — Materialized Decode block schedule and storage-boundary work proxies
+- materialized_block_policy_v1 / classification — modeling_assumption
+- materialized_block_policy_v1 / section — decode-blocks
+- materialized_block_policy_v1 / verification — Explicit symbolic storage and uncalibrated compute assumptions; no numerical or physical-layout validation claim
+- decode_attention_policy_v1 / title — Single-token Decode with shared KV backing and serial query heads
+- decode_attention_policy_v1 / classification — modeling_assumption
+- decode_attention_policy_v1 / section — decode-attention
+- decode_attention_policy_v1 / verification — Native GEMM/Softmax reuse, independent workload/cache checks; symbolic layout and uncalibrated memory-service policies
+- fixed_routing_moe_policy_v1 / title — Fixed-routing serial MoE experts with resident weights and FP32 outputs
+- fixed_routing_moe_policy_v1 / classification — modeling_assumption
+- fixed_routing_moe_policy_v1 / section — moe-experts
+- fixed_routing_moe_policy_v1 / verification — Analytical payload/work/liveness tests; no numerical inference, physical index ISA or hardware calibration claim
+
+### parameter_source_audit
+
+- huawei_2022 / title — A Scalable and Unified AI Architecture: from Application to Acceleration, from Cloud to Edge
+- huawei_2022 / publication — Communications of HUAWEI RESEARCH, June 2022
+- huawei_2022 / classification — primary_publication
+- huawei_2022 / url — https://www-file.huawei.com/admin/asset/v1/pro/view/6ca306adab0a4852bacffce25f5573ec.pdf
+- huawei_2022 / identity_verification — Downloaded official Huawei PDF; extracted text and visually checked Figures 9/18/20 and Tables 5/7. Visible footer is June 2022; text extraction includes stale hidden October 2021 text.
+- huawei_2022 / page_convention — PDF page is one-based; printed page = PDF page - 4.
+- huawei_2020 / title — DaVinci: A Scalable Architecture for Neural Network Computing
+- huawei_2020 / classification — primary_presentation
+- huawei_2020 / publication — Huawei presentation, 2020; hosted by CMC
+- huawei_2020 / url — https://www.cmc.ca/wp-content/uploads/2020/03/Zhan-Xu-Huawei.pdf
+- huawei_2020 / identity_verification — Web PDF reader verified pages 7,8,19,20. Direct download returned HTTP 403, so no local PDF hash is claimed.
+- huawei_2020 / page_convention — PDF page is one-based.
+- cann_mmad / title — CANN Ascend C Mmad
+- cann_mmad / classification — primary_documentation
+- cann_mmad / version — CANN Community Edition 8.0.0 alpha003
+- cann_mmad / url — https://www.hiascend.com/doc_center/source/zh/CANNCommunityEdition/800alpha003/apiref/ascendcopapi/atlasascendc_api_07_0249.html
+- cann_mmad / identity_verification — Read versioned official API document, function description and Table 3.
+- tpu_paper / title — TPU v4: An Optically Reconfigurable Supercomputer for Machine Learning with Hardware Support for Embeddings
+- tpu_paper / classification — primary_paper
+- tpu_paper / version — ISCA 2023; DOI 10.1145/3579371.3589350
+- tpu_paper / url — https://arxiv.org/pdf/2304.01433
+- tpu_paper / identity_verification — Downloaded PDF, read section 2 opening, Table 4 and section 7.5; visually checked Table 4.
+- tpu_paper / page_convention — One-based PDF pages; geometry is in section 2 opening on p2, not section 2.2.
+- google_v4 / title — Google Cloud TPU v4
+- google_v4 / classification — primary_documentation
+- google_v4 / url — https://docs.cloud.google.com/tpu/docs/v4
+- google_v4 / identity_verification — Read official system architecture, TensorCores, memory and inter-chip interconnect sections.
+- model_policy / title — Current model conventions and explicit assumptions
+- model_policy / classification — model_policy
+- model_policy / version — 2026-11-16; explicit model services in JSON
+- model_policy / identity_verification — Reviewed against parameter use in the current local code; not external hardware evidence.
+- tsp_design / commit — 700b6e6509b1742878091382df0d0df3e92732e1
+- tsp_design / blob — a1c88357c7a14ea54da7d107cd22b6b89ad0cd8e
+- tsp_design / url — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/700b6e6509b1742878091382df0d0df3e92732e1/docs/public/tsp_architecture_doc_20260805.md
+- tsp_design / size — 39414
+- tsp_design / classification — project_spec
+- tsp_design / identity_verification — GitHub authenticated contents API returned the exact designated blob at this commit and path.
+- sow / commit — 071573763db09594a85f2371e7abfc7615cfe509
+- sow / blob — b77cbdf8eb55ba46c990dd89060c193445cb81b2
+- sow / url — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/071573763db09594a85f2371e7abfc7615cfe509/docs/reference/SOW-Summary.md
+- sow / size — 8955
+- sow / classification — project_spec
+- sow / identity_verification — GitHub authenticated contents API returned the exact designated blob at this commit and path.
+- cim_design / commit — 7383ae43cefcddc04d01c189794356ca62eb7101
+- cim_design / blob — acf4798e3d0a5ed57bec576849d6c3ffb4679ab7
+- cim_design / url — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/legacy/patent-idea-review.md
+- cim_design / size — 90611
+- cim_design / classification — project_spec
+- cim_design / identity_verification — GitHub authenticated contents API returned the exact designated blob at this commit and path.
+- cim_slides / commit — 7383ae43cefcddc04d01c189794356ca62eb7101
+- cim_slides / blob — aa8f3377d1203ec070a46fe3038627af730ce78b
+- cim_slides / url — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/7383ae43cefcddc04d01c189794356ca62eb7101/docs/public/cim-mxm-patent-idea-review-slides-20261110.md
+- cim_slides / size — 40411
+- cim_slides / classification — project_spec
+- cim_slides / identity_verification — GitHub authenticated contents API returned the exact designated blob at this commit and path.
+- isca2020 / classification — primary_paper
+- isca2020 / commit — 1db5a44ec36b6d3c7359f283fdd7d06908b212f4
+- isca2020 / blob — de8ebc2b25c212b9c409cc88adc629b17b2af2c5
+- isca2020 / url — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/1db5a44ec36b6d3c7359f283fdd7d06908b212f4/docs/reference/papers/Think_Fast_A_Tensor_Streaming_Processor_TSP_for_Accelerating_Deep_Learning_Workloads.pdf
+- isca2020 / identity_verification — Local Git commit:path resolves to the stated exact blob; original paper text checked from this PDF.
+- asap2022 / classification — primary_paper
+- asap2022 / commit — 1db5a44ec36b6d3c7359f283fdd7d06908b212f4
+- asap2022 / blob — 31dbb2fc9531d0578d9f72fc8e0b31e8d59d72a3
+- asap2022 / url — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/1db5a44ec36b6d3c7359f283fdd7d06908b212f4/docs/reference/papers/Answer_Fast_Accelerating_BERT_on_the_Tensor_Streaming_Processor.pdf
+- asap2022 / identity_verification — Local Git commit:path resolves to the stated exact blob; original paper text checked from this PDF.
+- hotchips2022 / classification — primary_paper
+- hotchips2022 / commit — 1db5a44ec36b6d3c7359f283fdd7d06908b212f4
+- hotchips2022 / blob — eb4fafc781b412505509f7c335b2564900049175
+- hotchips2022 / url — https://github.com/pku-pacific-lab-team/LPU-HUAWEI-2012/blob/1db5a44ec36b6d3c7359f283fdd7d06908b212f4/docs/reference/papers/The_Groq_Software-defined_Scale-out_Tensor_Streaming_Multiprocessor__From_chips-to-systems_architectural_overview.pdf
+- hotchips2022 / identity_verification — Local Git commit:path resolves to the stated exact blob; original paper text checked from this PDF.
+- llmcompass / title — LLMCompass hardware, vector operator and register-file cost models
+- llmcompass / classification — primary_implementation
+- llmcompass / url — https://github.com/PrincetonUniversity/LLMCompass/tree/2e015fd2ee750e6cad8d7152df52551e5b41ef20
+- llmcompass / commit — 2e015fd2ee750e6cad8d7152df52551e5b41ef20
+- llmcompass / identity_verification — Read author repository at the pinned commit: VectorUnit and TPUv3 configurations, Softmax/LayerNorm operation costs, template conversion and register-file area calculation. Method reference only; no TPUv3 throughput, exp cost, memory bandwidth or overhead copied as TPUv4 evidence.
+- tpu_v4i_paper / title — Ten Lessons From Three Generations Shaped Google's TPUv4i: Industrial Product
+- tpu_v4i_paper / classification — primary_paper
+- tpu_v4i_paper / version — ISCA 2021; DOI 10.1109/ISCA52012.2021.00010
+- tpu_v4i_paper / url — https://markgottscho.com/cv/papers/2021_NJouppi_ISCA.pdf
+- tpu_v4i_paper / identity_verification — Read original author-hosted publication and the identical CMU-hosted paper text. PDF p10 states independent 2000 GB/s read and 1000 GB/s write services. Used only as a cross-device modeling proxy, not TPU v4 calibration.
+- tpu_v4i_paper / page_convention — One-based PDF pages.
+- huawei_hotchips2019 / title — DaVinci: A Scalable Architecture for Neural Network Computing
+- huawei_hotchips2019 / classification — primary_presentation
+- huawei_hotchips2019 / publication — Huawei, Hot Chips 31, 2019; Heng Liao, Jiajin Tu, Jing Xia, Xiping Zhou
+- huawei_hotchips2019 / url — https://www.old.hotchips.org/hc31/HC31_1.11_Huawei.Davinci.HengLiao_v4.0.pdf
+- huawei_hotchips2019 / identity_verification — Read the primary presentation hosted by Hot Chips. PDF p10 and pp38-39 contain both bandwidth figures within the same 44-page document.
+- huawei_hotchips2019 / page_convention — One-based PDF pages.
+- tsp_vxm_algorithmic_reference / title — Shared single-task VXM service and explicit exp/rsqrt algorithmic work proxies
+- tsp_vxm_algorithmic_reference / classification — model_policy
+- tsp_vxm_algorithmic_reference / version — vxm-algorithmic-reference-v1; 2026-11-18
+- tsp_vxm_algorithmic_reference / identity_verification — Local algorithmic accounting reviewed: exp=4+10+1, rsqrt=2+2*(4+1); not native instruction latency, calibrated silicon throughput, or numerical execution.
+- tsp_mem_concurrency_policy / title — Independent MEM read/write services with assumed conflict-free bank placement
+- tsp_mem_concurrency_policy / classification — model_policy
+- tsp_mem_concurrency_policy / version — 2026-11-18 independent MEM read/write services v1
+- tsp_mem_concurrency_policy / identity_verification — Hardware capability corroborated by Answer Fast II-B (PDF page 2), HotChips34 slide 30 and ALCF Groq workshop 2024 slide 28. Conflict-free placement for all modeled workloads is a software assumption, not a measured guarantee.
+- tpu_cim_mapping_paper / title — Leveraging Compute-in-Memory for Efficient Generative Model Inference in TPUs
+- tpu_cim_mapping_paper / url — https://arxiv.org/pdf/2503.00461
+- tpu_cim_mapping_paper / version — arXiv:2503.00461; checked 2026-11-18
+- tpu_cim_mapping_paper / scope — Scheduling-method evidence only; no new physical TPU v4 parameter values.
+- tpu_v4_libtpu_0040 / title — Google libtpu 0.0.40 embedded Pufferfish shared-memory configuration
+- tpu_v4_libtpu_0040 / classification — primary_implementation
+- tpu_v4_libtpu_0040 / url — https://pypi.org/project/libtpu/0.0.40/
+- tpu_v4_libtpu_0040 / version — libtpu-0.0.40-cp314-cp314-manylinux_2_31_x86_64.whl; published 2026-04-14
+- tpu_v4_libtpu_0040 / wheel_sha256 — cfa6bba0edb6092994b1769a3b4b30997406f30a76123ab9cc818443ac4d5e98
+- tpu_v4_libtpu_0040 / decode_method_reference — https://gh.evko.io/crucible-notes/libtpu/targets/chip-parts-binarypb.html
+- tpu_v4_libtpu_0040 / identity_verification — Downloaded the official wheel and matched the PyPI SHA-256. Read libtpu.so as data without execution. Matched both protobuf blob MD5 values and lengths to embedded FileWrapper descriptors; checked field 9 name bytes_per_second and optional int64 type against the embedded TpuSharedMemoryPartsProto descriptor at file offset 0xC1919B0.
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / blob_file_offset — 0xbdf3480
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / blob_bytes — 624
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / blob_md5 — acdf3a9e91344f8524d06dc549af3fb2
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / blob_md5_matches_embedded_wrapper — true
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / tensorcores_per_chip — 2
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / cmem_shared_memory_count — 1
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / cmem_parts_raw_numbered_fields / 1 — 3
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / cmem_parts_raw_numbered_fields / 2 — 2
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / cmem_parts_raw_numbered_fields / 3 — 512
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / cmem_parts_raw_numbered_fields / 4 — 262144
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / cmem_parts_raw_numbered_fields / 5 — 1050
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / cmem_parts_raw_numbered_fields / 9 — 2150704873472
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / cmem_capacity_bytes — 134217728
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / cmem_bytes_per_second — 2150704873472
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / cmem_decimal_TB_per_second — 2.150704873472
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_standard / cmem_GiB_per_second — 2003.0
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / blob_file_offset — 0xbdf3360
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / blob_bytes — 277
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / blob_md5 — fb066c9a08b94bc6754d5c49d1ff501c
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / blob_md5_matches_embedded_wrapper — true
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / tensorcores_per_chip — 1
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / cmem_shared_memory_count — 1
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / cmem_parts_raw_numbered_fields / 1 — 3
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / cmem_parts_raw_numbered_fields / 2 — 2
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / cmem_parts_raw_numbered_fields / 3 — 512
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / cmem_parts_raw_numbered_fields / 4 — 262144
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / cmem_parts_raw_numbered_fields / 5 — 1050
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / cmem_parts_raw_numbered_fields / 9 — 2150704873472
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / cmem_capacity_bytes — 134217728
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / cmem_bytes_per_second — 2150704873472
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / cmem_decimal_TB_per_second — 2.150704873472
+- tpu_v4_libtpu_0040 / verified_constants / pufferfish_lite / cmem_GiB_per_second — 2003.0
+- tpu_v4_libtpu_0040 / limits — A version-specific software configuration value, not a direct measurement or a published directional hardware specification. The CMEM entry is shared at chip level; it has one bytes_per_second field and no separately decoded read/write fields. The read assignment and 2:1 ratio remain assumed. Raw binaries, downloaded source and verification scratch files are intentionally removed after recording this evidence.
+- tpu_v4_xprof_cmem / title — XProf CMEM peak read/write capability extraction
+- tpu_v4_xprof_cmem / classification — primary_implementation
+- tpu_v4_xprof_cmem / url — https://github.com/openxla/xprof/blob/c2c408f1ea86581cc31ac0b11afe9dc677944f9a/xprof/convert/xplane_to_op_stats.cc#L199
+- tpu_v4_xprof_cmem / version — c2c408f1ea86581cc31ac0b11afe9dc677944f9a; checked 2026-11-18
+- tpu_v4_xprof_cmem / identity_verification — GetPerfEnvFromXPlane reads separate CMEM read/write peak capability stats. Roofline UI labels them per TensorCore and converts to GiB/s. No actual TPU v4 profile values were obtained; these interfaces do not calibrate the selected proxy.
+- tpu_v4_xprof_cmem / ui_source — https://github.com/openxla/xprof/blob/c2c408f1ea86581cc31ac0b11afe9dc677944f9a/frontend/app/common/constants/roofline_model_constants.ts#L146
+- tpu_vector_algorithmic_reference / title — TPU shared Vector/Nonlinear algorithmic work proxy following the project TSP service method
+- tpu_vector_algorithmic_reference / classification — model_policy
+- tpu_vector_algorithmic_reference / version — tpu-vector-algorithmic-reference-v1; 2026-11-18 America/Los_Angeles
+- tpu_vector_algorithmic_reference / identity_verification — Reviewed local TSP operation accounting and reused its algorithmic convention: exp=4+10+1 and rsqrt=2+2*(4+1). Kept the TPU-specific fixed 2048 equivalent op/cycle/TensorCore budget. These are explicit work assumptions, not TPU instruction measurements, numerical implementations or a transfer of TSP hardware throughput.
+- tsp_weight_prefetch_policy / classification — explicit_model_policy
+- tsp_weight_prefetch_policy / version — 2026-11-18 finite one-block weight prefetch v1
+- tsp_weight_prefetch_policy / identity_verification — Repository policy linked to reviewed primary mechanism descriptions; no new hardware calibration.
+- tsp_vxm_half_chip_allocation / type — project_model_policy
+- tsp_vxm_half_chip_allocation / locator — ARCHITECTURE.md#tsp-vxm-service
+- tsp_vxm_half_chip_allocation / basis — PR #8 comment https://github.com/pku-pacific-lab-team/huawei_dfp/pull/8#issuecomment-7096080927 establishes chip peak 5120 op/cycle. User reported the reviewer in person acknowledged the omitted hemisphere scope, and authorized equal sharing on 2026-11-23.
+- tsp_vxm_half_chip_allocation / scope — 2560 op/cycle is a fixed half-chip allocation assumption, not measured sustained throughput; no additional GitHub approval is claimed.
+- phase2_iso_frequency / title — 12 nm, 1 GHz report operating point
+- phase2_iso_frequency / commit — 21a9889f69cb9235af86663ac6fff9121e893028
+- phase2_iso_frequency / baseline_commit — e82ab0dad0cf5bfae89a1c5a18a0e0e06a845bc3
+- phase2_iso_frequency / section — ARCHITECTURE.md#system-interconnect
+- phase2_iso_frequency / scope — Model operating-point normalization for Phase 2. TPU cell geometry and TSP MAC/cycle are retained. TPU VMEM and directional CMEM rates preserve bytes per cycle; HBM bandwidth is unchanged.
+
+## 退出运行配置的参考项
+
+下表保留原始参考值及停止将其用作输入的原因。数值反映原参考配置的工况。
+
+| 架构 | 参考项 | 原值 | 原因 |
+| --- | --- | --- | --- |
+| ascend910_reference | cube.units_per_core | 1 unit | Cube count was used only for compute-unit inventory. GEMM uses its explicit per-core MAC service and fixed INT8 geometry. |
+| ascend910_reference | vector.units_per_core | 1 unit | Vector count was used only for compute-unit inventory. The standalone Vector API uses its explicit shared service budget. |
+| tpu_v4_reference | register_file_chip_bytes | 262144 byte | Aggregate register inventory only; no register allocation, spill or timing model. |
+| tpu_v4_reference | ici_links_per_chip | 6 link | ICI is retired from execution. Link inventory/reported bandwidth/topology display only; no network transfer or collectives. |
+| tpu_v4_reference | ici_link_reported_bytes_per_second | 50000000000 byte/s | ICI is retired from execution. Link inventory/reported bandwidth/topology display only; no network transfer or collectives. |
+| tpu_v4_reference | process_node_nm | 7 nm | Only provenance remains; no process scaling, timing, energy or area model reads this value. |
+| tpu_v4_reference | die_area_upper_bound_mm2 | 600 mm2 | Displayed die-area upper bound, not an enforced model constraint or a computed area. |
+| tpu_v4_reference | nominal_int8_tops | 275 TOPS | Published nominal peak was a display-only reference, distinct from the retained geometry-derived peak. |
+| tpu_v4_reference | vpus_per_tensorcore | 1 unit | VPU count was used only for physical inventory; the standalone Vector service has an explicit fixed budget. |
+| tpu_v4_reference | vpu_lanes | 128 lane | VPU lane geometry was used only for ALU inventory; it is not a runtime fallback for Vector throughput. |
+| tpu_v4_reference | vpu_alus_per_lane | 16 unit | ALUs per VPU lane were used only for ALU inventory; Vector work consumes the independently configured budget and costs. |
+| tsp | nominal_int8_tops | 750 TOPS | Nominal 750 TOPS was only printed as a reference; derived geometry remains 737.28 TOPS and neither nominal value drives GEMM time. |
+| cim_tsp | nim_units_per_plane | 1 count | NIM unit count was inventory only; no NIM unit allocator or FP conversion execution exists in the INT32 GEMM path. |
+| cim_tsp | nim_tiles_per_plane | 20 count | NIM tile count was inventory only; current INT32 writer timing uses the separate explicit int32_writer_bpc service. |
+| cim_tsp | nim_channels_per_tile | 4 count | Logical NIM channel count was inventory only; it does not allocate independent physical writers or schedule channels. |
+| cim_tsp | nim_conversion_lanes | 64 count | FP conversion-lane count was inventory only. Current GEMM outputs INT32 through an explicit bypass service and performs no FP conversion. |

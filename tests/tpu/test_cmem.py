@@ -15,7 +15,7 @@ def small_spec():
               "cmem_read_bandwidth_bytes_per_second": 16 * 10**9,
               "cmem_write_bandwidth_bytes_per_second": 8 * 10**9}
     for name, value in values.items():
-        config["parameters"][name].update(value=value, status="assumed")
+        config['parameters'][name]["value"] = value
     config["execution"]["default_tile_mkn"] = [2, 2, 2]
     config["execution"]["cmem_groups_mn"] = [2, 2]
     return TPUSpec(config)
@@ -82,7 +82,7 @@ class CMEMTest(unittest.TestCase):
         options = dict(tile=(2, 2, 3), cmem_groups_mn=(2, 2), mode="timing")
         for capacity, selected, allocated, reads in ((60, [2, 2], 30, 72),
                 (59, [2, 1], 21, 87), (30, [1, 1], 15, 108)):
-            config["parameters"]["cmem_usable_bytes"].update(value=capacity, status="assumed")
+            config['parameters']['cmem_usable_bytes']["value"] = capacity
             r = TPUSimulator(TPUSpec(config)).simulate(task, **options)
             self.assertEqual(r["memory"]["cmem"]["usable_bytes"], capacity // 2)
             self.assertEqual(r["memory"]["cmem"]["selected_groups_mn"], selected)
@@ -90,7 +90,7 @@ class CMEMTest(unittest.TestCase):
             self.assertEqual(r["counts"]["hbm_input_read_bytes"], reads)
         config["parameters"]["cmem_usable_bytes"]["value"] = 28
         # A missing unused CMEM service must not block the explicit capacity fallback.
-        config["parameters"]["cmem_read_bandwidth_bytes_per_second"].update(value=None, status="unknown")
+        config['parameters']['cmem_read_bandwidth_bytes_per_second']["value"] = None
         sim = TPUSimulator(TPUSpec(config))
         fallback = sim.simulate(task, **options)
         bypass = sim.simulate(task, cmem_mode="bypass", **options)
@@ -104,14 +104,14 @@ class CMEMTest(unittest.TestCase):
 
     def test_missing_capacity_and_only_used_timing_services_are_required(self):
         config = hardware_config(cmem_mode="tiled")
-        config["parameters"]["cmem_usable_bytes"].update(value=None, status="unknown")
+        config['parameters']['cmem_usable_bytes']["value"] = None
         sim = TPUSimulator(TPUSpec(config))
         with self.assertRaisesRegex(ValueError, "CMEM counting parameters missing"):
             sim.simulate(workload())
         sim.simulate(workload(), cmem_mode="bypass")
         for name in ("cmem_read_bandwidth_bytes_per_second", "cmem_write_bandwidth_bytes_per_second"):
             config = hardware_config(cmem_mode="tiled")
-            config["parameters"][name].update(value=None, status="unknown")
+            config['parameters'][name]["value"] = None
             sim = TPUSimulator(TPUSpec(config))
             self.assertEqual(sim.simulate(workload())["counts"]["cmem_fill_bytes"], 1024)
             with self.assertRaisesRegex(ValueError, "CMEM timing parameters missing: " + name):
@@ -135,7 +135,7 @@ class CMEMTest(unittest.TestCase):
             self.assertEqual(stages[unchanged], baseline["timing"]["service_cycles"]["by_stage"][unchanged])
             self.assertGreater(r["timing"]["total_cycles"], baseline["timing"]["total_cycles"])
         config = hardware_config(cmem_mode="tiled")
-        config["parameters"]["tensorcores_per_chip"].update(value=4, status="assumed")
+        config['parameters']['tensorcores_per_chip']["value"] = 4
         r = TPUSimulator(TPUSpec(config)).simulate(workload(), mode="timing")
         self.assertEqual(r["memory"]["cmem"]["usable_bytes"], 32 * 2**20)
         self.assertAlmostEqual(r["timing"]["parameters"]["cmem_read_service_bytes_per_cycle"]["value"], 2048290355688 / 4 / 1.0e9)

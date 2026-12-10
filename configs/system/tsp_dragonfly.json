@@ -1,32 +1,5 @@
 {
-  "version": 3,
   "family": "tsp",
-  "sources": {
-    "fabric": {
-      "type": "derived_from_public_lane_rate",
-      "url": "https://doi.org/10.1145/3470496.3527405",
-      "location": "Sections 2.2 and 2.3, footnote 2. Four lanes at the common 25 Gbit/s give 12.5 GB/s; maximum lane rate 30 Gbit/s gives 15 GB/s.",
-      "version": "ISCA 2022"
-    },
-    "vendor": {
-      "type": "vendor_configuration_example",
-      "url": "https://groq.humain.ai/GroqDocs/TechDoc_Scalability.pdf#page=6",
-      "location": "RealScale, Fig. 2. One-hop 600 ns and three-hop 1800 ns examples. We anchor an idle full vector to the former; message and operating conditions are assumed.",
-      "version": "2022"
-    },
-    "scenario": {
-      "type": "engineering_assumption",
-      "version": "issue6-v3",
-      "location": "Offline deterministic port schedule. Nonpreemptive compute and C2C memory intervals; simultaneous ports share a bounded SRAM bandwidth budget. Up to three edge-disjoint stripes above 8 KiB, with at most one extra hop.",
-      "url": null
-    },
-    "framing": {
-      "type": "public_specification",
-      "url": "https://doi.org/10.1145/3470496.3527405",
-      "location": "Fig. 11: 320 B vector in a 328 B frame. Final partial vector padded to one frame by assumption.",
-      "version": "issue6-v3"
-    }
-  },
   "layout": {
     "slots_per_node": 8,
     "nodes_per_rack": 9,
@@ -36,75 +9,51 @@
     "local_topology": "ring3",
     "spare_nodes_per_rack": 1
   },
-  "layout_basis": "Fig. 6b inference ring, three physical links per direction; Fig. 6a clique supported. Nine nodes per rack with one eight-chip hot spare excluded from compute/transit. Equal live cross-rack multiplicity within actual port budgets; endpoint pairing is synthetic.",
   "forwarding": {
-    "vector_payload_bytes": 320,
-    "source_id": "fabric",
-    "location": "Groq ISCA 2022 sections 2.3 and 4, Fig. 11: 320-byte payload per full vector, 328 encoded bytes. Vectors may advance before the whole tensor arrives. Intermediate buffering uses local TSP SRAM.",
-    "tail_policy": "pad each final vector to a complete encoded frame"
+    "vector_payload_bytes": 320
   },
   "bandwidth": {
     "local": {
       "value": 12.5,
-      "unit": "GB/s",
-      "source_id": "fabric",
-      "scope": "Single direction of reference link; effective directionality is a deployment assumption"
+      "unit": "GB/s"
     },
     "node": {
       "value": 12.5,
-      "unit": "GB/s",
-      "source_id": "fabric",
-      "scope": "Single direction of reference link; effective directionality is a deployment assumption"
+      "unit": "GB/s"
     },
     "rack": {
       "value": 12.5,
-      "unit": "GB/s",
-      "source_id": "fabric",
-      "scope": "Single direction of reference link; effective directionality is a deployment assumption"
+      "unit": "GB/s"
     }
   },
   "parameters": {
     "efficiency": {
       "value": 0.975609756097561,
-      "unit": "fraction",
-      "source_id": "framing",
-      "scope": "full-vector coding efficiency; no extra idle factor"
+      "unit": "fraction"
     },
     "startup_ns": {
       "value": 0,
-      "unit": "ns",
-      "source_id": "scenario",
-      "scope": "precompiled send schedule, fixed first-vector cost included in pipeline+flight"
+      "unit": "ns"
     },
     "flight_ns": {
       "value": 573.76,
-      "unit": "ns",
-      "source_id": "scenario",
-      "scope": "assumed fixed pipeline+flight: 600 ns reference one-hop minus 328 B / 12.5 GB/s; applied uniformly to all media"
+      "unit": "ns"
     },
     "endpoint_gbps": {
       "value": 12.5,
-      "unit": "GB/s",
-      "source_id": "scenario",
-      "scope": "per physical direction; runtime also applies per-port share of on-chip memory"
+      "unit": "GB/s"
     },
     "reduce_adds_ns": {
       "value": 40,
-      "unit": "INT32 adds/ns",
-      "source_id": "scenario",
-      "scope": "half of the 1.0 GHz reference 640 GB/s read service / 8 B per INT32 reduction; runtime applies the actual shared memory budget"
+      "unit": "INT32 adds/ns"
     },
     "packet_bytes": {
       "value": 32768,
-      "unit": "B",
-      "source_id": "scenario",
-      "scope": "maximum payload per launch; vectors within a launch share its startup cost"
+      "unit": "B"
     },
     "sram_direction_gbps": {
       "value": 640,
-      "unit": "GB/s",
-      "source_id": "scenario",
-      "scope": "assume one MEM slice-equivalent per hemisphere for C2C, 2 × 320 B/cycle × 1.0 GHz; local hardware profile caps this budget"
+      "unit": "GB/s"
     }
   }
 }
