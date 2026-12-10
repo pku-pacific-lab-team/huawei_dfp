@@ -48,7 +48,7 @@ def setup(out=OUT):
     out.mkdir(parents=True, exist_ok=True)
 
 def simulator_architecture(out):
-    """Draw the two report workloads and their shared chip execution backends."""
+    """Show how workload and deployment choices feed chip and system evaluation."""
     out.mkdir(parents=True, exist_ok=True)
     fig = plt.figure(figsize=(10.6, 5.55))
     ax = fig.add_axes([0, 0, 1, 1], xlim=(0, 1000), ylim=(525, 0))
@@ -56,7 +56,7 @@ def simulator_architecture(out):
     navy, blue, teal = "#233853", "#365a82", "#428478"
     rule, body = "#bac7d1", "#384550"
 
-    def label(x, y, text, *, size=11, color=body, bold=False, align="left"):
+    def label(x, y, text, *, size=13.6, color=body, bold=False, align="left"):
         ax.text(x, y, text, fontsize=size, color=color, ha=align, va="center",
                 fontweight="bold" if bold else "normal")
 
@@ -68,57 +68,56 @@ def simulator_architecture(out):
         ax.annotate("", xy=(x, bottom), xytext=(x, top),
                     arrowprops=dict(arrowstyle="-|>", color=navy, lw=1.15,
                                     shrinkA=0, shrinkB=0, mutation_scale=10))
-        label(x + 12, (top + bottom) / 2, text, size=10)
+        label(x + 12, (top + bottom) / 2, text)
 
     for x, heading, accent, line1, line2 in (
-        (18, "多片推理请求", blue, "LLaMA3-70B 的 80 层或 DeepSeek-R1 连续四层",
-         "按批量、初始 KV 长度和并行部署展开模型"),
-        (512, "单片 FFN 请求", teal, "LLaMA3-8B 单层 FFN 或 DeepSeek-R1 单个专家 FFN",
-         "给定 token 数，展开 gate、up、激活和 down 算子"),
+        (18, "工作负载", blue, "单个算子，或由多个算子组成的计算图",
+         "指定算子类型、张量形状、精度与数据依赖"),
+        (512, "硬件与部署", teal, "选取架构及其计算单元、存储容量与带宽",
+         "多片部署还需指定张量分片、算子放置与互连拓扑"),
     ):
         panel(x, 12, 470, 104)
         ax.plot([x, x + 470], [12, 12], color=accent, lw=2)
-        label(x + 16, 35, heading, size=14, color=navy, bold=True)
+        label(x + 16, 35, heading, size=16, color=navy, bold=True)
         label(x + 16, 69, line1)
         label(x + 16, 94, line2)
-    connector(46, 117, 328, "片间\n通信\n事件")
-    connector(230, 117, 154, "逐片算子与张量形状")
-    connector(690, 117, 154, "单片算子与张量形状")
+    connector(230, 117, 154, "本片执行的算子")
+    connector(690, 117, 154, "本片资源与分片形状")
 
-    panel(114, 156, 868, 121, "#f6f7f9")
-    label(130, 180, "片内执行后端", size=14, color=navy, bold=True)
+    panel(18, 156, 964, 121, "#f6f7f9")
+    label(34, 180, "片内执行后端", size=16, color=navy, bold=True)
     label(966, 180, "按片上容量分块，按选定架构的流水和带宽约束调度",
           align="right")
-    ax.plot([130, 966], [201, 201], color=rule, lw=.8)
+    ax.plot([34, 966], [201, 201], color=rule, lw=.8)
     for i, (name, unit) in enumerate(zip(NAMES, (
         "AI Core · Cube / Vector", "TensorCore · MXU / Vector",
         "半片 · MXM / VXM", "半片 · CIM Cluster / VXM",
     ))):
-        x = 114 + 217 * i
+        x = 18 + 241 * i
         if i:
             ax.plot([x, x], [213, 265], color=rule, lw=.8)
-        label(x + 108.5, 225, name, size=12.5, color=navy, bold=True, align="center")
-        label(x + 108.5, 252, unit, size=10.5, align="center")
-    connector(230, 278, 328, "算子执行周期")
-    connector(690, 278, 328, "动作计数、FFN 执行周期")
+        label(x + 120.5, 225, name, size=14, color=navy, bold=True, align="center")
+        label(x + 120.5, 252, unit, align="center")
+    connector(230, 278, 328, "执行周期与动作计数")
+    connector(690, 278, 328, "逐片执行结果")
 
     for x, heading, line1, line2, line3, result, accent in (
-        (18, "片间拓扑与事件回放", "按数据依赖安排计算、TP 归约、PP 传输与专家通信",
-         "由链路带宽和共享端口占用确定传输完成时间",
-         "沿关键路径统计各类算子耗时和未被隐藏的通信等待",
-         "系统执行时延（ms）及关键路径分解", blue),
-        (512, "单片动态能耗核算", "动态能量 = Σ（动作计数 × 对应单位能量）",
-         "动态能效 = 有效运算数 ÷ 动态能量",
-         "平均动态功耗 = 动态能量 ÷ 执行时间",
-         "整批 FFN 动态能量（mJ）与动态能效（TOPS/W）", teal),
+        (18, "片内统计", "按输入形状与硬件约束估算算子耗时",
+         "记录乘加次数、存储读写量与片内传输量",
+         "按动作计数与单位能量核算动态能量",
+         "算子或算子组的执行时间与动态能量", blue),
+        (512, "系统回放（多片部署）", "按跨片依赖回放计算、传输与归约",
+         "在共享链路和端口上计入通信等待",
+         "汇总各片动态能量与已建模的通信能量",
+         "系统执行时延、耗时分解与动态能量", teal),
     ):
         panel(x, 330, 470, 177)
-        label(x + 16, 354, heading, size=14, color=navy, bold=True)
+        label(x + 16, 354, heading, size=16, color=navy, bold=True)
         label(x + 16, 388, line1)
         label(x + 16, 414, line2)
         label(x + 16, 440, line3)
         ax.plot([x + 16, x + 454], [463, 463], color=rule, lw=.8)
-        label(x + 16, 485, result, size=11, color=accent, bold=True)
+        label(x + 16, 485, result, color=accent, bold=True)
     fig.savefig(out / "simulator-architecture.png", dpi=180)
     plt.close(fig)
 
@@ -176,7 +175,7 @@ def specs_and_deployment(hbm_chips=64):
         moe.append(f"{chips} 片 = {layout}")
     racks = "LLaMA 5 架，DeepSeek 4 架"
     hbm_nets = (["1 台八片服务器（2 个四片 HCCS 组，组间经 PCIe）", "2 × 2 × 2 ICI 网格"]
-                if hbm_chips == 8 else ["8 台八片服务器，1 个 RoCE 叶节点", "4 × 4 × 4 ICI 电气域"])
+                if hbm_chips == 8 else ["8 台 × 8 片", "4 × 4 × 4 ICI 电气域"])
     nets = [*hbm_nets, racks, racks]
     deployments = list(map(list, zip(NAMES, dense, moe, nets)))
     return specs, deployments
@@ -317,7 +316,7 @@ def latency(data, path):
     fig, axes = plt.subplots(2, 1, figsize=(6.25, 3.62))
     fig.subplots_adjust(left=.094, right=.985, top=.81, bottom=.14, hspace=.92)
     legend(fig, COLORS, NAMES)
-    panels = (("(a)  LLaMA3-70B　整模单步 Decode", 1, 200),
+    panels = (("(a)  LLaMA3-70B　80 层单步解码", 1, 200),
               ("(b)  DeepSeek-R1　连续四层", .1, 50))
     for ax, model, (title, bottom, top) in zip(axes, MODELS, panels):
         rows = {(r["request"]["batch"], r["request"]["sequence_length"], r["architecture"]): r
@@ -328,11 +327,11 @@ def latency(data, path):
             raise ValueError(f"{model}: measured latency outside the plot range")
         ax.set_yscale("log")
         ax.set_ylim(bottom, top)
-        ticks = [v for v in (.1, .5, 1, 5, 10, 50, 100, 200) if bottom <= v <= top]
+        ticks = [v for v in (.1, 1, 10, 50, 200) if bottom <= v <= top]
         ax.yaxis.set_major_locator(FixedLocator(ticks))
         ax.yaxis.set_minor_locator(NullLocator())
         ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
-        ax.tick_params(axis="y", labelsize=6.6)
+        ax.tick_params(axis="y", labelsize=8)
         positions, labels = [], []
         for group, batch in enumerate(batches):
             start = group * (len(lengths) + .85)
@@ -352,14 +351,14 @@ def latency(data, path):
                     else:
                         raise ValueError(f"Unexpected simulation status: {row['status']}")
             ax.text(start + (len(lengths) - 1) / 2, -.33, f"batch = {batch}", ha="center",
-                    fontsize=7.4, transform=ax.get_xaxis_transform())
+                    fontsize=8, transform=ax.get_xaxis_transform())
         ax.set_xlim(-.58, positions[-1] + .58)
-        ax.set_xticks(positions, labels, fontsize=6.6)
+        ax.set_xticks(positions, labels, fontsize=8)
         ax.tick_params(axis="x", pad=4)
         ax.set_title(title, loc="left", fontsize=9.5, fontweight="bold", pad=4)
         ax.set_ylabel("时延（ms）", fontsize=8)
         grid(ax)
-    fig.text(.54, .008, "初始 KV 长度（1K = 1024 token）", ha="center", fontsize=7.6)
+    fig.text(.54, .008, "初始 KV 长度（1K = 1024 token）", ha="center", fontsize=8)
     save(fig, path)
 
 
@@ -394,6 +393,9 @@ def report_tables(main, appendix):
     energy_rows = [[str(r["batch"]), f"{r['elapsed_us']:.3f}", f"{r['effective_tops']:.2f}",
                     f"{r['average_dynamic_power_w']:.2f}", f"{r['effective_tops_per_w']:.3f}"]
                    for r in points]
+    cluster, die = main["sow"]
+    sow_rows = [[*cluster[:-1], f"{cluster[-1]}（阵列 MAC）"],
+                [*die[:-1], f"{die[-1]}（整片 FFN）"]]
     return {
         "2-1": table(["架构", "INT8 峰值（TOPS）", "主要存储", "存储带宽（TB/s）", "单向互连（GB/s）"], specs),
         "2-2": table(["架构", "LLaMA3-70B（80 层）", "DeepSeek-R1（连续四层）", "部署组织"], main["deployments"]),
@@ -401,7 +403,7 @@ def report_tables(main, appendix):
         "5-1": table(["输入 token 数", "执行时间（µs）", "有效算力（TOPS）", "平均动态功耗（W）",
                       "动态能效（TOPS/W）"], energy_rows),
         "6-1": table(["评估对象", "工艺", "频率", "INT8 峰值（TOPS）", "AE（TOPS/mm²）",
-                      "EE（TOPS/W）"], main["sow"]),
+                      "EE（TOPS/W）"], sow_rows),
         "A-1": table(["工作负载", "架构", "8 片时延（ms）", "64 片时延（ms）", "降幅"], comparisons),
     }
 
@@ -446,8 +448,8 @@ def breakdown(data, path):
 
 
 def ffn_energy_plot(data, path):
-    fig, axes = plt.subplots(2, 1, figsize=(6.25, 3.08))
-    fig.subplots_adjust(left=.11, right=.985, top=.80, bottom=.12, hspace=.78)
+    fig, axes = plt.subplots(2, 1, figsize=(6.25, 3.50))
+    fig.subplots_adjust(left=.11, right=.985, top=.82, bottom=.13, hspace=.72)
     colors = ("#335578", "#68A398", "#B97C42", "#9B8AA8")
     legend(fig, colors, ("MAC / CIM 计算", "片内存储及其通路", "HBM", "其他动态项"))
     rows = {(r["architecture"], r["batch"], r["workload"]): r for r in data["ffn_energy"]}
@@ -468,7 +470,7 @@ def ffn_energy_plot(data, path):
                 values.append((x, total))
         peak = max(total for _, total in values)
         for x, total in values:
-            ax.text(x, total + peak * .012, f"{total:.2f}", fontsize=6.4, ha="center")
+            ax.text(x, total + peak * .024, f"{total:.2f}", fontsize=8, ha="center")
         ax.set_ylim(0, peak * 1.26)
         ax.set_xlim(-.52, len(batches) - .48)
         ax.set_xticks(range(len(batches)), [str(b) for b in batches])
@@ -476,7 +478,7 @@ def ffn_energy_plot(data, path):
         ax.set_title(title, loc="left", fontsize=9.2, fontweight="bold", pad=4)
         grid(ax)
     fig.text(.55, .008, "每次调用的 token 数（每组从左到右为 Ascend、TPU、TSP、CIM-TSP）",
-             ha="center", fontsize=7.2)
+             ha="center", fontsize=8)
     save(fig, path)
 
 
