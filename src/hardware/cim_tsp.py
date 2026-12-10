@@ -204,6 +204,10 @@ class TSPCIMSpec:
             "memory_tiles": native.mem_n_slices * native.values["mem_tiles_per_slice"],
         }
 
+    def macro_area_efficiency(self):
+        clock_hz = None if self.clock_freq_ghz is None else self.clock_freq_ghz * 1e9
+        return self.macro_spec.estimate_area_efficiency(clock_hz)
+
     def derived(self):
         def quantity(value, unit, scope, formula):
             return {"value": value, "unit": unit, "scope": scope, "formula": formula,

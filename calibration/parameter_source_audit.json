@@ -3678,7 +3678,9 @@
       ]
     },
     "configs/hardware/cim_macro.json": {
-      "canonical_json_sha256": "64c4ac4eda20b82d95f1f9cfa84af51d20d241cbf1411cf0414224084933d08c",
+      "canonical_json_sha256": "7db666b07c9076ae6f5a88377d7b1a70b7cf3ce0769a9644980dfa688dbbf32c",
+      "previous_canonical_json_sha256": "64c4ac4eda20b82d95f1f9cfa84af51d20d241cbf1411cf0414224084933d08c",
+      "area_efficiency_reference": "Optional literature calibration for Macro density. Measurement and normalization sources are recorded in the hardware profile; existing parameter review counts cover execution geometry.",
       "parameter_count": 9,
       "status_counts": {
         "documented": 9

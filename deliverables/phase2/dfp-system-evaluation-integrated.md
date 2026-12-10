@@ -82,10 +82,16 @@ LLaMA 在 batch = 1、KV = 4096 时，320 片 TSP 和 CIM-TSP 的单步 Decode �
 
 | 评估对象 | 工艺 | 频率 | INT8 峰值（TOPS） | AE（TOPS/mm²） | EE（TOPS/W） |
 | --- | --- | --- | ---: | ---: | ---: |
-| CIM Cluster（单核） | 12 nm | 1 GHz | 51.2 | 待定 | 23.14 |
-| CIM-TSP（16 核 Die） | 12 nm | 1 GHz | 819 | 待定 | 11.672 |
+| CIM Cluster（单核） | 12 nm | 1 GHz | 51.2 | 13.0（Macro 折算） | 23.14 |
+| CIM-TSP（16 核 Die） | 12 nm | 1 GHz | 819 | 13.0（Macro 折算） | 11.672 |
 
-一个独立 Cluster 任务域对应一核。单核 AE 目标为 > 2 TOPS/mm²，完整 Cluster 的面积待定。单核 EE 目标为 > 20 TOPS/W，表中 **23.14 TOPS/W** 按 2 ops/MAC 和 0.086423 pJ/MAC 折算，覆盖阵列 MAC 动态能量。
+<!-- macro-ae:start -->
+本阶段按 Macro 层级评估 AE。12 nm 文献实测值为 41.6 TOPS/mm²（4 位输入、4 位权重）。按位宽乘积折算，INT8 在 800 MHz 下为 10.4 TOPS/mm²。假设面积和每周期吞吐不变，外推至 1 GHz 为 13.0 TOPS/mm²。 [Lee 等（2022）](https://doi.org/10.1109/VLSITechnologyandCir46769.2022.9830438)　[对照表 I](https://patents.google.com/patent/US12482520B2/en#description)
+
+单核 AE 目标为 > 2 TOPS/mm²。两行均按 Macro 口径折算。汇总 16 核时，阵列峰值算力和 Macro 面积均增加至 16 倍，面效仍为 13.0 TOPS/mm²。完整芯片的物理面效还须计入共享存储、外围逻辑与互连面积。
+<!-- macro-ae:end -->
+
+一个独立 Cluster 任务域对应一核。单核 EE 目标为 > 20 TOPS/W，表中 **23.14 TOPS/W** 按 2 ops/MAC 和 0.086423 pJ/MAC 折算，覆盖阵列 MAC 动态能量。
 
 16 核 Die 的输出算力目标为 128 TOPS，能效目标为 > 2 TOPS/W。表中 **819 TOPS** 为与表 1 一致的 INT8 理论峰值。图 4 的 8-token 单片 FFN 仿真给出的有效算力为 **195.14 TOPS**，平均动态功耗为 **16.72 W**，对应整片有效动态能效 **11.672 TOPS/W**。[单片指标计算](../../src/models/single_chip_energy.py) · [CIM 能耗系数](../../configs/energy/profiles/cim_tsp.json)
 

@@ -17,6 +17,7 @@ from src.hardware.vector import load_vector_execution
 from src.operators import Gemm, RMSNorm, Softmax, TensorSpec, Vector, simulate_composite, simulate_gemm, simulate_vector
 from src.operators.adapters import adapt_native_result
 from src.runtime.backends import get_backend
+from src.utils.cim_tsp_config import TSPCIMConfigLoader
 from tests.operators.test_gemm import specs
 
 
@@ -50,6 +51,11 @@ class LayeringTest(unittest.TestCase):
         cls.specs = specs()
 
     def test_complete_api_reports_match_pre_refactor_baseline(self):
+        # Replay the pre-area-calibration profile, whose configuration identity is in the golden reports.
+        loader = TSPCIMConfigLoader()
+        config = loader.load_hardware_config()
+        config["_macro_profile"].pop("area_efficiency_reference", None)
+        baseline_specs = {**self.specs, "cim_tsp": loader.create_tsp_spec(config)}
         cases = json.loads(BASELINE.read_text(encoding="utf-8"))["api_cases"]
         self.assertEqual(len(cases), 64)
         later_counts = {
@@ -62,7 +68,7 @@ class LayeringTest(unittest.TestCase):
             arch, operation, mode = case["architecture"], case["operation"], case["mode"]
             with self.subTest(architecture=arch, operation=operation, mode=mode):
                 op, simulate = baseline_operator(operation)
-                report = inspect_result(simulate(op, arch, self.specs[arch], mode=mode, **case["policy"], include_details=True))
+                report = inspect_result(simulate(op, arch, baseline_specs[arch], mode=mode, **case["policy"], include_details=True))
                 if arch in later_counts and operation == "gemm":
                     # Project onto the historical fields for the pre-refactor hashes.
                     added = later_counts[arch]

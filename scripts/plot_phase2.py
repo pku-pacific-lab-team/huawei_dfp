@@ -18,6 +18,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.phase2_cases import BATCHES, DATA, KV_LENGTHS, case_directory
+from scripts import phase2_ae
 from scripts.run_single_chip_energy import _csv_row
 from src.models.chip import load_hardware
 from src.models.config import load_model
@@ -311,12 +312,14 @@ def sow(point, chip_peak):
             and c["unit"] == "pJ/MAC" and c["status"] == "available"]
     process = f"{profile['operating_point']['process_nm']} nm"
     clock = f"{profile['operating_point']['clock_hz']/1e9:g} GHz"
+    estimate = phase2_ae.report_estimate(hw, profile["operating_point"])
+    macro_ae = phase2_ae.cell(estimate)
     return [
         ["CIM Cluster（单核）", process, clock,
-         f"{hw.derived()['int8_tops_cluster_domain']['value']:g}", "待定", f"{2/mac['value']:.2f}"],
+         f"{hw.derived()['int8_tops_cluster_domain']['value']:g}", macro_ae, f"{2/mac['value']:.2f}"],
         ["CIM-TSP（16 核 Die）", process, clock,
-         chip_peak, "待定", f"{point['effective_tops_per_w']:.3f}"],
-    ]
+         chip_peak, macro_ae, f"{point['effective_tops_per_w']:.3f}"],
+    ], estimate
 
 
 def write_main_report(article, out=OUT, filename="dfp-system-evaluation.md"):
@@ -356,7 +359,7 @@ def main(hbm_chips=64):
                          and r["workload"] == "llama3_8b_ffn"), key=lambda r: r["batch"])
     representative, = [r for r in die_points if r["batch"] == 8]
     chip_spec, = [row for row in specs if row[0] == "CIM-TSP"]
-    targets = sow(representative, chip_spec[1])
+    targets, macro_ae = sow(representative, chip_spec[1])
     inputs = sorted(p for folder in ("hardware", "system", "models", "execution", "energy")
                     for p in (ROOT/"configs"/folder).rglob("*.json"))
     config_hashes = {p.relative_to(ROOT).as_posix(): sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
@@ -367,6 +370,7 @@ def main(hbm_chips=64):
                 deployment_columns=["architecture","llama3_70b","deepseek_r1_layers_30_33","fabric"],
                 sow_columns=["scope","process","clock","int8_peak_tops","ae_tops_per_mm2","ee_tops_per_w"],
                 sow_ee_basis=["CIM array MAC dynamic energy", "single-chip LLaMA3-8B FFN dynamic energy at 8 tokens"],
+                sow_macro_ae=macro_ae, macro_execution_sha256=phase2_ae.macro_execution_hash(),
                 sow_targets={"cluster_ae_min_exclusive_tops_per_mm2":2, "cluster_ee_min_exclusive_tops_per_w":20,
                              "die_output_tops":128, "die_ee_min_exclusive_tops_per_w":2},
                 sow_working_point={k: representative[k] for k in
@@ -412,6 +416,7 @@ def main(hbm_chips=64):
         f"上述 FFN 工作点的有效输出为 {representative['effective_tops']:.2f} TOPS，平均动态功耗为 {representative['average_dynamic_power_w']:.2f} W。"
         "[单片指标计算](../../../src/models/single_chip_energy.py) · [CIM 能耗系数](../../../configs/energy/profiles/cim_tsp.json)",
     ]
+    notes[5] = phase2_ae.note_block(macro_ae) + "\n\n" + notes[5]
     if hbm_chips == 8:
         eight_chip_scan = [r for r in cases.values() if r["architecture"] in ("ascend","tpu")]
         completed = sum(r["status"] == "ok" for r in eight_chip_scan)
@@ -452,8 +457,12 @@ def main(hbm_chips=64):
                "foreach ($workload in 'llama3_8b_ffn','deepseek_r1_expert_ffn') {",
                "    python scripts/run_single_chip_energy.py --workload $workload --batches 1 8 32 64 --output-dir results/phase2/energy/$workload",
                "}",
-               "python scripts/plot_phase2.py" + chip_arg, "```", ""])
+               "python scripts/plot_phase2.py" + chip_arg, "```", "",
+               "仅更新表 6 的 Macro 面效时，在工程根目录运行 `python scripts/phase2_ae.py` 即可复用已保存的逐点数据。"
+               "如需同步现有 Word 交付件，使用安装了 python-docx 的 Python，并追加 `--docx \"交付件的完整路径.docx\"`。", ""])
     (out/"README.md").write_text("\n".join(md),encoding="utf-8")
+    if hbm_chips == 64:
+        phase2_ae.update_authored_reports(macro_ae)
     print(out)
 
 if __name__=="__main__":

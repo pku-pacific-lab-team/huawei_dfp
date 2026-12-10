@@ -75,6 +75,8 @@ class HemisphereTest(unittest.TestCase):
         self.assertIsNone(report["timing"]["total_cycles"])
         self.assertIsNone(report["energy"]["total_pj"])
         self.assertIsNone(report["area"]["total_mm2"])
+        self.assertIsNone(report["area"]["tops_per_mm2"])
+        self.assertEqual(report["area"]["macro_estimate"], self.spec.macro_area_efficiency())
 
     def test_tail_useful_macs_are_logical_not_internal_actions(self):
         report = self.sim.simulate(1, 1, 1)
