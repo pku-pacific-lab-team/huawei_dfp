@@ -52,7 +52,7 @@ class MacroSpecificationTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             spec.values["weight_bits"] = 4
         changed = profile()
-        changed["parameters"]["weight_bits"]["source_version"] = "different source"
+        changed["profile_id"] += "-alternative"
         self.assertNotEqual(identity, CIMMacroSpec(changed).reference_id)
 
     def test_old_schema_and_retired_timing_fields_are_rejected(self):
@@ -82,7 +82,7 @@ class MacroActionTest(unittest.TestCase):
             "shift_accumulates": 256})
         self.assertIsNone(result["cycles"])
         self.assertIsNone(result["energy_pj"])
-        self.assertIsNone(result["area_mm2"])
+        self.assertNotIn("area_mm2", result)
 
     def test_tail_has_useful_and_full_physical_counts(self):
         result = self.model.compute(3, k=7, n=5)["counts"]

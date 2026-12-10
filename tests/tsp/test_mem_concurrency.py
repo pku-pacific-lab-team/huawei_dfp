@@ -37,7 +37,7 @@ class MEMConcurrencyTest(unittest.TestCase):
         for field, expected, psum_span in (("mem_read_bpc", 23, (29,45)),
                                            ("mem_write_bpc", 19, (28,36))):
             cfg = copy.deepcopy(self.config)
-            cfg["parameters"][field].update(value=160, status="assumed")
+            cfg['parameters'][field]["value"] = 160
             other = TSPSimulator(TSPSpec(cfg)).simulate(4, 640, 640, **opts)
             tile = other["schedule"]["tiles"][-1]
             reads = [(at, at + duration) for at, duration, ports in tile["row_transfers"] if "mem_read" in ports]
@@ -62,7 +62,7 @@ class MEMConcurrencyTest(unittest.TestCase):
         self.assertNotIn("mem_shared", result["timing"]["resources"])
         for field, expected in (("mem_read_bpc", 20), ("mem_write_bpc", 32)):
             cfg = copy.deepcopy(self.cim_config)
-            cfg["_native_reference_config"]["parameters"][field].update(value=160, status="assumed")
+            cfg['_native_reference_config']['parameters'][field]["value"] = 160
             other = TSPCIMSimulator(self.cim_loader.create_tsp_spec(cfg)).simulate(4, 640, 640, **opts)
             self.assertEqual(other["schedule"]["waves"][0]["row_interval_cycles"], expected)
             self.assertEqual(other["action_counts"], result["action_counts"])
@@ -82,13 +82,13 @@ class MEMConcurrencyTest(unittest.TestCase):
     def test_missing_directional_services_are_not_inferred(self):
         for name in ("mem_read_bpc", "mem_write_bpc"):
             cfg = copy.deepcopy(self.config)
-            cfg["parameters"][name].update(value=None, status="unknown")
+            cfg['parameters'][name]["value"] = None
             sim = TSPSimulator(TSPSpec(cfg))
             self.assertIn(name, sim.simulate(1, 16, 16)["timing"]["missing_parameters"])
             with self.assertRaisesRegex(ValueError, name):
                 sim.simulate(1, 16, 16, mode="timing")
             cfg = copy.deepcopy(self.cim_config)
-            cfg["_native_reference_config"]["parameters"][name].update(value=None, status="unknown")
+            cfg['_native_reference_config']['parameters'][name]["value"] = None
             sim = TSPCIMSimulator(self.cim_loader.create_tsp_spec(cfg))
             with self.assertRaisesRegex(ValueError, name):
                 sim.simulate(1, 16, 16, mode="timing")
@@ -122,7 +122,7 @@ class MEMConcurrencyTest(unittest.TestCase):
             for mode in ("count", "timing"):
                 report = sim.simulate(2, 16, 16, mode=mode)
                 self.assertEqual(report["execution_contract"]["rules"]["mem_read_write"], POLICY)
-                self.assertEqual(report["execution_contract"]["status"], "assumed")
+                self.assertEqual(report["execution_contract"]["rules"]["mem_read_write"], "independent_assumed_conflict_free")
                 self.assertIn("conflict-free bank layout", " ".join(report["limitations"]))
                 self.assertNotIn("mem_shared_bpc", report["timing"].get("parameters", {}))
 

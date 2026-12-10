@@ -15,7 +15,7 @@ PROFILES = {
 
 def read_execution(raw, architecture):
     fields = {"scope", "resident_boundary", "schedule", "default_tile_mkn", "buffer_slots",
-              "weight_load_overlap", "fixed_latency_cycles", "rules", "status", "source", "version", "conditions"}
+              "weight_load_overlap", "fixed_latency_cycles", "rules"}
     if architecture == "tpu":
         fields.update(("cmem_mode", "cmem_groups_mn", "cmem_buffer_slots"))
     if architecture == "ascend":
@@ -48,11 +48,6 @@ def read_execution(raw, architecture):
     values = raw["fixed_latency_cycles"]
     if not isinstance(values, dict) or set(values) != latencies or any(type(x) is not int or x < 0 for x in values.values()):
         raise ValueError("execution.fixed_latency_cycles: required nonnegative integer cycle allowances")
-    if raw["status"] != "assumed":
-        raise ValueError("execution policy must retain assumed status")
-    for key in ("source", "version", "conditions"):
-        if not isinstance(raw[key], str) or not raw[key].strip():
-            raise ValueError("execution: missing " + key)
     rules = raw["rules"]
     expected = {
         "ascend": {"default_l1_k", "route_resources"},
@@ -76,8 +71,7 @@ def read_execution(raw, architecture):
         # Schema 9 callers can still supply their own capacities and latencies.
         # Describe the effective timing policy in their emitted contract.
         rules = {**rules, "inter_tile_overlap": "weight_prefetch_and_writeback"}
-        raw = {**raw, "rules": rules, "version": raw["version"] + " (migrated to rolling IW v3)",
-               "conditions": "One pending LW, ordered local IW/ACC and overlapped, in-order MEM writeback; see timing assumptions."}
+        raw = {**raw, "rules": rules}
     if architecture in fixed and rules != fixed[architecture]:
         raise ValueError("execution.rules: unsupported analytical policy")
     if architecture == "ascend":

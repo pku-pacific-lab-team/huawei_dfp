@@ -66,9 +66,7 @@ class HemisphereTest(unittest.TestCase):
         self.assertEqual(report["timing"]["compute_occupancy"]["value"], 16)
         self.assertIsNone(report["timing"]["total_cycles"])
         self.assertIsNone(report["energy"]["total_pj"])
-        self.assertIsNone(report["area"]["total_mm2"])
-        self.assertIsNone(report["area"]["tops_per_mm2"])
-        self.assertEqual(report["area"]["macro_estimate"], self.spec.macro_area_efficiency())
+        self.assertNotIn("area", report)
 
     def test_tail_useful_macs_are_logical_not_internal_actions(self):
         report = self.sim.simulate(1, 1, 1)
@@ -160,13 +158,13 @@ class HemisphereTest(unittest.TestCase):
         self.assertEqual(b["memory"]["capacity_bytes"],110*2**20)
         for name in ("mem_read_bpc", "mem_write_bpc", "vxm_base_ops_per_cycle", "vxm_int32_add_cost", "vxm_add_latency_cycles"):
             config = copy.deepcopy(self.config)
-            config["_native_reference_config"]["parameters"][name].update(value=None,status="unknown")
+            config['_native_reference_config']['parameters'][name]["value"] = None
             sim = TSPCIMSimulator(self.loader.create_tsp_spec(config))
             self.assertIsNone(sim.simulate(1,321,32)["timing"]["total_cycles"])
             with self.assertRaisesRegex(ValueError,"Missing CIM hemisphere timing"):
                 sim.simulate(1,321,32,mode="timing")
         config = copy.deepcopy(self.config)
-        config["_native_reference_config"]["parameters"]["clock_ghz"].update(value=None,status="unknown")
+        config['_native_reference_config']['parameters']['clock_ghz']["value"] = None
         result = TSPCIMSimulator(self.loader.create_tsp_spec(config)).simulate(1,320,640,mode="timing")
         self.assertEqual(result["timing"]["total_cycles"],199)
         self.assertIsNone(result["timing"]["time_ns"])

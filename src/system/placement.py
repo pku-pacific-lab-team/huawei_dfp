@@ -1,4 +1,4 @@
-"""Place Issue #4 ranks and bound the resident-memory requirement."""
+"""Place model ranks and bound the resident-memory requirement."""
 from itertools import product
 from math import ceil
 

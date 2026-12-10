@@ -36,14 +36,14 @@ class VXMServiceTest(unittest.TestCase):
 
     def test_only_active_operations_require_parameters(self):
         for name in VXM_SERVICE_PARAMETERS:
-            self.config["parameters"][name].update(value=None, status="unknown")
+            self.config['parameters'][name]["value"] = None
         spec = TSPSpec(self.config)
         self.assertEqual(spec.vxm_service_cycles({}), 0)
         self.assertEqual(spec.vxm_service_cycles({"fp32_exp": 0}), 0)
         with self.assertRaisesRegex(ValueError, "vxm_base_ops_per_cycle.*vxm_fp32_exp_cost"):
             spec.vxm_service_cycles({"fp32_exp": 1})
-        self.config["parameters"]["vxm_base_ops_per_cycle"].update(value=320, status="assumed")
-        self.config["parameters"]["vxm_int32_add_cost"].update(value=1, status="assumed")
+        self.config['parameters']['vxm_base_ops_per_cycle']["value"] = 320
+        self.config['parameters']['vxm_int32_add_cost']["value"] = 1
         spec = TSPSpec(self.config)
         self.assertEqual(spec.vxm_service_cycles({"int32_add": 320, "fp32_exp": 0}), 1)
         self.assertEqual(TSPSimulator(spec).simulate(2, 321, 641, mode="timing")["timing"]["total_cycles"], 161)
@@ -84,7 +84,7 @@ class VXMServiceTest(unittest.TestCase):
         self.assertEqual(service["gemm_operations"], ["int32_add"])
         self.assertFalse(service["nonlinear_included_in_gemm"])
         self.assertEqual(service["missing_parameters"], [])
-        self.assertEqual(set(service["assumed_inputs"]), set(VXM_SERVICE_PARAMETERS))
+        self.assertTrue(service["base_ops_per_cycle"] > 0)
         self.assertIn("not_native_instruction", service["special_function_model"])
         service["operation_costs"]["fp32_exp"] = 999
         self.assertEqual(self.spec.vxm_service_cycles({"fp32_exp": 2560}), 15)
@@ -122,7 +122,7 @@ class VXMServiceTest(unittest.TestCase):
                 self.assertNotIn("vxm_fp32_exp_cost", costly["timing"]["parameters"])
 
     def test_missing_add_cost_is_required_only_for_cross_k(self):
-        self.config["parameters"]["vxm_int32_add_cost"].update(value=None, status="unknown")
+        self.config['parameters']['vxm_int32_add_cost']["value"] = None
         sim = TSPSimulator(TSPSpec(self.config))
         self.assertEqual(sim.simulate(1, 16, 16, mode="timing")["timing"]["total_cycles"], 42)
         self.assertIn("vxm_int32_add_cost", sim.simulate(1, 321, 16)["timing"]["missing_parameters"])

@@ -91,12 +91,12 @@ class L2Test(unittest.TestCase):
 
     def test_missing_inputs_and_unsupported_policies_fail_explicitly(self):
         cfg = hardware_config(False)
-        cfg["chip"]["l2_bytes_per_cycle"].update(value=None,status="unknown")
+        cfg['chip']['l2_bytes_per_cycle']["value"] = None
         sim = AscendSimulator(AscendSpec(cfg))
         sim.simulate(workload())
         with self.assertRaisesRegex(ValueError, "chip.l2_bytes_per_cycle"):
             sim.simulate(workload(), "timing")
-        cfg["chip"]["l2_bytes"].update(value=None,status="unknown")
+        cfg['chip']['l2_bytes']["value"] = None
         with self.assertRaisesRegex(ValueError, "chip.l2_bytes"):
             AscendSimulator(AscendSpec(cfg)).simulate(workload())
         base = hardware_config(False)

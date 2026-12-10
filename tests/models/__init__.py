@@ -1,1 +1,1 @@
-"""Issue #4 model and chip mapping tests."""
+"""Decode model and chip mapping tests."""

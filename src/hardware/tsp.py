@@ -1,6 +1,5 @@
-"""Issue #2 TSP specifications; single-hemisphere analytical execution."""
+"""Native TSP specifications; single-hemisphere analytical execution."""
 from .execution import read_execution
-from .documentation import without_documentation
 # 规格层统一原生 TSP 的 MEM、stream、MXM 和 VXM 口径，CIM-TSP 也引用其中共享部分。
 import copy
 import hashlib
@@ -57,9 +56,8 @@ VXM_ADD_PARAMETERS = ("vxm_base_ops_per_cycle", "vxm_int32_add_cost", "vxm_add_l
 
 class TSPSpec:
     def __init__(self, config):
-        config = without_documentation(config)
         self.execution = read_execution(config.get("execution"), "tsp")
-        required = {"execution", "schema_version", "model", "profile_id", "description", "parameters", "memory_tile_capacity", "supported_formats"}
+        required = {"execution", "schema_version", "model", "profile_id", "parameters", "memory_tile_capacity", "supported_formats"}
         if not isinstance(config, dict) or set(config) != required:
             raise ValueError(f"TSP reference schema 9 requires {sorted(required)}")
         if type(config["schema_version"]) is not int or config["schema_version"] != 9 or config["model"] != "tsp_analytical_reference":
@@ -184,7 +182,6 @@ class TSPSpec:
                 for op, name in VXM_OPERATION_COSTS.items()},
             "gemm_operations": ["int32_add"], "nonlinear_included_in_gemm": False,
             "special_function_model": "algorithmic_work_proxy_not_native_instruction_timing",
-            "assumed_inputs": [name for name in VXM_SERVICE_PARAMETERS if self.parameters[name]["status"] == "assumed"],
             "missing_parameters": [name for name in VXM_SERVICE_PARAMETERS if v[name] is None],
             "conditions": "One task allocation from the central VXM, not replicated per hemisphere. "
                           "Chip peak assumes one basic operation per ALU per cycle; the reference assigns "
@@ -224,7 +221,7 @@ class TSPSpec:
                 "clock_domains": None, "control_domains": None}
 
     def derived(self):
-        # 派生值一并携带依赖及其核验状态，计算出一个数字不意味着假设已经变成实测。
+        # 派生结果记录公式和所用参数名。
         definitions = {
             "lanes_chip": (self.total_lanes, "lane", "superlanes * lanes_per_superlane", ["superlanes", "lanes_per_superlane"]),
             "planes_chip": (self.total_mxm_planes_chip, "plane", "hemispheres * planes_per_hemisphere", ["hemispheres", "planes_per_hemisphere"]),
@@ -234,9 +231,7 @@ class TSPSpec:
             "stream_bpc_per_direction": (self.stream_bw_per_direction_bytes_per_cycle, "byte/cycle", "streams_per_direction * stream_width_bytes", ["streams_per_direction", "stream_width_bytes"]),
             "geometric_int8_tops_chip": (self.peak_tops(), "TOPS", "planes_chip * plane_dim**2 * 2 * clock_ghz / 1000", ["hemispheres", "planes_per_hemisphere", "plane_dim", "clock_ghz"]),
         }
-        result = {key: {"value": value, "unit": unit, "formula": formula, "dependencies": deps,
-                      "dependency_status": {d: self.parameters[d]["status"] for d in deps},
-                      "dependency_verification": {d: self.parameters[d]["verification"] for d in deps}}
+        result = {key: {"value": value, "unit": unit, "formula": formula, "dependencies": deps}
                 for key, (value, unit, formula, deps) in definitions.items()}
         result["vxm_service"] = self.vxm_service()
         return result

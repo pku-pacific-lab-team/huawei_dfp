@@ -1,0 +1,311 @@
+# 动态能耗计费依据
+
+系数作用于实际计费动作。未定价的非零动作使能量小计标为 partial。运行时系数可在 configs/energy 中调整。
+
+### ascend.json
+
+- primary_source_family — accelergy_aladdin_cacti
+- actions / vector/boundary_to_fp32/{'precision_policy': 'mixed_source_proxy'} / origin — estimator_backed
+- actions / vector/boundary_to_fp32/{'precision_policy': 'mixed_source_proxy'} / derivation_ref — target-conversions.json#/rows/0
+- actions / vector/boundary_to_fp32/{'precision_policy': 'mixed_source_proxy'} / target_evidence — scaled_estimate
+- actions / vector/boundary_to_int8/{'precision_policy': 'mixed_source_proxy'} / origin — estimator_backed
+- actions / vector/boundary_to_int8/{'precision_policy': 'mixed_source_proxy'} / derivation_ref — target-conversions.json#/rows/4
+- actions / vector/boundary_to_int8/{'precision_policy': 'mixed_source_proxy'} / target_evidence — scaled_estimate
+- actions / vector/fp32_add/{} / origin — estimator_backed
+- actions / vector/fp32_add/{} / derivation_ref — target-conversions.json#/rows/8
+- actions / vector/fp32_add/{} / target_evidence — scaled_estimate
+- actions / vector/fp32_exp/{} / origin — estimator_backed
+- actions / vector/fp32_exp/{} / derivation_ref — target-conversions.json#/rows/12
+- actions / vector/fp32_exp/{} / target_evidence — scaled_estimate
+- actions / vector/fp32_max/{} / origin — estimator_backed
+- actions / vector/fp32_max/{} / derivation_ref — target-conversions.json#/rows/16
+- actions / vector/fp32_max/{} / target_evidence — scaled_estimate
+- actions / vector/fp32_mul/{} / origin — estimator_backed
+- actions / vector/fp32_mul/{} / derivation_ref — target-conversions.json#/rows/20
+- actions / vector/fp32_mul/{} / target_evidence — scaled_estimate
+- actions / vector/fp32_rcp/{} / origin — estimator_backed
+- actions / vector/fp32_rcp/{} / derivation_ref — target-conversions.json#/rows/24
+- actions / vector/fp32_rcp/{} / target_evidence — scaled_estimate
+- actions / vector/fp32_rsqrt/{} / origin — estimator_backed
+- actions / vector/fp32_rsqrt/{} / derivation_ref — target-conversions.json#/rows/28
+- actions / vector/fp32_rsqrt/{} / target_evidence — scaled_estimate
+- actions / vector/fp32_sub/{} / origin — estimator_backed
+- actions / vector/fp32_sub/{} / derivation_ref — target-conversions.json#/rows/32
+- actions / vector/fp32_sub/{} / target_evidence — scaled_estimate
+- actions / vector/int32_add/{} / origin — estimator_backed
+- actions / vector/int32_add/{} / derivation_ref — target-conversions.json#/rows/37
+- actions / vector/int32_add/{} / target_evidence — scaled_estimate
+- actions / cube/int8_mac/{} / origin — estimator_backed
+- actions / cube/int8_mac/{} / derivation_ref — target-conversions.json#/rows/42
+- actions / cube/int8_mac/{} / target_evidence — scaled_estimate
+- actions / hbm/read/{} / origin — literature_proxy
+- actions / hbm/read/{} / derivation_ref — target-conversions.json#/rows/46
+- actions / hbm/read/{} / target_evidence — source_operating_point
+- actions / l2/read/{} / origin — estimator_backed
+- actions / l2/read/{} / derivation_ref — target-conversions.json#/rows/47
+- actions / l2/read/{} / target_evidence — scaled_estimate
+- actions / ub/read/{} / origin — estimator_backed
+- actions / ub/read/{} / derivation_ref — target-conversions.json#/rows/48
+- actions / ub/read/{} / target_evidence — scaled_estimate
+- actions / l0c_to_ub/transfer/{} / origin — estimator_backed
+- actions / l0c_to_ub/transfer/{} / derivation_ref — target-conversions.json#/rows/54
+- actions / l0c_to_ub/transfer/{} / target_evidence — scaled_estimate
+- actions / l1_to_l0a/transfer/{} / origin — estimator_backed
+- actions / l1_to_l0a/transfer/{} / derivation_ref — target-conversions.json#/rows/55
+- actions / l1_to_l0a/transfer/{} / target_evidence — scaled_estimate
+- actions / l1_to_l0b/transfer/{} / origin — estimator_backed
+- actions / l1_to_l0b/transfer/{} / derivation_ref — target-conversions.json#/rows/56
+- actions / l1_to_l0b/transfer/{} / target_evidence — scaled_estimate
+- actions / hbm/write/{} / origin — literature_proxy
+- actions / hbm/write/{} / derivation_ref — target-conversions.json#/rows/70
+- actions / hbm/write/{} / target_evidence — source_operating_point
+- actions / l2/write/{} / origin — estimator_backed
+- actions / l2/write/{} / derivation_ref — target-conversions.json#/rows/71
+- actions / l2/write/{} / target_evidence — scaled_estimate
+- actions / ub/write/{} / origin — estimator_backed
+- actions / ub/write/{} / derivation_ref — target-conversions.json#/rows/72
+- actions / ub/write/{} / target_evidence — scaled_estimate
+
+### cim_tsp.json
+
+- primary_source_family — accelergy_aladdin_cacti_with_independent_cim_macro
+- actions / vxm/boundary_to_fp32/{'precision_policy': 'mixed_source_proxy'} / origin — estimator_backed
+- actions / vxm/boundary_to_fp32/{'precision_policy': 'mixed_source_proxy'} / derivation_ref — target-conversions.json#/rows/3
+- actions / vxm/boundary_to_fp32/{'precision_policy': 'mixed_source_proxy'} / target_evidence — scaled_estimate
+- actions / vxm/boundary_to_int8/{'precision_policy': 'mixed_source_proxy'} / origin — estimator_backed
+- actions / vxm/boundary_to_int8/{'precision_policy': 'mixed_source_proxy'} / derivation_ref — target-conversions.json#/rows/7
+- actions / vxm/boundary_to_int8/{'precision_policy': 'mixed_source_proxy'} / target_evidence — scaled_estimate
+- actions / vxm/fp32_add/{} / origin — estimator_backed
+- actions / vxm/fp32_add/{} / derivation_ref — target-conversions.json#/rows/11
+- actions / vxm/fp32_add/{} / target_evidence — scaled_estimate
+- actions / vxm/fp32_exp/{} / origin — estimator_backed
+- actions / vxm/fp32_exp/{} / derivation_ref — target-conversions.json#/rows/15
+- actions / vxm/fp32_exp/{} / target_evidence — scaled_estimate
+- actions / vxm/fp32_max/{} / origin — estimator_backed
+- actions / vxm/fp32_max/{} / derivation_ref — target-conversions.json#/rows/19
+- actions / vxm/fp32_max/{} / target_evidence — scaled_estimate
+- actions / vxm/fp32_mul/{} / origin — estimator_backed
+- actions / vxm/fp32_mul/{} / derivation_ref — target-conversions.json#/rows/23
+- actions / vxm/fp32_mul/{} / target_evidence — scaled_estimate
+- actions / vxm/fp32_rcp/{} / origin — estimator_backed
+- actions / vxm/fp32_rcp/{} / derivation_ref — target-conversions.json#/rows/27
+- actions / vxm/fp32_rcp/{} / target_evidence — scaled_estimate
+- actions / vxm/fp32_rsqrt/{} / origin — estimator_backed
+- actions / vxm/fp32_rsqrt/{} / derivation_ref — target-conversions.json#/rows/31
+- actions / vxm/fp32_rsqrt/{} / target_evidence — scaled_estimate
+- actions / vxm/fp32_sub/{} / origin — estimator_backed
+- actions / vxm/fp32_sub/{} / derivation_ref — target-conversions.json#/rows/35
+- actions / vxm/fp32_sub/{} / target_evidence — scaled_estimate
+- actions / inter_superlane_reduction/int32_add/{} / origin — estimator_backed
+- actions / inter_superlane_reduction/int32_add/{} / derivation_ref — target-conversions.json#/rows/40
+- actions / inter_superlane_reduction/int32_add/{} / target_evidence — scaled_estimate
+- actions / vxm/int32_add/{} / origin — estimator_backed
+- actions / vxm/int32_add/{} / derivation_ref — target-conversions.json#/rows/41
+- actions / vxm/int32_add/{} / target_evidence — scaled_estimate
+- actions / macro/int8_mac/{} / origin — project_reference
+- actions / macro/int8_mac/{} / derivation_ref — target-conversions.json#/rows/45
+- actions / macro/int8_mac/{} / target_evidence — scaled_estimate
+- actions / cim_result_buffer/read/{} / origin — estimator_backed
+- actions / cim_result_buffer/read/{} / derivation_ref — target-conversions.json#/rows/52
+- actions / cim_result_buffer/read/{} / target_evidence — scaled_estimate
+- actions / mem/read/{} / origin — estimator_backed
+- actions / mem/read/{} / derivation_ref — target-conversions.json#/rows/53
+- actions / mem/read/{} / target_evidence — scaled_estimate
+- actions / stream/transfer/{'route': 'activation_stream_bytes'} / origin — estimator_backed
+- actions / stream/transfer/{'route': 'activation_stream_bytes'} / derivation_ref — target-conversions.json#/rows/64
+- actions / stream/transfer/{'route': 'activation_stream_bytes'} / target_evidence — scaled_estimate
+- actions / stream/transfer/{'route': 'psum_stream_bytes'} / origin — estimator_backed
+- actions / stream/transfer/{'route': 'psum_stream_bytes'} / derivation_ref — target-conversions.json#/rows/65
+- actions / stream/transfer/{'route': 'psum_stream_bytes'} / target_evidence — scaled_estimate
+- actions / stream/transfer/{'route': 'write_stream_bytes'} / origin — estimator_backed
+- actions / stream/transfer/{'route': 'write_stream_bytes'} / derivation_ref — target-conversions.json#/rows/66
+- actions / stream/transfer/{'route': 'write_stream_bytes'} / target_evidence — scaled_estimate
+- actions / stream_from_vxm/transfer/{} / origin — estimator_backed
+- actions / stream_from_vxm/transfer/{} / derivation_ref — target-conversions.json#/rows/67
+- actions / stream_from_vxm/transfer/{} / target_evidence — scaled_estimate
+- actions / stream_to_vxm/transfer/{} / origin — estimator_backed
+- actions / stream_to_vxm/transfer/{} / derivation_ref — target-conversions.json#/rows/68
+- actions / stream_to_vxm/transfer/{} / target_evidence — scaled_estimate
+- actions / macro/weight_program/{} / origin — estimator_backed
+- actions / macro/weight_program/{} / derivation_ref — target-conversions.json#/rows/69
+- actions / macro/weight_program/{} / target_evidence — scaled_estimate
+- actions / cim_result_buffer/write/{} / origin — estimator_backed
+- actions / cim_result_buffer/write/{} / derivation_ref — target-conversions.json#/rows/76
+- actions / cim_result_buffer/write/{} / target_evidence — scaled_estimate
+- actions / mem/write/{} / origin — estimator_backed
+- actions / mem/write/{} / derivation_ref — target-conversions.json#/rows/77
+- actions / mem/write/{} / target_evidence — scaled_estimate
+- actions / macro/context_switch/{} / origin — estimator_backed
+- actions / macro/context_switch/{} / derivation_ref — target-conversions.json#/rows/78
+- actions / macro/context_switch/{} / target_evidence — scaled_estimate
+- actions / cim_input_register/read/{} / origin — estimator_backed
+- actions / cim_input_register/read/{} / derivation_ref — target-conversions.json#/rows/79
+- actions / cim_input_register/read/{} / target_evidence — scaled_estimate
+- actions / stream/transfer/{'route': 'weight_stream_bytes'} / origin — estimator_backed
+- actions / stream/transfer/{'route': 'weight_stream_bytes'} / derivation_ref — target-conversions.json#/rows/81
+- actions / stream/transfer/{'route': 'weight_stream_bytes'} / target_evidence — scaled_estimate
+
+### tpu.json
+
+- primary_source_family — accelergy_aladdin_cacti
+- actions / vector/boundary_to_fp32/{'precision_policy': 'mixed_source_proxy'} / origin — estimator_backed
+- actions / vector/boundary_to_fp32/{'precision_policy': 'mixed_source_proxy'} / derivation_ref — target-conversions.json#/rows/1
+- actions / vector/boundary_to_fp32/{'precision_policy': 'mixed_source_proxy'} / target_evidence — scaled_estimate
+- actions / vector/boundary_to_int8/{'precision_policy': 'mixed_source_proxy'} / origin — estimator_backed
+- actions / vector/boundary_to_int8/{'precision_policy': 'mixed_source_proxy'} / derivation_ref — target-conversions.json#/rows/5
+- actions / vector/boundary_to_int8/{'precision_policy': 'mixed_source_proxy'} / target_evidence — scaled_estimate
+- actions / vector/fp32_add/{} / origin — estimator_backed
+- actions / vector/fp32_add/{} / derivation_ref — target-conversions.json#/rows/9
+- actions / vector/fp32_add/{} / target_evidence — scaled_estimate
+- actions / vector/fp32_exp/{} / origin — estimator_backed
+- actions / vector/fp32_exp/{} / derivation_ref — target-conversions.json#/rows/13
+- actions / vector/fp32_exp/{} / target_evidence — scaled_estimate
+- actions / vector/fp32_max/{} / origin — estimator_backed
+- actions / vector/fp32_max/{} / derivation_ref — target-conversions.json#/rows/17
+- actions / vector/fp32_max/{} / target_evidence — scaled_estimate
+- actions / vector/fp32_mul/{} / origin — estimator_backed
+- actions / vector/fp32_mul/{} / derivation_ref — target-conversions.json#/rows/21
+- actions / vector/fp32_mul/{} / target_evidence — scaled_estimate
+- actions / vector/fp32_rcp/{} / origin — estimator_backed
+- actions / vector/fp32_rcp/{} / derivation_ref — target-conversions.json#/rows/25
+- actions / vector/fp32_rcp/{} / target_evidence — scaled_estimate
+- actions / vector/fp32_rsqrt/{} / origin — estimator_backed
+- actions / vector/fp32_rsqrt/{} / derivation_ref — target-conversions.json#/rows/29
+- actions / vector/fp32_rsqrt/{} / target_evidence — scaled_estimate
+- actions / vector/fp32_sub/{} / origin — estimator_backed
+- actions / vector/fp32_sub/{} / derivation_ref — target-conversions.json#/rows/33
+- actions / vector/fp32_sub/{} / target_evidence — scaled_estimate
+- actions / vector/int32_add/{} / origin — estimator_backed
+- actions / vector/int32_add/{} / derivation_ref — target-conversions.json#/rows/38
+- actions / vector/int32_add/{} / target_evidence — scaled_estimate
+- actions / mxu/int8_mac/{} / origin — estimator_backed
+- actions / mxu/int8_mac/{} / derivation_ref — target-conversions.json#/rows/43
+- actions / mxu/int8_mac/{} / target_evidence — scaled_estimate
+- actions / hbm/read/{} / origin — literature_proxy
+- actions / hbm/read/{} / derivation_ref — target-conversions.json#/rows/49
+- actions / hbm/read/{} / target_evidence — source_operating_point
+- actions / shared_sram/read/{} / origin — estimator_backed
+- actions / shared_sram/read/{} / derivation_ref — target-conversions.json#/rows/50
+- actions / shared_sram/read/{} / target_evidence — scaled_estimate
+- actions / hbm/write/{} / origin — literature_proxy
+- actions / hbm/write/{} / derivation_ref — target-conversions.json#/rows/73
+- actions / hbm/write/{} / target_evidence — source_operating_point
+- actions / shared_sram/write/{} / origin — estimator_backed
+- actions / shared_sram/write/{} / derivation_ref — target-conversions.json#/rows/74
+- actions / shared_sram/write/{} / target_evidence — scaled_estimate
+
+### tsp.json
+
+- primary_source_family — accelergy_aladdin_cacti
+- actions / vxm/boundary_to_fp32/{'precision_policy': 'mixed_source_proxy'} / origin — estimator_backed
+- actions / vxm/boundary_to_fp32/{'precision_policy': 'mixed_source_proxy'} / derivation_ref — target-conversions.json#/rows/2
+- actions / vxm/boundary_to_fp32/{'precision_policy': 'mixed_source_proxy'} / target_evidence — scaled_estimate
+- actions / vxm/boundary_to_int8/{'precision_policy': 'mixed_source_proxy'} / origin — estimator_backed
+- actions / vxm/boundary_to_int8/{'precision_policy': 'mixed_source_proxy'} / derivation_ref — target-conversions.json#/rows/6
+- actions / vxm/boundary_to_int8/{'precision_policy': 'mixed_source_proxy'} / target_evidence — scaled_estimate
+- actions / vxm/fp32_add/{} / origin — estimator_backed
+- actions / vxm/fp32_add/{} / derivation_ref — target-conversions.json#/rows/10
+- actions / vxm/fp32_add/{} / target_evidence — scaled_estimate
+- actions / vxm/fp32_exp/{} / origin — estimator_backed
+- actions / vxm/fp32_exp/{} / derivation_ref — target-conversions.json#/rows/14
+- actions / vxm/fp32_exp/{} / target_evidence — scaled_estimate
+- actions / vxm/fp32_max/{} / origin — estimator_backed
+- actions / vxm/fp32_max/{} / derivation_ref — target-conversions.json#/rows/18
+- actions / vxm/fp32_max/{} / target_evidence — scaled_estimate
+- actions / vxm/fp32_mul/{} / origin — estimator_backed
+- actions / vxm/fp32_mul/{} / derivation_ref — target-conversions.json#/rows/22
+- actions / vxm/fp32_mul/{} / target_evidence — scaled_estimate
+- actions / vxm/fp32_rcp/{} / origin — estimator_backed
+- actions / vxm/fp32_rcp/{} / derivation_ref — target-conversions.json#/rows/26
+- actions / vxm/fp32_rcp/{} / target_evidence — scaled_estimate
+- actions / vxm/fp32_rsqrt/{} / origin — estimator_backed
+- actions / vxm/fp32_rsqrt/{} / derivation_ref — target-conversions.json#/rows/30
+- actions / vxm/fp32_rsqrt/{} / target_evidence — scaled_estimate
+- actions / vxm/fp32_sub/{} / origin — estimator_backed
+- actions / vxm/fp32_sub/{} / derivation_ref — target-conversions.json#/rows/34
+- actions / vxm/fp32_sub/{} / target_evidence — scaled_estimate
+- actions / weight_buffer_to_mxm/install/{} / origin — estimator_backed
+- actions / weight_buffer_to_mxm/install/{} / derivation_ref — target-conversions.json#/rows/36
+- actions / weight_buffer_to_mxm/install/{} / target_evidence — scaled_estimate
+- actions / vxm/int32_add/{} / origin — estimator_backed
+- actions / vxm/int32_add/{} / derivation_ref — target-conversions.json#/rows/39
+- actions / vxm/int32_add/{} / target_evidence — scaled_estimate
+- actions / mxm/int8_mac/{} / origin — estimator_backed
+- actions / mxm/int8_mac/{} / derivation_ref — target-conversions.json#/rows/44
+- actions / mxm/int8_mac/{} / target_evidence — scaled_estimate
+- actions / mem/read/{} / origin — estimator_backed
+- actions / mem/read/{} / derivation_ref — target-conversions.json#/rows/51
+- actions / mem/read/{} / target_evidence — scaled_estimate
+- actions / stream/transfer/{'route': 'activation_stream_bytes'} / origin — estimator_backed
+- actions / stream/transfer/{'route': 'activation_stream_bytes'} / derivation_ref — target-conversions.json#/rows/57
+- actions / stream/transfer/{'route': 'activation_stream_bytes'} / target_evidence — scaled_estimate
+- actions / stream/transfer/{'route': 'psum_stream_bytes'} / origin — estimator_backed
+- actions / stream/transfer/{'route': 'psum_stream_bytes'} / derivation_ref — target-conversions.json#/rows/58
+- actions / stream/transfer/{'route': 'psum_stream_bytes'} / target_evidence — scaled_estimate
+- actions / stream/transfer/{'route': 'result_stream_bytes'} / origin — estimator_backed
+- actions / stream/transfer/{'route': 'result_stream_bytes'} / derivation_ref — target-conversions.json#/rows/59
+- actions / stream/transfer/{'route': 'result_stream_bytes'} / target_evidence — scaled_estimate
+- actions / stream/transfer/{'route': 'weight_stream_bytes'} / origin — estimator_backed
+- actions / stream/transfer/{'route': 'weight_stream_bytes'} / derivation_ref — target-conversions.json#/rows/60
+- actions / stream/transfer/{'route': 'weight_stream_bytes'} / target_evidence — scaled_estimate
+- actions / stream/transfer/{'route': 'write_stream_bytes'} / origin — estimator_backed
+- actions / stream/transfer/{'route': 'write_stream_bytes'} / derivation_ref — target-conversions.json#/rows/61
+- actions / stream/transfer/{'route': 'write_stream_bytes'} / target_evidence — scaled_estimate
+- actions / stream_from_vxm/transfer/{} / origin — estimator_backed
+- actions / stream_from_vxm/transfer/{} / derivation_ref — target-conversions.json#/rows/62
+- actions / stream_from_vxm/transfer/{} / target_evidence — scaled_estimate
+- actions / stream_to_vxm/transfer/{} / origin — estimator_backed
+- actions / stream_to_vxm/transfer/{} / derivation_ref — target-conversions.json#/rows/63
+- actions / stream_to_vxm/transfer/{} / target_evidence — scaled_estimate
+- actions / mem/write/{} / origin — estimator_backed
+- actions / mem/write/{} / derivation_ref — target-conversions.json#/rows/75
+- actions / mem/write/{} / target_evidence — scaled_estimate
+- actions / inter_superlane_reduction/register_access/{} / origin — estimator_backed
+- actions / inter_superlane_reduction/register_access/{} / derivation_ref — target-conversions.json#/rows/80
+- actions / inter_superlane_reduction/register_access/{} / target_evidence — scaled_estimate
+
+### interconnect.json
+
+- schema_version — 1
+- coefficients — [{"value": 3.2, "unit": "pJ/bit", "origin": "literature_proxy", "target_evidence": "source_operating_point", "source": {"url": "https://doi.org/10.23919/VLSITECHNOLOGYANDCIR65189.2025.11075116", "reference": "Javadi, Lin and Anand, IEEE Symposium on VLSI Technology and Circuits 2025", "process_nm": 16, "signaling": "NRZ", "bit_rate_gbps": 25, "channel_loss_db": 47}, "count_basis": "payload_byte_hops", "count_multiplier": 8, "includes": "One electrical transmitter and one electrical receiver per directed hop.", "excludes": "Additional protocol and encoding bits, memory endpoint traffic, reduction arithmetic, and optical components.", "applies_to": [{"architecture": "ascend", "medium": "hccs", "scope": "Intra-server HCCS link"}, {"architecture": "tpu", "medium": "ici", "scope": "Electrical mesh edge within one 4x4x4 cube"}]}, {"value": 5.6, "unit": "pJ/bit", "origin": "literature_proxy", "target_evidence": "source_operating_point", "source": {"transmitter": {"url": "https://doi.org/10.3390/electronics10010068", "reference": "Bae, Cho and Jeong, Electronics 2021, PCIe Gen4 PHY transmitter, Figure 5", "process_nm": 28, "bit_rate_gbps": 16, "energy_pj_per_bit": 1.93}, "receiver": {"url": "https://doi.org/10.1109/JSSC.2014.2344008", "reference": "16 Gb/s 8-tap DFE and baud-rate CDR receiver, IEEE JSSC 2014", "process_nm": 22, "signaling": "NRZ", "bit_rate_gbps": 16, "channel_loss_db_at_8ghz": 34, "energy_pj_per_bit": 3.7}, "derivation": "Add the transmitter and receiver estimates from the two sources at 16 Gb/s. Round 5.63 to 5.6 pJ/bit."}, "count_basis": "payload_byte_hops", "count_multiplier": 8, "includes": "One PCIe transmitter and receiver for the modeled directed inter-group hop.", "excludes": "Additional protocol and encoding bits, host or switch logic, and memory endpoint traffic.", "applies_to": [{"architecture": "ascend", "medium": "pcie", "scope": "Modeled PCIe transfer between HCCS groups in one server"}]}, {"value": 6.0, "unit": "pJ/bit", "origin": "literature_proxy", "target_evidence": "source_operating_point", "source": {"url": "https://escholarship.org/uc/item/67z0d2wn", "reference": "Zhao et al., Quantifying Interconnect Energy Efficiency on Perlmutter, 2026, section IV-C, Figure 6 and Table III", "source_network": "HPE Slingshot with Cassini NICs and Rosetta switches", "sender_nic_and_host_pcie_pj_per_bit": 4.1, "one_switch_two_link_path_pj_per_bit": 3.9, "derivation": "Use the sender NIC+PCIe measurement as a proxy for both endpoints and add the separate one-switch path cost. The sum is 12.1 pJ per payload bit. Apportion this equally across two modeled hops and use 6.0 pJ/bit per hop."}, "count_basis": "payload_byte_hops", "count_multiplier": 8, "includes": "One half of the estimated dynamic energy of two NIC endpoints and the one-switch, two-link path.", "excludes": "Idle and link-maintenance power, memory endpoint traffic, and reduction arithmetic.", "applies_to": [{"architecture": "ascend", "medium": "roce", "scope": "NPU-to-leaf or leaf-to-NPU hop on a two-hop, single-leaf path"}]}, {"value": 3.2, "unit": "pJ/bit", "origin": "literature_proxy", "target_evidence": "source_operating_point", "source": {"url": "https://doi.org/10.23919/VLSITECHNOLOGYANDCIR65189.2025.11075116", "reference": "Javadi, Lin and Anand, IEEE Symposium on VLSI Technology and Circuits 2025", "process_nm": 16, "signaling": "NRZ", "bit_rate_gbps": 25, "channel_loss_db": 47}, "count_basis": "frame_byte_hops", "count_multiplier": 8, "includes": "One electrical transmitter and one electrical receiver per directed hop, charged on the modeled C2C frame.", "excludes": "Additional PHY encoding and FEC beyond the counted C2C frame, endpoint and forwarding SRAM, and reduction arithmetic.", "applies_to": [{"architecture": "tsp", "medium": "local", "scope": "Electrical C2C link within a node"}, {"architecture": "tsp", "medium": "node", "scope": "Electrical C2C link between nodes in one rack"}, {"architecture": "cim_tsp", "medium": "local", "scope": "Electrical C2C link within a node"}, {"architecture": "cim_tsp", "medium": "node", "scope": "Electrical C2C link between nodes in one rack"}]}, {"value": 35.0, "unit": "pJ/bit", "origin": "literature_proxy", "target_evidence": "source_operating_point", "source": {"url": "https://www.cisco.com/c/en/us/products/collateral/interfaces-modules/transceiver-modules/datasheet-c78-736282.html", "reference": "Cisco 100GBASE QSFP Modules Data Sheet, Table 3, QSFP-100G-AOC", "power_w_per_cable_end": 3.5, "nominal_bit_rate_gbps_per_direction": 100, "derivation": "Normalize the 7 W specification for both ends by 200 Gb/s of aggregate nominal full-duplex line capacity to obtain 35 pJ per modeled frame bit."}, "count_basis": "frame_byte_hops", "count_multiplier": 8, "includes": "Both active optical cable modules, including always-on module power amortized at the nominal full-duplex rate.", "excludes": "Host chip SerDes, endpoint and forwarding SRAM, and reduction arithmetic.", "applies_to": [{"architecture": "tsp", "medium": "rack", "scope": "Direct inter-rack active optical cable"}, {"architecture": "cim_tsp", "medium": "rack", "scope": "Direct inter-rack active optical cable"}]}]
+
+### 动作计费边界
+
+- digital_mac / includes — Systolic PE dynamic energy per active INT8 MAC (without M-padding): one 8x8 multiply, one INT32 accumulate, and PE-internal pipeline register accesses (activation 8-bit 1R+1W, stationary weight 8-bit 1R, partial sum 32-bit 1R+1W = 88 register bits/MAC).
+- digital_mac / excludes — Named SRAM banks, stream interconnects, inter-chip links, and static leakage power.
+- vector_op / includes — One modeled scalar operation of the named dtype and its datapath-local register activity.
+- vector_op / excludes — SRAM, links and leakage. Timing-equivalent operations are not energy counts for nonlinear operations.
+- conversion / includes — One modeled storage-boundary conversion with a declared mixed-source proxy where the report does not distinguish source dtypes.
+- conversion / excludes — Memory traffic, links and separate instructions already represented by this conversion.
+- sram / includes — One modeled byte at the named SRAM read or write endpoint; convert pJ/access using a declared full-width reference access.
+- sram / excludes — External links, peer SRAM endpoints, and leakage. Payload bytes are not measured bank transactions.
+- hbm / includes — An HBM read or write per bit of modeled payload. The selected source must state which device/controller/IO costs it includes.
+- hbm / excludes — On-chip SRAM endpoints and C2C. Do not use a per-wire-bit coefficient without matching the payload boundary.
+- ascend_route / includes — One L1 read plus L0A/L0B write, or one L0C read plus UB write, per modeled route byte. All endpoints use the Ascend UB SRAM proxy.
+- ascend_route / excludes — Wire and routing energy, other port accesses, and separately reported HBM/L2/Vector actions. Do not also charge these same endpoint accesses.
+- stream / includes — A single-stage register update proxy per bit of modeled padded stream payload on the identified segment/direction.
+- stream / excludes — Source/destination storage, physical wire/routing energy, internal weight installation, and C2C. This is not a bit-hop count.
+- weight_install / includes — One MXM destination weight-register write per modeled word loaded by LW.
+- weight_install / excludes — MEM reads, incoming streams, IW bank selection and MXM compute.
+- mxm_psum_registers / includes — Two register reads and one write per cross-SuperLane INT32 PSUM add in the native MXM.
+- mxm_psum_registers / excludes — The INT32 adder, already covered by digital_mac, and separately modeled cross-K-tile VXM adds.
+- cim_mac / includes — One issued INT8 Macro MAC, including local bit products, tree reduction and shift accumulation.
+- cim_mac / excludes — Separate activation capture, result readout, weight programming, context state/support, host SRAM, stream and cross-Macro reduction. Reject a source that already includes separate charges under this policy.
+- cim_readout / includes — One write and one read per byte of valid INT32 results at the Core buffer after within-tile K reduction.
+- cim_readout / excludes — Array compute, pre-reduction Macro outputs, both reduction stages, downstream MEM writeback and transport.
+- cim_program / includes — One geometry-specific context-bank SRAM write proxy per modeled Macro weight programming byte, covering the banks selected by each LW wordline.
+- cim_program / excludes — MEM reads, streams, context switches and Macro compute.
+- cim_activation_capture / includes — One equivalent 32-bit register read per four captured input bytes at the CIM Macro periphery.
+- cim_activation_capture / excludes — MEM reads, stream transfers, and array computation.
+- cim_context_switch / includes — One local context SRAM bank read as the energy proxy for each modeled Macro context selection change.
+- cim_context_switch / excludes — Weight data reads, programming writes, and shared MEM access.
+
+## 计费覆盖范围
+
+- component_active_idle_and_leakage — Need component-level activity or residency, not total elapsed cycles multiplied by an activity rate.
+- independent_register_access — Unobserved register activity is outside the model. Vector coefficients include local register activity. Stream transfers and CIM activation capture use payload-based register proxies.
+- unobserved_memory_endpoints — Do not infer Ascend L0/L1 internal/HBM-to-L1 SRAM accesses or unreported staging endpoints from HBM traffic, capacity or a different route.
+- physical_storage_transactions — Current SRAM/HBM inputs are modeled payload; physical access granularity and burst/transaction counts are unobserved.
+- tsp_off_chip_supply — Weight paging or off-chip supply is outside the native TSP/CIM-TSP ledger.
+- intra_chip_handoffs — Cross-unit or cross-hemisphere handoffs and reshuffles currently lack independent traffic/activity counts.
+- chip_to_chip — Issue #6 must supply billed bits or bit-hops with link type; the logical transport manifest is not a physical ledger.

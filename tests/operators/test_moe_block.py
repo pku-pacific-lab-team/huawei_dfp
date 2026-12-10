@@ -149,12 +149,12 @@ class MoEBlockTest(unittest.TestCase):
 
     def test_profiles_unknown_cost_count_and_timing_failure(self):
         block = copy.deepcopy(load_block_execution().config)
-        block["parameters"]["fp32_rcp_cost"].update(value=None, status="unknown")
+        block['parameters']['fp32_rcp_cost']["value"] = None
         self.run_op(whole().router, block_execution=BlockExecution(block), mode="count")
         with self.assertRaises(ValueError):
             self.run_op(whole().router, block_execution=BlockExecution(block), mode="timing")
         baseline = self.run_op(mode="timing")
-        block["parameters"]["fp32_rcp_cost"].update(value=700, status="assumed")
+        block['parameters']['fp32_rcp_cost']["value"] = 700
         slow = self.run_op(mode="timing", block_execution=BlockExecution(block))
         self.assertEqual(baseline.action_ledger, slow.action_ledger)
         self.assertGreater(slow.cycle_count, baseline.cycle_count)
@@ -187,7 +187,7 @@ class MoEBlockTest(unittest.TestCase):
         self.assertEqual(baseline.action_ledger, slow.action_ledger)
         self.assertGreater(slow.cycle_count, baseline.cycle_count)
         cfg = raw("tpu")
-        cfg["parameters"]["clock_hz"].update(value=None, status="unknown")
+        cfg['parameters']['clock_hz']["value"] = None
         # Per-second memory services require a clock: missing timing data must fail,
         # while pure work/capacity remains available.
         simulate_moe(whole(), "tpu", TPUSpec(cfg), mode="count")

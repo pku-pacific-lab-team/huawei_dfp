@@ -7,7 +7,7 @@ from functools import lru_cache
 from collections import Counter
 
 from .block_graph import BlockCapacityError, widths
-from .config import SOURCES, load_model
+from .config import model_source, load_model
 from .configuration import model_configuration
 from .deepseek_block import MLARank, TokenShardedMLARank
 from .deepseek_experts import ExpertOperators, R1Kernels
@@ -311,5 +311,5 @@ def run_deepseek_model(
     return dict(
         _run_deepseek(c, request, architecture, spec, stages, routing, mode, auto_tile,
                       config_dir=config_dir, backbone=backbone, energy_profile=energy_profile),
-        source=dict(SOURCES["deepseek_r1"]),
+        source=model_source("deepseek_r1"),
     )

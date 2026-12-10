@@ -35,14 +35,14 @@ class VectorServiceTest(unittest.TestCase):
 
     def test_only_requested_operations_require_parameters(self):
         for name in VECTOR_SERVICE_PARAMETERS:
-            self.config["vector"][name].update(value=None, status="unknown")
+            self.config['vector'][name]["value"] = None
         spec = AscendSpec(self.config)
         self.assertEqual(spec.vector_service_cycles({}), 0)
         self.assertEqual(spec.vector_service_cycles({"fp32_exp": 0}), 0)
         with self.assertRaisesRegex(ValueError, "vector.base_ops_per_cycle.*vector.fp32_exp_cost"):
             spec.vector_service_cycles({"fp32_exp": 1})
-        self.config["vector"]["base_ops_per_cycle"].update(value=64, status="assumed")
-        self.config["vector"]["int32_add_cost"].update(value=1, status="assumed")
+        self.config['vector']['base_ops_per_cycle']["value"] = 64
+        self.config['vector']['int32_add_cost']["value"] = 1
         spec = AscendSpec(self.config)
         self.assertEqual(spec.vector_service_cycles({"int32_add": 64, "fp32_exp": 0}), 1)
         with self.assertRaisesRegex(ValueError, "vector.fp32_rsqrt_cost"):
@@ -51,7 +51,7 @@ class VectorServiceTest(unittest.TestCase):
     def test_gemm_does_not_invoke_vector_or_require_unused_services(self):
         base = AscendSimulator(self.spec).simulate(workload(33, 289, 97), "timing")
         for name in VECTOR_SERVICE_PARAMETERS:
-            self.config["vector"][name].update(value=None, status="unknown")
+            self.config['vector'][name]["value"] = None
         report = AscendSimulator(AscendSpec(self.config)).simulate(workload(33, 289, 97), "timing")
         for key in ("counts", "action_counts", "memory", "cache", "stages", "timing"):
             self.assertEqual(base[key], report[key], key)
@@ -65,7 +65,7 @@ class VectorServiceTest(unittest.TestCase):
     def test_inventory_and_clock_do_not_implicitly_scale_service(self):
         self.assertNotIn("units_per_core", self.config["vector"])
         self.config["chip"]["architectural_cores"]["value"] = 64
-        self.config["clock_freq_ghz"].update(value=None, status="unknown")
+        self.config['clock_freq_ghz']["value"] = None
         spec = AscendSpec(self.config)
         self.assertEqual(spec.vector_service_cycles({"fp32_exp": 64}), 15)
         self.assertEqual(spec.vector_service(), self.spec.vector_service())

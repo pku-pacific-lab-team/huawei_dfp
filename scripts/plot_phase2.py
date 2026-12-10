@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.phase2_cases import BATCHES, DATA, KV_LENGTHS, case_directory
 from scripts.run_single_chip_energy import _csv_row
+from scripts.phase2_area import report_estimate
 from src.models.chip import load_hardware
 from src.models.config import load_model
 from src.models.deepseek_placement import recommended_stages
@@ -221,19 +222,9 @@ def load_cases(hbm_chips=64):
                 raise ValueError(f"Rerun the LLaMA CIM-TSP case with cold weight contexts: {r['request']}")
     return cases, reps
 
-def report_estimate(hw, conditions):
-    ae = hw.macro_area_efficiency()
-    if ae is None:
-        raise ValueError("Phase 2 requires a Macro area reference and a hardware clock")
-    if (ae["reference"]["process_nm"], ae["target_clock_hz"]) != (conditions["process_nm"], conditions["clock_hz"]):
-        raise ValueError("Macro AE and report must use the same process and target clock")
-    return ae
-
-
 def macro_execution_hash():
     # Cached timings only survive a change to area calibration, not geometry or scheduling.
     config = json.loads((ROOT / MACRO_CONFIG).read_bytes())
-    config.pop("area_efficiency_reference", None)
     return sha256(json.dumps(config, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 

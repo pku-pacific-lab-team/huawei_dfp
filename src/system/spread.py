@@ -1,4 +1,6 @@
 """Paired DeepSeek route sensitivity at fixed placement and request."""
+import json
+from pathlib import Path
 from math import isfinite
 from random import Random
 from statistics import fmean
@@ -43,6 +45,12 @@ def reference_placement(report, config, mapping):
 
 
 def scenario_design(report, config, mapping):
+    seed_path = Path(__file__).resolve().parents[2] / "configs/execution/routing.json"
+    domains = json.loads(seed_path.read_bytes())
+    if (set(domains) != {"candidate_domain", "selection_domain"}
+            or any(not isinstance(value, str) or not value for value in domains.values())
+            or domains["candidate_domain"] == domains["selection_domain"]):
+        raise ValueError("Paired route sampling requires two distinct seed domains")
     c = load_model("deepseek_r1")
     stages, slots, layout = reference_placement(report, config, mapping)
     rack_size = layout["slots_per_node"] * layout["nodes_per_rack"]
@@ -60,7 +68,7 @@ def scenario_design(report, config, mapping):
                                         + 4 * (slots[group[0]] // rack_size != root_rack))
                      for group in stage["expert_groups"]]
             for step in range(report["request"]["decode_steps"]):
-                rng = Random(f"issue6-candidates-v1/{layer}/{step}")
+                rng = Random(f"{domains['candidate_domain']}/{layer}/{step}")
                 pool = []
                 for _ in range(512):
                     logical = rng.sample(range(c["n_group"]), c["topk_group"])
@@ -82,7 +90,7 @@ def scenario_design(report, config, mapping):
                     for traffic, candidates in (("low", ordered[:tail]), ("high", ordered[-tail:])):
                         name = f"{concentration}_{traffic}"
                         for seed in SEEDS:
-                            selector = Random(f"issue6-select-v1/{name}/{seed}/{layer}/{step}")
+                            selector = Random(f"{domains['selection_domain']}/{name}/{seed}/{layer}/{step}")
                             picks = [selector.choice(candidates) for _ in range(report["request"].get("batch", 1))]
                             sample = samples[name, seed]
                             rows = [row for _, _, row in picks]

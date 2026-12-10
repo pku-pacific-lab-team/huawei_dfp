@@ -7,6 +7,13 @@ from src.operators.connections import io_contract
 import json
 
 
+def workload_path(name):
+    from pathlib import Path
+    tests = Path(__file__).resolve().parent
+    example = tests.parents[1] / "configs" / "workload" / "operators" / (name + ".json")
+    return example if example.exists() else tests / "fixtures" / "workloads" / (name + ".json")
+
+
 def inspect_result(result):
     native = result.native_report
     return {**result.to_dict(), "native_report": native,

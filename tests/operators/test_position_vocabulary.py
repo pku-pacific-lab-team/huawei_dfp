@@ -4,6 +4,7 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import unittest
+from tests.operators.inspection import workload_path
 
 from src.hardware.blocks import BlockExecution, load_block_execution
 from src.hardware.tpu import TPUSpec
@@ -20,7 +21,7 @@ KINDS = ("rope", "embedding", "vocabulary_projection")
 
 
 def config(kind):
-    return json.loads((ROOT / f"configs/workload/operators/{kind}.json").read_text(encoding="utf-8"))
+    return json.loads(workload_path(kind).read_text(encoding="utf-8"))
 
 
 def rope(batch=2, qheads=4, kheads=2, dim=10, positions=9, position=5):
@@ -249,7 +250,7 @@ class PositionVocabularyTest(unittest.TestCase):
 
     def test_used_costs_sensitive_unknown_costs_only_reject_consumers(self):
         cfg = copy.deepcopy(load_block_execution().config)
-        cfg["parameters"]["to_fp32_cost"].update(value=None, status="unknown")
+        cfg['parameters']['to_fp32_cost']["value"] = None
         block = BlockExecution(cfg)
         self.run_block(parse_block_workload(config("embedding")), mode="timing", block_execution=block)
         for op in (rope(), parse_block_workload(config("vocabulary_projection"))):

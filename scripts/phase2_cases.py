@@ -96,8 +96,9 @@ if __name__ == "__main__":
     parser.add_argument("--length", type=int, nargs="+", help="Initial KV lengths (defaults to the model's scan grid)")
     parser.add_argument("--breakdown", action="store_true")
     parser.add_argument("--ascend-tpu-chips", type=int, choices=(8, 64), default=64)
+    parser.add_argument("--output-dir", type=Path)
     args = parser.parse_args()
-    directory = case_directory(args.arch, args.ascend_tpu_chips)
+    directory = args.output_dir or case_directory(args.arch, args.ascend_tpu_chips)
     directory.mkdir(parents=True, exist_ok=True)
     for b in args.batch:
         for length in args.length or KV_LENGTHS[args.model]:

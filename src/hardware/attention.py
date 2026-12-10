@@ -8,12 +8,12 @@ from pathlib import Path
 class AttentionExecution:
     def __init__(self, config):
         fixed = {"schema_version": 1, "schedule": "serial_query_heads", "cache": "preallocated_append_only",
-                 "reuse": "no_cross_query_head_reuse", "layout": "symbolic_padded_head_views", "status": "assumed"}
-        if not isinstance(config, dict) or set(config) != set(fixed) | {"profile_id", "source", "conditions"}:
+                 "reuse": "no_cross_query_head_reuse", "layout": "symbolic_padded_head_views"}
+        if not isinstance(config, dict) or set(config) != set(fixed) | {"profile_id"}:
             raise ValueError("Expected attention execution profile schema 1")
         if type(config["schema_version"]) is not int or any(config[k] != v for k, v in fixed.items()):
             raise ValueError("Unsupported attention execution policy")
-        for key in ("profile_id", "source", "conditions"):
+        for key in ("profile_id",):
             if not isinstance(config[key], str) or not config[key].strip():
                 raise ValueError(f"Attention profile requires {key}")
         self.config = deepcopy(config)

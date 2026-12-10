@@ -95,7 +95,7 @@ class TPUCountTest(unittest.TestCase):
         r = TPUSimulator(spec()).simulate(workload())
         self.assertFalse(r["boundary"]["numeric_values_simulated"])
         for group, key in (("timing", "total_cycles"), ("timing", "time_ns"), ("timing", "throughput_gops"),
-                           ("energy", "total_pj"), ("area", "total_mm2")):
+                           ("energy", "total_pj")):
             self.assertIsNone(r[group][key])
             self.assertEqual(r[group]["status"], "not_evaluated")
         self.assertNotIn("events", r)
@@ -111,8 +111,8 @@ class TPUCountTest(unittest.TestCase):
         baseline = TPUSimulator(spec()).simulate(workload(3, 5, 7), tile=(2, 3, 4))
         for cores, mxus in ((1, 4), (4, 4), (2, 1), (2, 8)):
             config = hardware_config()
-            config["parameters"]["tensorcores_per_chip"].update(value=cores, status="assumed")
-            config["parameters"]["mxus_per_tensorcore"].update(value=mxus, status="assumed")
+            config['parameters']['tensorcores_per_chip']["value"] = cores
+            config['parameters']['mxus_per_tensorcore']["value"] = mxus
             report = TPUSimulator(TPUSpec(config)).simulate(workload(3, 5, 7), tile=(2, 3, 4))
             with self.subTest(cores=cores, mxus=mxus):
                 for name in ("counts", "action_counts", "counting_policy", "boundary", "timing"):
@@ -127,7 +127,7 @@ class TPUCountTest(unittest.TestCase):
         config = hardware_config()
         # The 11-byte full block fits the 12-byte chip inventory, but not either 6-byte VMEM.
         for name in ("vmem_physical_bytes", "vmem_usable_bytes"):
-            config["parameters"][name].update(value=6, status="assumed")
+            config['parameters'][name]["value"] = 6
         report = TPUSimulator(TPUSpec(config)).simulate(workload(1, 1, 2))
         self.assertEqual(report["hardware_inventory"]["chip"]["private_vmem_bytes"], 12)
         self.assertEqual(report["memory"]["vmem"]["usable_bytes"], 6)
@@ -135,7 +135,7 @@ class TPUCountTest(unittest.TestCase):
         self.assertEqual(report["counts"]["compute_blocks"], 2)
         self.assertEqual(report["memory"]["hbm"]["logical_footprint_bytes"], 11)
         # Chip HBM is not multiplied by two TensorCores to satisfy this footprint.
-        config["parameters"]["hbm_usable_bytes"].update(value=10, status="assumed")
+        config['parameters']['hbm_usable_bytes']["value"] = 10
         with self.assertRaisesRegex(ValueError, "HBM"):
             TPUSimulator(TPUSpec(config)).simulate(workload(1, 1, 2))
 
@@ -226,7 +226,7 @@ class TPUTimingTest(unittest.TestCase):
     def test_chip_core_count_changes_bandwidth_share_not_compute_resources(self):
         baseline = TPUSimulator(spec()).simulate(workload(), mode="timing")
         config = hardware_config()
-        config["parameters"]["tensorcores_per_chip"].update(value=4, status="assumed")
+        config['parameters']['tensorcores_per_chip']["value"] = 4
         other = TPUSimulator(TPUSpec(config)).simulate(workload(), mode="timing")
         self.assertEqual(other["counts"], baseline["counts"])
         self.assertEqual(other["timing"]["service_cycles"]["by_stage"]["matrix_compute"], 32)
@@ -238,7 +238,7 @@ class TPUTimingTest(unittest.TestCase):
         for name in ("clock_hz", "hbm_bandwidth_bytes_per_second", "mxus_per_tensorcore",
                      "mxu_rows", "mxu_columns", "int8_macs_per_cell_cycle", "vmem_bandwidth_bytes_per_second"):
             config = hardware_config()
-            config["parameters"][name].update(value=None, status="unknown")
+            config['parameters'][name]["value"] = None
             sim = TPUSimulator(TPUSpec(config))
             with self.subTest(parameter=name):
                 report = sim.simulate(workload())
@@ -260,22 +260,22 @@ class TPUTimingTest(unittest.TestCase):
         self.assertEqual(r["parameter_provenance"]["vmem_bandwidth_bytes_per_second"]["value"], 1024000000000)
         params = r["timing"]["parameters"]
         self.assertEqual(params["vmem_service_bytes_per_cycle"]["value"], 1024)
-        self.assertEqual(params["vmem_service_bytes_per_cycle"]["status"], "assumed")
+        self.assertEqual(params["vmem_service_bytes_per_cycle"]["selection"], "configured")
         self.assertEqual(params["hbm_share_bytes_per_second"]["value"], 600e9)
         for item in params.values():
-            self.assertTrue({"value", "unit", "scope", "status", "source", "conditions"} <= item.keys())
-            self.assertTrue(item.get("source_version") or item.get("version"))
+            self.assertTrue({"value", "unit", "scope"} <= item.keys())
+            self.assertIsNotNone(item["value"])
         config = hardware_config()
-        config["parameters"]["vmem_bandwidth_bytes_per_second"].update(value=1000000000, status="assumed")
+        config['parameters']['vmem_bandwidth_bytes_per_second']["value"] = 1000000000
         slow = TPUSimulator(TPUSpec(config)).simulate(workload(1, 1, 1), mode="timing")
         self.assertEqual(slow["timing"]["parameters"]["dma_service_bytes_per_cycle"]["value"], 1)
         self.assertEqual(slow["timing"]["total_cycles"], 267)
         self.assertIsNone(slow["energy"]["total_pj"])
-        self.assertIsNone(slow["area"]["total_mm2"])
+        self.assertNotIn("area", slow)
 
     def test_large_block_count_is_aggregated_without_event_expansion(self):
         config = hardware_config()
-        config["parameters"]["vmem_usable_bytes"].update(value=6, status="assumed")
+        config['parameters']['vmem_usable_bytes']["value"] = 6
         r = TPUSimulator(TPUSpec(config)).simulate(workload(1000, 1000, 1000), mode="timing")
         self.assertEqual(r["timing"]["scheduled_blocks"], 10**9)
         self.assertEqual(r["timing"]["total_cycles"], 5 * 10**9 + 254 * 10**6)

@@ -5,7 +5,7 @@ from dataclasses import asdict
 from functools import lru_cache
 
 from .block_graph import BlockCapacityError
-from .config import SOURCES, load_model
+from .config import model_source, load_model
 from .configuration import model_configuration
 from .compute_path import compute_path_report, tile_metrics
 from .decoder_kernels import DecoderKernels
@@ -247,4 +247,4 @@ def run_llama_model(request, architecture, spec, *, stages=None, pp=None, tp=Non
         raise ValueError("Use an explicit stage plan or the uniform PP and TP options")
     result = _run_model(config, request, architecture, spec, stages, mode, auto_tile,
                         config_dir=config_dir, backbone=backbone, energy_profile=energy_profile)
-    return dict(result, model="llama3_70b", source=dict(SOURCES["llama3_70b"]))
+    return dict(result, model="llama3_70b", source=model_source("llama3_70b"))

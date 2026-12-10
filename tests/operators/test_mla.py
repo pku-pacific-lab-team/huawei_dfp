@@ -4,6 +4,7 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import unittest
+from tests.operators.inspection import workload_path
 
 from src.hardware.blocks import BlockExecution, load_block_execution
 from src.hardware.tpu import TPUSpec
@@ -22,7 +23,7 @@ KINDS = ("mla_preprocess", "mla_cache")
 
 
 def config(kind):
-    return json.loads((ROOT / f"configs/workload/operators/{kind}.json").read_text(encoding="utf-8"))
+    return json.loads(workload_path(kind).read_text(encoding="utf-8"))
 
 
 def preprocess():
@@ -156,7 +157,7 @@ class MLATest(unittest.TestCase):
 
     def test_used_conversion_profile_and_rope_tile_failures(self):
         cfg = copy.deepcopy(load_block_execution().config)
-        cfg["parameters"]["to_int8_cost"].update(value=None, status="unknown")
+        cfg['parameters']['to_int8_cost']["value"] = None
         profile = BlockExecution(cfg)
         self.run_preprocess(block_execution=profile, mode="count")
         with self.assertRaises(ValueError):

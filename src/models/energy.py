@@ -46,23 +46,17 @@ def _load_coefficients(path, architecture, mapping):
                 "operating_point": mapping["operating_point"], "accounting_policy": mapping["accounting_policy"]}
     if not isinstance(profile, dict) or any(profile.get(k) != v for k, v in expected.items()):
         raise ValueError(f"Incompatible energy coefficient profile: {path}")
-    source_family = profile.get("primary_source_family")
-    if not isinstance(source_family, str) or not source_family:
-        raise ValueError(f"Missing energy coefficient source family: {path}")
     rows = profile.get("coefficients")
     if not isinstance(rows, list) or not rows:
         raise ValueError(f"Expected a nonempty coefficient table: {path}")
     coefficients = {}
     units = {"pJ/MAC", "pJ/op", "pJ/element", "pJ/byte", "pJ/bit", "pJ/switch"}
-    origins = {"placeholder", "estimator_backed", "literature_proxy", "project_reference", "silicon_calibrated"}
-    source_exceptions = {
-        ("literature_proxy", "hbm", "hbm", "read", "pJ/bit"),
-        ("literature_proxy", "hbm", "hbm", "write", "pJ/bit"),
-        ("project_reference", "cim_mac", "macro", "int8_mac", "pJ/MAC"),
-    }
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError(f"Expected an energy coefficient object: {path}")
+        # Older user-supplied profiles can carry a numeric placeholder.
+        if row.get("origin") == "placeholder":
+            row = dict(row, value=None, status="unavailable", reason="Energy coefficient is a placeholder.")
         attrs, bases = row.get("attributes"), row.get("input_bases")
         if (not all(isinstance(row.get(k), str) and row[k] for k in ("component", "action", "unit", "boundary"))
                 or not isinstance(attrs, dict) or not all(k and isinstance(v, str) and v for k, v in attrs.items())
@@ -77,17 +71,9 @@ def _load_coefficients(path, architecture, mapping):
         if row.get("status") == "unavailable":
             if "value" not in row or value is not None or not isinstance(row.get("reason"), str) or not row["reason"]:
                 raise ValueError(f"Invalid unavailable energy coefficient: {key}")
-        else:
-            origin, evidence, ref = (row.get(k) for k in ("origin", "target_evidence", "derivation_ref"))
-            if (row.get("status") != "available" or type(value) not in (int, float)
-                    or not isfinite(value) or value < 0 or not isinstance(origin, str) or origin not in origins
-                    or evidence not in ("scaled_estimate", "source_operating_point", "placeholder")
-                    or (origin == "placeholder") != (evidence == "placeholder")
-                    or not isinstance(ref, str) or not ref):
-                raise ValueError(f"Invalid energy coefficient value or provenance: {key}")
-            source = (origin, row["boundary"], row["component"], row["action"], row["unit"])
-            if evidence == "source_operating_point" and source not in source_exceptions:
-                raise ValueError(f"Unsupported source operating point exception: {key}")
+        elif (row.get("status") != "available" or type(value) not in (int, float)
+              or not isfinite(value) or value < 0):
+            raise ValueError(f"Invalid energy coefficient value: {key}")
         coefficients[key] = row
     return profile, coefficients
 
@@ -123,15 +109,29 @@ def _charge(source, missing_count, mapping, coefficients):
     if (coefficient["unit"] != f"pJ/{unit}" or source["basis"] not in coefficient["input_bases"]
             or coefficient["boundary"] != row["boundary"]):
         return dict(row, reason="Energy coefficient unit, count basis or boundary does not match the mapping.")
-    if coefficient["origin"] == "placeholder":
-        return dict(row, reason="Energy coefficient is a placeholder.")
-    return dict(row, status="available", coefficient_pj=coefficient["value"],
-                origin=coefficient["origin"], target_evidence=coefficient["target_evidence"],
-                derivation_ref=coefficient["derivation_ref"])
+    return dict(row, status="available", coefficient_pj=coefficient["value"])
 
 
 def _action_energy(row, count):
     return count * row["count_multiplier"] * row["coefficient_pj"]
+
+
+def operator_energy(architecture, actions):
+    """Apply the same coefficient selection and billing rules to one invocation."""
+    _, mapping, _, coefficients = load_energy_profile(architecture)
+    energies, missing = [], []
+    for name, action in actions.items():
+        count = action["count"]
+        if action["role"] != "action" or count == 0:
+            continue
+        row = _charge(action_selector(architecture, name, action), count is None, mapping, coefficients)
+        if row is None:
+            continue
+        if row["status"] == "available":
+            energies.append(_action_energy(row, count))
+        else:
+            missing.append(name)
+    return fsum(energies), missing
 
 
 def _subtotal(energies):
@@ -227,7 +227,6 @@ def summarize_decode_energy(report, clock_hz, *, profile_path=None):
         scope="Modeled dynamic subtotal across placed chips and Decode steps.",
         profile=path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path),
         coefficient_operating_point=profile["operating_point"],
-        primary_source_family=profile["primary_source_family"],
         accounting_policy=profile["accounting_policy"],
         modeled_dynamic_energy_pj=total,
         modeled_dynamic_energy_pj_per_token=total / token_count,
@@ -240,7 +239,6 @@ def summarize_decode_energy(report, clock_hz, *, profile_path=None):
         by_step=by_step,
         by_operator={group: _count_subtotal(counts, available) for group, counts in operator_counts.items()},
         unavailable_actions=unavailable,
-        coverage_gaps=mapping["coverage_gaps"],
     )
 
 

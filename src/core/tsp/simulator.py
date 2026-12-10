@@ -24,8 +24,7 @@ def _timing_inputs(spec, need):
         raise ValueError(label + ", ".join(missing))
     parameters = {name: {**copy.deepcopy(spec.parameters[name]), "selection": "configured"}
                   for name in sorted(need)}
-    proxies = [name for name, item in parameters.items() if item["status"] == "assumed"]
-    return parameters, proxies
+    return parameters
 
 
 def _generate_tile_iter(order, M, K, N, tm, tk, tn):
@@ -66,7 +65,7 @@ class TSPSimulator:
         missing = sorted(key for key in need if v[key] is None)
         timed = mode == "timing"
         if timed:
-            parameters, proxies = _timing_inputs(spec, need)
+            parameters = _timing_inputs(spec, need)
         slices, width = len(plan["mem_slices"]), spec.stream_width_bytes
         stream_bw = plan["streams_per_direction"] * width
         if timed:
@@ -253,7 +252,6 @@ class TSPSimulator:
                       "max_row_interval_cycles":max_row_ii if timed else None,
                       "missing_parameters":missing},
             "energy":{"status":"not_evaluated","total_pj":None,"tops_per_watt":None},
-            "area":{"status":"not_evaluated","total_mm2":None,"tops_per_mm2":None},
             "hardware_inventory":spec.area_inventory(),"hardware_derived":spec.derived(),
             "parameter_provenance":copy.deepcopy(spec.parameters),
             "validation":{"hardware_validated":False,"source_note":"See parameter_provenance for source verification; documented specifications do not establish hardware calibration."},
@@ -276,7 +274,7 @@ class TSPSimulator:
             result["timing"]["control_cycles"] = elapsed_stages["install"] + elapsed_stages["output_interlock"]
             attach_timing_breakdowns(result["timing"], elapsed=elapsed_stages)
             result["timing"].update(model="single_hem_rolling_iw_writeback_v4", parameters=parameters, derived_services=derived_services,
-                proxy_parameters=proxies,
+
                 assumptions=[
                     "JSON values are fixed service limits and latencies; required null services fail. Allocation-dependent values are reported separately in derived_services.",
                     "Resident-weight compute II is not total task II: MEM read/write, directional stream and VXM services remain constrained.",

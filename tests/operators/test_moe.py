@@ -209,13 +209,13 @@ class MoETest(unittest.TestCase):
 
     def test_unknown_cost_and_clock_are_not_silently_zero(self):
         cfg = copy.deepcopy(load_block_execution().config)
-        cfg["parameters"]["to_fp32_cost"].update(value=None, status="unknown")
+        cfg['parameters']['to_fp32_cost']["value"] = None
         block = BlockExecution(cfg)
         self.run_moe(block_execution=block)
         with self.assertRaisesRegex(ValueError, "to_fp32_cost"):
             self.run_moe(block_execution=block, mode="timing")
         cfg = raw("tsp")
-        cfg["parameters"]["clock_ghz"].update(value=None, status="unknown")
+        cfg['parameters']['clock_ghz']["value"] = None
         r = simulate_moe_experts(task(), "tsp", TSPSpec(cfg), mode="timing")
         self.assertGreater(r.cycle_count, 0)
         self.assertEqual(r.timing_status, "cycles_only")

@@ -52,7 +52,6 @@ class DecodeEnergyTest(unittest.TestCase):
         energy = summarize_decode_energy(report, 1.25e9)
         row, = energy["by_action"]
         self.assertEqual(row["billed_count"], (3 + 4) * 2 * 16 * 8)
-        self.assertEqual(row["target_evidence"], "source_operating_point")
         self.assertEqual(row["coefficient_pj"], 3.59)
         total = row["billed_count"] * 3.59
         self.assertAlmostEqual(energy["modeled_dynamic_energy_pj"], total)
@@ -162,22 +161,25 @@ class DecodeEnergyTest(unittest.TestCase):
         self.assertIsNone(missing["write"]["source_count"])
         self.assertEqual(missing["write"]["unavailable_count_occurrences"], 2)
 
-    def test_frozen_coefficients_link_to_their_values_and_sources(self):
-        conversions = json.loads((PROFILE_DIR / "target-conversions.json").read_bytes())["rows"]
-        sources = json.loads((PROFILE_DIR / "source-estimates.json").read_bytes())
+    def test_legacy_placeholder_is_never_billed(self):
+        profile = json.loads((PROFILE_DIR / "tpu.json").read_bytes())
+        for row in profile["coefficients"]:
+            if row["component"] == "hbm":
+                row["origin"] = "placeholder"
+        report = one_profile("tpu", {"read": action("hbm", "read", "offchip_memory", 2, "byte")},
+                             [dict(chip_id=0, layers=[0, 1], steps=[{"block": "p"}])])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "coefficients.json"
+            path.write_text(json.dumps(profile), encoding="utf-8")
+            result = summarize_decode_energy(report, 1e9, profile_path=path)
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["modeled_dynamic_energy_pj"], 0)
+
+    def test_reference_conversion_matches_runtime_coefficient(self):
+        reference = PROFILE_DIR.parents[2] / "tools" / "energy"
+        conversions = json.loads((reference / "target-conversions.json").read_bytes())["rows"]
         for arch in ("ascend", "tpu", "tsp", "cim_tsp"):
             profile = json.loads((PROFILE_DIR / f"{arch}.json").read_bytes())
-            for row in profile["coefficients"]:
-                file, _, index = row["derivation_ref"].partition("#/rows/")
-                self.assertEqual(file, "target-conversions.json")
-                conversion = conversions[int(index)]
-                self.assertEqual(conversion["architecture"], arch)
-                self.assertEqual(conversion["target_value"], row["value"])
-                for key in ("component", "action", "attributes", "unit"):
-                    self.assertEqual(conversion[key], row[key])
-                file, _, pointer = conversion["source_ref"].partition("#/")
-                self.assertEqual(file, "source-estimates.json")
-                source = sources
-                for field in pointer.split("/"):
-                    source = source[field]
-                self.assertIsNotNone(source)
+            key = lambda row: (row["component"], row["action"], tuple(sorted(row["attributes"].items())), row["unit"])
+            expected = {key(row): row["target_value"] for row in conversions if row["architecture"] == arch}
+            self.assertEqual({key(row): row["value"] for row in profile["coefficients"]}, expected)

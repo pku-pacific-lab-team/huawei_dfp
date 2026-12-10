@@ -294,13 +294,13 @@ class MLAAttentionTest(unittest.TestCase):
 
     def test_missing_conversion_cost_and_unknown_clock_propagate(self):
         cfg = copy.deepcopy(load_block_execution().config)
-        cfg["parameters"]["to_int8_cost"].update(value=None, status="unknown")
+        cfg['parameters']['to_int8_cost']["value"] = None
         block = BlockExecution(cfg)
         self.run_attention(block_execution=block)
         with self.assertRaisesRegex(ValueError, "to_int8_cost"):
             self.run_attention(block_execution=block, mode="timing")
         cfg = raw("tsp")
-        cfg["parameters"]["clock_ghz"].update(value=None, status="unknown")
+        cfg['parameters']['clock_ghz']["value"] = None
         r = simulate_mla_attention(task(), "tsp", TSPSpec(cfg), mode="timing")
         self.assertEqual(r.timing_status, "cycles_only")
         self.assertIsNone(r.latency_s)

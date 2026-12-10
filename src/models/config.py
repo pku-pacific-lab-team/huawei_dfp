@@ -1,37 +1,53 @@
-"""Pinned upstream config.json snapshots and runtime Decode dimensions."""
+"""Model structure and runtime Decode request dimensions."""
 from dataclasses import dataclass
-import hashlib
+from math import isfinite
 import json
 from pathlib import Path
 
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "configs" / "models"
 DEFAULT_INITIAL_KV = {"llama3_70b": 4096, "deepseek_r1": 131072}
-SOURCES = {
+MODEL_FIELDS = {
     "llama3_70b": {
-        "repository": "meta-llama/Meta-Llama-3-70B",
-        "revision": "c82494877ce7f6d7d317c56ec081328e382c72fe",
-        "config_git_blob": "2f26ee5614fe1336b244da1655ba55436f3f1499",
-        "mirror": "NousResearch/Meta-Llama-3-70B",
-        "mirror_revision": "fdbf133d993d2b8157e518bfc8bc4570b2d31c45",
+        "hidden_size", "intermediate_size", "max_position_embeddings", "num_attention_heads",
+        "num_hidden_layers", "num_key_value_heads", "rms_norm_eps", "tie_word_embeddings",
+        "vocab_size",
     },
     "deepseek_r1": {
-        "repository": "deepseek-ai/DeepSeek-R1",
-        "revision": "56d4cbbb4d29f4355bab4b9a39ccb717a14ad5ad",
-        "config_git_blob": "c482e777cbacba9cb292d0fceba48ef52956583e",
+        "first_k_dense_replace", "hidden_size", "intermediate_size", "kv_lora_rank",
+        "max_position_embeddings", "moe_intermediate_size", "moe_layer_freq", "n_group",
+        "n_routed_experts", "n_shared_experts", "num_attention_heads", "num_experts_per_tok",
+        "num_hidden_layers", "q_lora_rank", "qk_nope_head_dim", "qk_rope_head_dim",
+        "rms_norm_eps", "rope_scaling", "routed_scaling_factor", "topk_group",
+        "v_head_dim", "vocab_size",
     },
 }
 
 
 def load_model(name):
-    if name not in SOURCES:
+    if name not in MODEL_FIELDS:
         raise ValueError(f"Unknown model: {name}")
-    # Git checkouts on Windows can use CRLF for the same upstream blob.
-    content = (CONFIG_DIR / f"{name}.json").read_text(encoding="utf-8").encode()
-    header = f"blob {len(content)}\0".encode()
-    if hashlib.sha1(header + content).hexdigest() != SOURCES[name]["config_git_blob"]:
-        raise ValueError(f"{name} config differs from the pinned source")
-    return json.loads(content)
+    config = json.loads((CONFIG_DIR / f"{name}.json").read_bytes())
+    if set(config) != set(MODEL_FIELDS[name]):
+        raise ValueError(f"Unexpected model parameters for {name}")
+    for key, value in config.items():
+        if key == "tie_word_embeddings":
+            valid = type(value) is bool
+        elif key == "rope_scaling":
+            valid = (isinstance(value, dict) and set(value) == {"factor", "mscale_all_dim"}
+                     and all(type(x) in (float, int) and isfinite(x) and x >= 0 for x in value.values())
+                     and value["factor"] >= 1)
+        elif key in ("rms_norm_eps", "routed_scaling_factor"):
+            valid = type(value) in (float, int) and isfinite(value) and value > 0
+        else:
+            valid = type(value) is int and value >= (0 if key == "first_k_dense_replace" else 1)
+        if not valid:
+            raise ValueError(f"{name}.{key}: invalid value {value!r}")
+    return config
+
+
+def model_source(name):
+    return {"config": f"configs/models/{name}.json"}
 
 
 @dataclass(frozen=True)

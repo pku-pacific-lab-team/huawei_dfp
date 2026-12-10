@@ -155,40 +155,40 @@ class VectorTest(unittest.TestCase):
             if arch == "ascend":
                 params = cfg["vector"]
                 exp, basic = "fp32_exp_cost", "fp32_basic_op_cost"
-                cfg["cube"]["macs_per_cycle"].update(value=None, status="unknown")
+                cfg['cube']['macs_per_cycle']["value"] = None
                 cls = AscendSpec
             else:
                 params = cfg["parameters"]
                 prefix = "vector" if arch == "tpu" else "vxm"
                 exp, basic = f"{prefix}_fp32_exp_cost", f"{prefix}_fp32_basic_op_cost"
                 key = "int8_macs_per_cell_cycle" if arch == "tpu" else "mxm_first_cycles"
-                params[key].update(value=None, status="unknown")
+                params[key]["value"] = None
                 cls = TPUSpec if arch == "tpu" else TSPSpec
-            params[exp].update(value=None, status="unknown")
+            params[exp]["value"] = None
             spec = cls(cfg)
             simulate_vector(task(), arch, spec, mode="timing", include_details=True)
             simulate_vector(task("fp32_exp"), arch, spec, mode="count", include_details=True)
             with self.assertRaisesRegex(ValueError, "missing"):
                 simulate_vector(task("fp32_exp"), arch, spec, mode="timing", include_details=True)
-            params[exp].update(value=15, status="assumed")
-            params[basic].update(value=None, status="unknown")
+            params[exp]["value"] = 15
+            params[basic]["value"] = None
             simulate_vector(task("fp32_exp"), arch, cls(cfg), mode="timing", include_details=True)
 
     def test_missing_io_and_clock_are_explicit(self):
         for arch in ("ascend", "tpu", "tsp"):
             cfg = raw(arch)
             if arch == "ascend":
-                cfg["chip"]["hbm_bandwidth_bytes_per_second"].update(value=None, status="unknown")
+                cfg['chip']['hbm_bandwidth_bytes_per_second']["value"] = None
                 spec = AscendSpec(cfg)
             else:
                 name = "vmem_bandwidth_bytes_per_second" if arch == "tpu" else "mem_read_bpc"
-                cfg["parameters"][name].update(value=None, status="unknown")
+                cfg['parameters'][name]["value"] = None
                 spec = TPUSpec(cfg) if arch == "tpu" else TSPSpec(cfg)
             simulate_vector(task(), arch, spec, include_details=True)
             with self.assertRaisesRegex(ValueError, "Missing"):
                 simulate_vector(task(), arch, spec, mode="timing", include_details=True)
         cfg = raw("tsp")
-        cfg["parameters"]["clock_ghz"].update(value=None, status="unknown")
+        cfg['parameters']['clock_ghz']["value"] = None
         result = inspect_result(simulate_vector(task(), "tsp", TSPSpec(cfg), mode="timing", include_details=True))
         self.assertEqual(result["latency"]["status"], "cycles_only")
         self.assertIsNone(result["latency"]["latency_s"])

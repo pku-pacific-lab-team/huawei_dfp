@@ -55,7 +55,7 @@ class SingleCoreTest(unittest.TestCase):
 
     def test_unknown_timing_and_unsupported_precision_fail(self):
         config = hardware_config(False)
-        config["chip"]["hbm_bandwidth_bytes_per_second"].update(value=None, status="unknown")
+        config['chip']['hbm_bandwidth_bytes_per_second']["value"] = None
         with self.assertRaisesRegex(ValueError, "Timing parameters missing: chip.hbm_bandwidth_bytes_per_second"):
             AscendSimulator(AscendSpec(config)).simulate(workload(), "timing")
         w = parse_workloads({"gemm": {"M": 16, "K": 32, "N": 16}, "data_format": "BF16"})[0]
@@ -70,7 +70,6 @@ class SingleCoreTest(unittest.TestCase):
         self.assertEqual(t["service_cycles"]["by_stage"], dict(compute=1, hbm_to_l2=28, l2_fill=12, l2_to_l1=12, hbm_to_l1=0, l1_l0a=1, l1_l0b=1, l0c_ub=1, ub_to_hbm=28))
         self.assertEqual(t["total_cycles"], 83)
         self.assertEqual(t["time_ns"], 83)
-        self.assertEqual(len(t["proxy_parameters"]), 6)
         self.assertEqual(t["derived_services"]["hbm"]["service_bytes_per_cycle"], 37.5)
         for key in ("counts", "action_counts", "memory", "hardware_derived", "parameter_provenance", "strategy"):
             self.assertEqual(timed[key], count[key])
@@ -104,7 +103,7 @@ class SingleCoreTest(unittest.TestCase):
         self.assertEqual(baseline["memory"]["hbm"]["padded_footprint_bytes"], 5120)
         self.assertEqual(baseline["action_counts"]["hbm_read_bytes"]["count"], 3072)
         self.assertEqual(baseline["action_counts"]["hbm_write_bytes"]["count"], 2048)
-        cfg["chip"]["l2_bytes_per_cycle"].update(value=1, status="assumed")
+        cfg['chip']['l2_bytes_per_cycle']["value"] = 1
         changed = AscendSimulator(AscendSpec(cfg)).simulate(workload(17, 33, 15), "timing")
         self.assertGreater(changed["timing"]["total_cycles"], baseline["timing"]["total_cycles"])
         self.assertEqual(changed["action_counts"], baseline["action_counts"])
@@ -112,7 +111,7 @@ class SingleCoreTest(unittest.TestCase):
         for mode in ("count", "timing"):
             with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "Padded A/B/C footprint"):
                 AscendSimulator(AscendSpec(cfg)).simulate(workload(17, 33, 15), mode)
-        cfg["chip"]["hbm_usable_bytes"].update(value=None, status="unknown")
+        cfg['chip']['hbm_usable_bytes']["value"] = None
         with self.assertRaisesRegex(ValueError, "Counting parameters missing: chip.hbm_usable_bytes"):
             AscendSimulator(AscendSpec(cfg)).simulate(workload())
 
@@ -126,7 +125,7 @@ class SingleCoreTest(unittest.TestCase):
         self.assertEqual(after["timing"]["time_ns"], 69)
         for section, key in ((None, "clock_freq_ghz"), ("chip", "hbm_bandwidth_bytes_per_second")):
             config = hardware_config(False)
-            (config if section is None else config[section])[key].update(value=None, status="unknown")
+            (config if section is None else config[section])[key]["value"] = None
             count = AscendSimulator(AscendSpec(config)).simulate(workload())
             self.assertEqual(count["counts"], before["counts"])
             with self.assertRaisesRegex(ValueError, key):

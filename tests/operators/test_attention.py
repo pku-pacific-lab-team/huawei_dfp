@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import unittest
+from tests.operators.inspection import workload_path
 
 from src.hardware.attention import AttentionExecution, load_attention_execution
 from src.hardware.blocks import BlockExecution, load_block_execution
@@ -235,13 +236,13 @@ class AttentionTest(unittest.TestCase):
 
     def test_missing_conversion_and_clock_values(self):
         cfg = copy.deepcopy(load_block_execution().config)
-        cfg["parameters"]["to_int8_cost"].update(value=None, status="unknown")
+        cfg['parameters']['to_int8_cost']["value"] = None
         profile = BlockExecution(cfg)
         self.run_attention(block_execution=profile)
         with self.assertRaisesRegex(ValueError, "to_int8_cost"):
             self.run_attention(block_execution=profile, mode="timing")
         cfg = raw("tsp")
-        cfg["parameters"]["clock_ghz"].update(value=None, status="unknown")
+        cfg['parameters']['clock_ghz']["value"] = None
         r = simulate_attention(task(), "tsp", TSPSpec(cfg), mode="timing")
         self.assertEqual(r.timing_status, "cycles_only")
 
@@ -265,7 +266,7 @@ class AttentionTest(unittest.TestCase):
 
     def test_strict_workload_profile_and_source_audit(self):
         for name in ("kv_cache", "decode_attention"):
-            cfg = json.loads((ROOT / f"configs/workload/operators/{name}.json").read_text())
+            cfg = json.loads(workload_path(name).read_text())
             self.assertEqual(parse_attention_workload(cfg).operation, name)
             for key, value in (("schema_version", True), ("mask", "causal"), ("cache", None), ("append_tokens", -1)):
                 bad = copy.deepcopy(cfg)
@@ -278,9 +279,6 @@ class AttentionTest(unittest.TestCase):
             bad[key] = value
             with self.assertRaises(ValueError):
                 AttentionExecution(bad)
-        audit = json.loads((ROOT / "calibration/operator_execution_audit.json").read_text(encoding="utf-8"))
-        digest = hashlib.sha256(json.dumps(profile.config, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        self.assertEqual(audit["attention_execution_profiles"]["configs/execution/attention.json"]["canonical_json_sha256"], digest)
 
 
 if __name__ == "__main__":

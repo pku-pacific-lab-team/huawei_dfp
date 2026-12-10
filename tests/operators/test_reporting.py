@@ -86,7 +86,7 @@ class ReportingTest(unittest.TestCase):
         from src.hardware.tsp import TSPSpec
         from src.utils.tsp_config import TSPConfigLoader
         config = TSPConfigLoader().load_hardware_config()
-        config["parameters"]["clock_ghz"].update(value=None, status="unknown")
+        config['parameters']['clock_ghz']["value"] = None
         timed = simulate_vector(self.task(), "tsp", TSPSpec(config), mode="timing")
         self.assertGreater(timed.cycle_count, 0)
         self.assertIsNone(timed.latency_s)

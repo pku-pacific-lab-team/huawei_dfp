@@ -89,6 +89,7 @@ def main(argv=None):
     parser.add_argument("--auto-tile", action=argparse.BooleanOptionalAction, default=True,
                         help="Search legal software tiles for Decode timing (enabled by default)")
     parser.add_argument("--output-dir", type=Path, help="Defaults to results/phase2/energy/<workload>")
+    parser.add_argument("--detail", action="store_true", help="Write per-architecture execution ledgers")
     args = parser.parse_args(argv)
 
     arches = tuple(args.arch) if args.arch else tuple(ARCHITECTURES)
@@ -118,8 +119,8 @@ def main(argv=None):
                 s = report["summary"]
                 summaries.append(s)
                 csv_rows.append(_csv_row(s))
-                out_file = output_dir / f"{arch}_{s['workload']}_b{batch}.json"
-                write_report(report, out_file)
+                if args.detail:
+                    write_report(report, output_dir / f"{arch}_{s['workload']}_b{batch}.json")
                 print(
                     f"  {arch:7s} | t={s['elapsed_us_per_step']:7.2f} us/step | "
                     f"Dyn={s['dynamic_energy_mj_per_token']:6.3f} mJ/tok | "
