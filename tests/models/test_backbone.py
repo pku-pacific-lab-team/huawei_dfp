@@ -1,18 +1,16 @@
 from collections import Counter
 from math import fsum, isclose
-import tempfile
 import unittest
-from pathlib import Path
 
-from scripts.verify_issue4 import invoke
 from src.models.block_graph import BlockCapacityError
+from src.models.simulators import SIMULATORS
 from src.models.chip import load_hardware
 from src.models.config import DecodeRequest
 from src.models.deepseek_model import run_deepseek_model
 
 
 class BackboneTest(unittest.TestCase):
-    def test_cli_boundaries_placement_and_accounting(self):
+    def test_boundaries_placement_and_accounting(self):
         cases = [
             ("ascend", "llama3_70b", range(80), 3, 3, 163840),
             ("tsp", "llama3_70b", range(80), 320, 80, 163840),
@@ -24,9 +22,10 @@ class BackboneTest(unittest.TestCase):
             ("cim_tsp", "deepseek_r1", range(30, 34), 256, 4, 2304),
         ]
         for arch, model, layers, chips, pp, kv_bytes in cases:
-            with self.subTest(arch=arch, model=model), tempfile.TemporaryDirectory() as folder:
-                report, net = invoke(arch, model, Path(folder) / "result.json", "timing", "--backbone")
-                self.assertEqual((report["model_scope"], net["model_scope"]), ("backbone", "backbone"))
+            with self.subTest(arch=arch, model=model):
+                request = DecodeRequest.for_model(model, 1, None, 2)
+                report = SIMULATORS[model](request, arch, load_hardware(arch), backbone=True, auto_tile=True)
+                self.assertEqual(report["model_scope"], "backbone")
                 self.assertEqual(len(report["chips"]), chips)
                 self.assertEqual(len(report["stages"]), pp)
                 self.assertEqual([i for stage in report["stages"] for i in range(*stage["layers"])], list(layers))
@@ -55,7 +54,7 @@ class BackboneTest(unittest.TestCase):
                 for chip in report["chips"]:
                     resident = chip["resident_bytes_per_unit"]
                     self.assertTrue(all("embedding" not in k and "head" not in k for k in resident))
-                events = [e["kind"] for e in net["events"]]
+                events = [e["kind"] for e in report["communication_events"]]
                 self.assertTrue(set(events).isdisjoint({"decode_feedback", "token_distribution", "tp_gather"}))
                 self.assertEqual(events.count("pp_activation"), 2 * (pp - 1))
                 for i, totals in enumerate(report["step_totals"]):

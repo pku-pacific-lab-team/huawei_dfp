@@ -4,30 +4,12 @@ from tempfile import TemporaryDirectory
 import unittest
 from xml.etree import ElementTree
 
-from scripts.run_models import latest_matrix
 from src.runtime.model_chart import ARCHITECTURES, MODELS, refresh_cycle_chart, report_filename, system_latency_svg
 from src.system.report import plot_system_matrices, sha, summarize
 from src.system.spread import SCENARIOS, scenario_design, spread_rows
 
 
 class ModelChartTests(unittest.TestCase):
-    def test_latest_matrix_skips_fixed_tile_runs(self):
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for name, tuned in (("01-auto", True), ("02-fixed", False)):
-                folder = root / "full" / name
-                folder.mkdir(parents=True)
-                (folder / "summary.csv").touch()
-                # Older matrices only record the policy in the compute input.
-                (folder / "compute.json").write_text(json.dumps({"tile_search": {}} if tuned else {}))
-                case = {"summary": {}, "provenance": {"inputs": [{"path": "compute.json"}]}}
-                for arch in ARCHITECTURES:
-                    for model in MODELS:
-                        dest = folder / arch / model
-                        dest.mkdir(parents=True)
-                        (dest / "system.json").write_text(json.dumps(case))
-            self.assertEqual(latest_matrix(root, "full").name, "01-auto")
-
     def test_scenario_chart_pools_all_sixteen_traces(self):
         row = dict(architecture="tsp", model="deepseek_r1", scope="full",
                    system_us_per_step=900, route_sample_count=16)

@@ -1,16 +1,12 @@
 from tests.operators.inspection import inspect_result
 """Regression contracts for the operator execution layering refactor."""
 import ast
-from contextlib import redirect_stdout
 import hashlib
 from importlib.util import resolve_name
-import io
 import json
 from pathlib import Path
 import unittest
-from unittest.mock import patch
 
-import ascend
 from src.core.composite_memory import LocalMemoryPath, MemoryKind, MemoryPath, ResidentMemoryPath
 from src.core.operator_result import NativeResult
 from src.hardware.vector import load_vector_execution
@@ -22,7 +18,7 @@ from tests.operators.test_gemm import specs
 
 
 ROOT = Path(__file__).resolve().parents[2]
-BASELINE = ROOT / "validation/issue3/baselines/report_format.json"
+BASELINE = Path(__file__).parent / "fixtures/report_format.json"
 
 
 def canonical_hash(report):
@@ -140,10 +136,3 @@ class LayeringTest(unittest.TestCase):
                 counts, cycles = path.access([28], "read")
                 self.assertGreater(cycles, 0)
                 self.assertEqual(counts["mem_read_bytes" if path.kind is MemoryKind.RESIDENT else path.local + "_read_bytes"], 28)
-
-    def test_ascend_vector_cli_does_not_construct_gemm_simulator(self):
-        with patch.object(ascend, "AscendSimulator", side_effect=AssertionError("unexpected GEMM construction")), \
-                patch.object(ascend, "write_operator_result") as output, redirect_stdout(io.StringIO()):
-            self.assertEqual(ascend.main(["--workload", "operators/fp32_add.json", "--mode", "count", "--output", ""]), 0)
-            self.assertEqual(output.call_count, 1)
-            self.assertEqual(output.call_args.args[0].operator.kind, "fp32_add")

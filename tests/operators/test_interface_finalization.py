@@ -1,16 +1,12 @@
 from tests.operators.inspection import inspect_result
 from copy import deepcopy
 from dataclasses import replace
-import json
-from pathlib import Path
-import tempfile
 import unittest
 
 from src.operators import (Gemm, OperatorSpec, RMSNorm, Softmax, TensorSpec, Vector,
                            adapt_gemm_report, plan_connection, simulate_composite, simulate_gemm, simulate_vector)
 from src.hardware.vector import VectorExecution, load_vector_execution
 from tests.operators.test_gemm import specs
-from tests.operators import test_composite_cli
 
 
 class InterfaceFinalizationTest(unittest.TestCase):
@@ -116,24 +112,3 @@ class InterfaceFinalizationTest(unittest.TestCase):
             old.pop("composite")
             old["schema_version"] = 1
             self.assertIsNone(VectorExecution(old, arch).composite)
-
-    def test_cli_rejects_null_profile_before_overwriting_and_exports_attributes(self):
-        with tempfile.TemporaryDirectory() as folder:
-            output, cfgpath, workload = (Path(folder) / name for name in ("result.json", "profile.json", "workload.json"))
-            config = load_vector_execution("tpu").config
-            config["composite"] = None
-            cfgpath.write_text(json.dumps(config), encoding="utf-8")
-            output.write_text("preserve", encoding="utf-8")
-            runner = test_composite_cli.CompositeCLITest()
-            for arch in self.hardware:
-                for op in ("fp32_exp", "rmsnorm"):
-                    p = runner.run_entry(arch, folder, "--workload", f"operators/{op}.json", "--vector-config", str(cfgpath), "--output", str(output))
-                    self.assertEqual(p.returncode, 2, p.stderr)
-                    self.assertIn("Composite policy fields", p.stderr)
-                    self.assertEqual(output.read_text(encoding="utf-8"), "preserve")
-            workload.write_text(json.dumps(dict(schema_version=1,operation="softmax",inputs=[dict(name="x",shape=[2,7],dtype="FP32")],axis=-1,output_name="prob")), encoding="utf-8")
-            p = runner.run_entry("tpu", folder, "--workload", str(workload), "--output", str(output))
-            self.assertEqual(p.returncode, 0, p.stderr)
-            r = json.loads(output.read_text(encoding="utf-8"))
-            self.assertEqual(r["operator"]["attributes"], {"axis": 1})
-            self.assertEqual(r["operator"]["outputs"][0]["name"], "prob")

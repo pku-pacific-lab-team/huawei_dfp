@@ -1,10 +1,5 @@
 """Hemisphere mapping, data dependencies, shared services and CLI migration."""
 import copy
-import json
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 import unittest
 
 from src.core.cim.simulator import LOOP_ORDERS
@@ -14,9 +9,6 @@ from src.core.cim_tsp.simulator import TSPCIMSimulator
 from src.utils.cim_tsp_config import TSPCIMConfigLoader
 from src.utils.tsp_reference import simulate_reference
 from src.utils.workload import parse_workloads
-
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 class HemisphereTest(unittest.TestCase):
@@ -204,30 +196,6 @@ class HemisphereTest(unittest.TestCase):
         self.assertIsNone(comparison["speedup"])
         with self.assertRaisesRegex(ValueError,"must match"):
             self.sim.compare_mxm(5,321,641,result=report)
-
-    def test_cli_defaults_and_removed_scope_flags(self):
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory)/"result.json"
-            common = [sys.executable,str(ROOT/"cim_tsp.py"),"--compare-mxm","--output",str(output)]
-            run = subprocess.run(common+['--hemisphere','1'],cwd=ROOT,capture_output=True,text=True,encoding="utf-8")
-            self.assertEqual(run.returncode,0,run.stderr)
-            report = json.loads(output.read_text(encoding="utf-8"))
-            self.assertEqual(report["schema_version"],10)
-            self.assertEqual(report["boundary"]["scope"],"single_hem")
-            self.assertEqual(report["policy"]["weight_load_overlap"],"background")
-            self.assertEqual(report["comparison"]["native_load_policy"],"background")
-            self.assertTrue(report["comparison"]["load_policy_matched"])
-            self.assertEqual(report["timing"]["total_cycles"],4307)
-            self.assertEqual(report["comparison"]["native_reference"]["timing"]["total_cycles"],588)
-            before = output.read_bytes()
-            for removed in (["--cluster", "0", "0", "1"], ["--scope", "single_cluster"],
-                            ["--scope", "single_hem"], ["--scope", "chip"],
-                            ["--energy", "old.json"], ["--area", "old.json"]):
-                with self.subTest(args=removed):
-                    bad = subprocess.run(common+removed,cwd=ROOT,capture_output=True,text=True,encoding="utf-8")
-                    self.assertEqual(bad.returncode,2)
-                    self.assertIn("unrecognized arguments",bad.stderr)
-                    self.assertEqual(output.read_bytes(),before)
 
 
 class CalendarTest(unittest.TestCase):

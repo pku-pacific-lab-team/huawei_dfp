@@ -1,17 +1,11 @@
 from collections import defaultdict
-from contextlib import redirect_stdout, redirect_stderr
-from io import StringIO
-import json
-from pathlib import Path
 import random
-import tempfile
 import unittest
 
 from src.core.ascend import AscendSimulator
 from src.core.ascend.schedule import Schedule
 from src.hardware.ascend import AscendSpec
 from tests.ascend.support import hardware_config, spec, workload
-from tests.ascend.test_single_core import ascend
 
 
 class PipelineTest(unittest.TestCase):
@@ -185,26 +179,3 @@ class PipelineTest(unittest.TestCase):
                                                        buffers=rng.choice((1, 2)), trace=True)
             with self.subTest(shape=shape):
                 self.check_trace(r)
-
-    def test_cli_trace_and_removed_policy_arguments(self):
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / "report.json"
-            with redirect_stdout(StringIO()):
-                self.assertEqual(ascend.main(["--trace", "--output", str(target)]), 0)
-            r = json.loads(target.read_text(encoding="utf-8"))
-            self.assertEqual(r["timing"]["total_cycles"], 43588)
-            self.assertNotIn("serial_total_cycles", r["timing"])
-            self.assertNotIn("speedup_vs_serial", r["timing"])
-            self.check_trace(r)
-            target.write_text("previous report", encoding="utf-8")
-            with redirect_stderr(StringIO()):
-                self.assertEqual(ascend.main(["--mode", "count", "--trace", "--output", str(target)]), 2)
-            self.assertEqual(target.read_text(encoding="utf-8"), "previous report")
-        for policy in ("serial", "pipeline"):
-            with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
-                ascend.parse_args(["--timing-policy", policy])
-            with self.assertRaises(TypeError):
-                AscendSimulator(spec()).simulate(workload(), timing_policy=policy)
-        for kw in ({"buffers": 0}, {"buffers": True}, {"buffers": 3}, {"trace": True}):
-            with self.subTest(kw=kw), self.assertRaises(ValueError):
-                AscendSimulator(spec()).simulate(workload(), **kw)
