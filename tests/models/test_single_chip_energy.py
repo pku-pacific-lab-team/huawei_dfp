@@ -7,6 +7,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts.run_single_chip_energy import main as run_cli
 from src.models.block_graph import BlockCapacityError
@@ -71,6 +72,15 @@ class SingleChipEnergyTest(unittest.TestCase):
         self.assertEqual(first["local_compute_cycles"], second["local_compute_cycles"])
         self.assertGreater(steps[0]["modeled_dynamic_energy_pj"], 0)
         self.assertEqual(steps[0]["modeled_dynamic_energy_pj"], steps[1]["modeled_dynamic_energy_pj"])
+
+    def test_default_output_separates_the_two_report_workloads(self):
+        with tempfile.TemporaryDirectory() as temp, patch("scripts.run_single_chip_energy.ROOT", Path(temp)):
+            for workload in FFN_PRESETS:
+                with self.subTest(workload=workload), redirect_stdout(io.StringIO()):
+                    out = run_cli(["--workload", workload, "--arch", "cim_tsp", "--batches", "1",
+                                   "--hidden-size", "64", "--intermediate-size", "64"])
+                    self.assertEqual(out, Path(temp) / "results" / "phase2" / "energy" / workload)
+                    self.assertTrue((out / "summary.json").is_file())
 
     def test_cli_generates_summary_csv_and_json(self):
         with tempfile.TemporaryDirectory() as temp:

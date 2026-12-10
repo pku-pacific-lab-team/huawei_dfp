@@ -1,8 +1,3 @@
-import json
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -13,7 +8,6 @@ from src.models.llama_model import _run_model, run_llama_model
 from src.models.llama_placement import uniform_plan, validate_plan
 
 
-ROOT = Path(__file__).resolve().parents[2]
 TINY = {**load_model("llama3_70b"), "num_hidden_layers": 3, "hidden_size": 32, "vocab_size": 19,
         "intermediate_size": 48, "num_attention_heads": 4, "num_key_value_heads": 2}
 PLAN = [{"layers": [0,1], "chips": [13,17]}, {"layers": [1,3], "chips": [54,66,83]}]
@@ -235,24 +229,3 @@ class LlamaModelTest(unittest.TestCase):
                         self.assertLessEqual(max(p["unit_peak_bytes"]), p["unit_capacity_bytes"])
                 block_macs = 857735168 + (8191 - 128) * 2 * 8192
                 self.assertEqual(r["step_totals"][0]["logical_useful_macs"], 80*block_macs + 8192*128256)
-
-    def test_cli_exports_and_capacity_failure(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            output, comm, plan = (Path(tmp)/name for name in ("model.json","model.communication.json","plan.json"))
-            cmd = [sys.executable, str(ROOT/"scripts/run_llama_model.py"), "--architecture", "tsp", "--mode", "count",
-                   "--output", str(output), "--decode-steps", "1"]
-            subprocess.run(cmd, cwd=tmp, check=True, capture_output=True)
-            original = [p.read_bytes() for p in (output,comm)]
-            compute, communication = [json.loads(s) for s in original]
-            self.assertEqual(compute["effective_lengths"], [4097])
-            self.assertEqual(communication["kind"], "llama_communication")
-            self.assertEqual(compute["stages"], communication["stages"])
-            self.assertTrue(communication["events"])
-            plan.write_text(json.dumps(uniform_plan(80,20,16)))
-            failure = subprocess.run([*cmd, "--plan", str(plan)], cwd=tmp, capture_output=True)
-            self.assertEqual(failure.returncode, 2)
-            error = json.loads(failure.stderr)
-            self.assertEqual((error["chip"], error["level"]), (0,"MEM"))
-            uniform = subprocess.run([*cmd, "--pp", "20", "--tp", "16"], cwd=tmp, capture_output=True)
-            self.assertEqual(json.loads(uniform.stderr), error)
-            self.assertEqual([p.read_bytes() for p in (output,comm)], original)

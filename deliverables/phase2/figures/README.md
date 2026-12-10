@@ -88,7 +88,7 @@ foreach ($arch in 'ascend','tpu','tsp','cim_tsp') {
     python scripts/phase2_cases.py $arch deepseek_r1 --batch 1 --length 131072 --breakdown
 }
 foreach ($workload in 'llama3_8b_ffn','deepseek_r1_expert_ffn') {
-    python scripts/run_single_chip_energy.py --workload $workload --batches 1 8 32 64 --output-dir results/phase2/energy/$workload
+    python scripts/run_single_chip_energy.py --workload $workload --batches 1 8 32 64
 }
 python scripts/plot_phase2.py
 ```

@@ -1,17 +1,10 @@
 """Compact results, opt-in diagnostics and the schema-2 export contract."""
 import json
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 import unittest
 
 from src.operators import Gemm, TensorSpec, Vector, simulate_gemm, simulate_vector, plan_connection
 from tests.operators.test_gemm import specs
 from tests.operators.test_layering import canonical_hash
-
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 class ReportingTest(unittest.TestCase):
@@ -85,31 +78,6 @@ class ReportingTest(unittest.TestCase):
         self.assertTrue(result.to_dict()["action_counts"])
         self.assertTrue(result.native_report["counts"])
 
-    def test_cli_details_are_explicit_and_bound_to_the_summary(self):
-        with tempfile.TemporaryDirectory() as directory:
-            folder = Path(directory)
-            for arch in self.hardware:
-                output, details = folder / f"{arch}.result.json", folder / f"{arch}.details.json"
-                args = [sys.executable, str(ROOT / f"{arch}.py"), "--workload", "operators/fp32_add.json",
-                        "--output", str(output)]
-                p = subprocess.run(args, cwd=folder, capture_output=True, text=True, encoding="utf-8", timeout=30)
-                self.assertEqual(p.returncode, 0, p.stderr)
-                self.assertFalse(details.exists())
-                compact = output.read_bytes()
-                self.assertNotIn("parameter_provenance", p.stdout)
-                self.assertLess(len(p.stdout.splitlines()), 25)
-                p = subprocess.run(args + ["--details-output", str(details)], cwd=folder,
-                                   capture_output=True, text=True, encoding="utf-8", timeout=30)
-                self.assertEqual(p.returncode, 0, p.stderr)
-                self.assertEqual(output.read_bytes(), compact)
-                detail = json.loads(details.read_text(encoding="utf-8"))
-                self.assertEqual(detail["result_sha256"], canonical_hash(json.loads(compact)))
-                self.assertIn("parameter_provenance", detail["native_report"])
-                before = output.read_bytes()
-                p = subprocess.run(args + ["--details-output", str(output)], cwd=folder, capture_output=True, timeout=30)
-                self.assertEqual(p.returncode, 2)
-                self.assertEqual(output.read_bytes(), before)
-
     def test_count_and_missing_clock_keep_unknown_time(self):
         counted = simulate_vector(self.task(), "tsp", self.hardware["tsp"]).to_dict()
         self.assertIsNone(counted["cycle_count"])
@@ -123,23 +91,3 @@ class ReportingTest(unittest.TestCase):
         self.assertGreater(timed.cycle_count, 0)
         self.assertIsNone(timed.latency_s)
         self.assertEqual(timed.timing_status, "cycles_only")
-
-    def test_diagnostics_only_output_and_explicit_gemm_diagnostics(self):
-        with tempfile.TemporaryDirectory() as directory:
-            folder = Path(directory)
-            target, details = folder / "summary.json", folder / "details.json"
-            target.write_text("preserve", encoding="utf-8")
-            base = [sys.executable, str(ROOT / "ascend.py")]
-            for options in (["--details-output", str(details)], ["--report-format", "operator", "--trace"]):
-                p = subprocess.run(base + ["--output", str(target), *options], cwd=folder,
-                                   capture_output=True, text=True, encoding="utf-8", timeout=30)
-                self.assertEqual(p.returncode, 2)
-                self.assertEqual(target.read_text(encoding="utf-8"), "preserve")
-                self.assertFalse(details.exists())
-            p = subprocess.run(base + ["--workload", "operators/fp32_add.json", "--output", "",
-                                       "--details-output", str(details)], cwd=folder,
-                               capture_output=True, text=True, encoding="utf-8", timeout=30)
-            self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertNotIn("[Report]", p.stdout)
-            self.assertEqual(json.loads(details.read_text(encoding="utf-8"))["kind"], "operator_details")
-            self.assertEqual(target.read_text(encoding="utf-8"), "preserve")

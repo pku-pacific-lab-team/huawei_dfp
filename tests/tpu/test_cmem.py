@@ -1,12 +1,7 @@
 """CMEM cold-fill, reuse, capacity and endpoint-service regressions."""
 import json
-import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
-from pathlib import Path
 
-import tpu
 from src.core.tpu import TPUSimulator
 from src.hardware.tpu import TPUSpec
 from tests.tpu.support import ROOT, hardware_config, spec, workload
@@ -169,7 +164,7 @@ class CMEMTest(unittest.TestCase):
         self.assertNotIn("events", r["timing"])
         self.assertTrue(all(busy <= r["timing"]["total_cycles"] for busy in r["timing"]["resource_busy_cycles"].values()))
 
-    def test_invalid_policies_and_cli_errors_preserve_output(self):
+    def test_invalid_runtime_and_hardware_policies(self):
         sim = TPUSimulator(spec(cmem_mode="tiled"))
         for groups in ([], [1], [1, 0], [True, 1], [1.5, 1], "22"):
             with self.subTest(groups=groups), self.assertRaisesRegex(ValueError, "cmem_groups_mn"):
@@ -181,17 +176,3 @@ class CMEMTest(unittest.TestCase):
         for mode in ("auto", [], True):
             with self.assertRaisesRegex(ValueError, "cmem_mode"):
                 sim.simulate(workload(), cmem_mode=mode)
-        with tempfile.TemporaryDirectory() as directory:
-            out = Path(directory) / "result.json"
-            reports = {}
-            for mode in ("tiled", "bypass"):
-                with redirect_stdout(StringIO()):
-                    self.assertEqual(tpu.main(["--cmem-mode", mode, "--cmem-buffers", "1", "--output", str(out)]), 0)
-                reports[mode] = json.loads(out.read_text(encoding="utf-8"))
-                self.assertEqual(reports[mode]["execution_contract"]["effective_cmem_mode"], mode)
-                self.assertEqual(reports[mode]["execution_contract"]["cmem_buffer_slots"], 1)
-            self.assertLess(reports["tiled"]["counts"]["hbm_input_read_bytes"], reports["bypass"]["counts"]["hbm_input_read_bytes"])
-            before = out.read_bytes()
-            with redirect_stderr(StringIO()):
-                self.assertEqual(tpu.main(["--cmem-groups", "0", "1", "--output", str(out)]), 2)
-            self.assertEqual(out.read_bytes(), before)

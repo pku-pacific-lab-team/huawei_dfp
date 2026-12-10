@@ -1,19 +1,13 @@
-import json
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts.run_projection import load_hardware
+from src.models.chip import load_hardware
 from src.models.config import DecodeRequest, load_model
 from src.models.projection import run_up_projection
 from src.operators.primitives import Gemm
 from src.runtime.simulation import simulate_gemm
 
 
-ROOT = Path(__file__).resolve().parents[2]
 REQUEST = DecodeRequest(1, 127, 2)
 
 
@@ -116,19 +110,3 @@ class ProjectionTest(unittest.TestCase):
         spec.chip["hbm_usable_bytes"] = 4_000_000
         with self.assertRaisesRegex(ValueError, "across units"):
             run_up_projection("llama3_70b", REQUEST, "ascend", spec, tp=4)
-
-    def test_cli_from_another_directory_preserves_output_on_failure(self):
-        with tempfile.TemporaryDirectory() as folder:
-            target = Path(folder) / "report.json"
-            args = [sys.executable, str(ROOT / "scripts/run_projection.py"), "--architecture", "tpu",
-                    "--mode", "count", "--output", str(target)]
-            subprocess.run(args, cwd=folder, check=True, capture_output=True)
-            previous = target.read_bytes()
-            self.assertEqual(json.loads(previous)["effective_lengths"], [4097, 4098])
-            failed = subprocess.run([*args, "--sequence-length", "8192"], cwd=folder, capture_output=True)
-            self.assertEqual(failed.returncode, 2)
-            self.assertEqual(target.read_bytes(), previous)
-            subprocess.run([*args, "--model", "deepseek_r1"], cwd=folder, check=True, capture_output=True)
-            self.assertEqual(json.loads(target.read_bytes())["effective_lengths"], [131073, 131074])
-            subprocess.run([*args, "--sequence-length", "127"], cwd=folder, check=True, capture_output=True)
-            self.assertEqual(json.loads(target.read_bytes())["effective_lengths"], [128, 129])

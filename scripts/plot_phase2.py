@@ -455,7 +455,7 @@ def main(hbm_chips=64):
                "    python scripts/phase2_cases.py $arch deepseek_r1 --batch 1 --length 131072 --breakdown" + chip_arg,
                "}",
                "foreach ($workload in 'llama3_8b_ffn','deepseek_r1_expert_ffn') {",
-               "    python scripts/run_single_chip_energy.py --workload $workload --batches 1 8 32 64 --output-dir results/phase2/energy/$workload",
+               "    python scripts/run_single_chip_energy.py --workload $workload --batches 1 8 32 64",
                "}",
                "python scripts/plot_phase2.py" + chip_arg, "```", "",
                "仅更新表 6 的 Macro 面效时，在工程根目录运行 `python scripts/phase2_ae.py` 即可复用已保存的逐点数据。"

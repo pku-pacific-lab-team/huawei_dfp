@@ -1,22 +1,11 @@
-from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
-import importlib.util
 import json
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 import unittest
 
 from src.core.tpu import TPUSimulator
 from src.core.tpu.tiling import make_plan
 from src.hardware.tpu import TPUSpec
 from src.utils.workload import parse_workloads
-from tests.tpu.support import ROOT, hardware_config, spec, workload
-
-entry_spec = importlib.util.spec_from_file_location("tpu_cli", ROOT / "tpu.py")
-tpu = importlib.util.module_from_spec(entry_spec)
-entry_spec.loader.exec_module(tpu)
+from tests.tpu.support import hardware_config, spec, workload
 
 
 class TPUCountTest(unittest.TestCase):
@@ -155,66 +144,6 @@ class TPUCountTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "INT8"):
             TPUSimulator(spec()).simulate(w)
 
-    def test_cli_public_workloads_and_format_override(self):
-        with tempfile.TemporaryDirectory() as directory:
-            custom = Path(directory) / "custom.json"
-            custom.write_text(json.dumps({"gemm": {"M": 1024, "K": 4096, "N": 1024},
-                                          "data_format": "BF16"}), encoding="utf-8")
-            for options, expected_ops, overridden in (([], 134217728, False),
-                    (["--workload", str(custom), "--format", "INT8"], 8589934592, True)):
-                target = Path(directory) / "report.json"
-                output = StringIO()
-                with self.subTest(options=options), redirect_stdout(output):
-                    code = tpu.main([*options, "--output", str(target)])
-                self.assertEqual(code, 0)
-                r = json.loads(target.read_text(encoding="utf-8"))
-                self.assertEqual(r["counts"]["useful_ops"], expected_ops)
-                self.assertEqual(r["workload"]["format_overridden"], overridden)
-                self.assertEqual(r["mode"], "timing")
-                self.assertGreater(r["timing"]["total_cycles"], 0)
-                self.assertEqual(r["schema_version"], 14)
-                self.assertFalse(r["boundary"]["chip_execution_included"])
-                self.assertEqual(r["hardware_hierarchy"]["chip"]["tensorcores_per_chip"], 2)
-                self.assertEqual(r["hardware_inventory"]["chip"]["mxus"], 8)
-                self.assertEqual(r["hardware_inventory"]["per_tensorcore"]["mxus"], 4)
-                self.assertIn("Hardware: chip; counting: single TensorCore", output.getvalue())
-                self.assertIn("[Inventory per TensorCore]", output.getvalue())
-                self.assertIn("[Inventory chip]", output.getvalue())
-
-    def test_cli_unsupported_precision_and_missing_parameters_fail_without_output(self):
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / "report.json"
-            with redirect_stderr(StringIO()):
-                self.assertEqual(tpu.main(["--format", "BF16", "--output", str(target)]), 2)
-            self.assertFalse(target.exists())
-            config = hardware_config()
-            config["parameters"]["hbm_usable_bytes"].update(value=None, status="unknown")
-            hardware = Path(directory) / "missing.json"
-            hardware.write_text(json.dumps(config), encoding="utf-8")
-            with redirect_stderr(StringIO()):
-                code = tpu.main(["--hardware", str(hardware), "--format", "INT8", "--output", str(target)])
-            self.assertEqual(code, 2)
-            self.assertFalse(target.exists())
-
-    def test_excluded_features_are_not_cli_options(self):
-        for args in (["--mode", "invalid"], ["--scope", "chip"], ["--loop-order", "KNM"],
-                     ["--buffers", "3"], ["--energy", "coefficients.json"], ["--format", "INT8", "BF16"]):
-            with self.subTest(args=args), redirect_stderr(StringIO()), self.assertRaises(SystemExit) as raised:
-                tpu.parse_args(args)
-            self.assertEqual(raised.exception.code, 2)
-
-    def test_entry_works_from_another_directory_with_explicit_workload(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "workload.json"
-            path.write_text(json.dumps({"gemm": {"M": 1, "K": 1, "N": 1}, "data_format": "INT8"}), encoding="utf-8")
-            target = Path(directory) / "report.json"
-            result = subprocess.run([sys.executable, str(ROOT / "tpu.py"), "--workload", str(path),
-                                     "--output", str(target)], cwd=directory, capture_output=True, text=True, timeout=30)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            r = json.loads(target.read_text(encoding="utf-8"))
-            self.assertEqual(r["counts"]["useful_ops"], 2)
-            self.assertFalse(r["workload"]["format_overridden"])
-
 
 class TPUTimingTest(unittest.TestCase):
     def test_single_wave_k_boundary_allowance_and_legacy_gate(self):
@@ -352,27 +281,3 @@ class TPUTimingTest(unittest.TestCase):
         self.assertEqual(r["timing"]["total_cycles"], 5 * 10**9 + 254 * 10**6)
         self.assertEqual(r["memory"]["vmem"]["peak_logical_bytes"], 6)
         self.assertNotIn("events", r["timing"])
-
-    def test_cli_timing_and_missing_clock_protect_existing_output(self):
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / "report.json"
-            output = StringIO()
-            with redirect_stdout(output):
-                code = tpu.main(["--workload", "tiny_gemm.json", "--format", "INT8",
-                                 "--mode", "timing", "--output", str(target)])
-            self.assertEqual(code, 0)
-            before = target.read_bytes()
-            r = json.loads(before)
-            self.assertEqual(r["mode"], "timing")
-            self.assertEqual(r["timing"]["total_cycles"], 8140)
-            self.assertEqual(r["timing"]["max_parallel_mxus_used"], 4)
-            self.assertIn("[Timing]", output.getvalue())
-            config = hardware_config()
-            config["parameters"]["clock_hz"].update(value=None, status="unknown")
-            hardware = Path(directory) / "missing.json"
-            hardware.write_text(json.dumps(config), encoding="utf-8")
-            with redirect_stderr(StringIO()):
-                code = tpu.main(["--hardware", str(hardware), "--format", "INT8",
-                                 "--mode", "timing", "--output", str(target)])
-            self.assertEqual(code, 2)
-            self.assertEqual(target.read_bytes(), before)

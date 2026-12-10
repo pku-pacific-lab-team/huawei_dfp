@@ -13,7 +13,6 @@ from src.models.block_graph import BlockCapacityError
 from src.models.chip import load_hardware
 from src.models.single_chip_energy import FFN_PRESETS, run_single_chip_ffn
 from src.runtime.model_chart import ARCHITECTURES
-from src.runtime.model_cli import add_auto_tile_argument
 from src.utils.operator_report import write_report
 
 
@@ -87,13 +86,14 @@ def main(argv=None):
                         help="Number of FFN invocations, each starting with empty CIM weight contexts (default: 1)")
     parser.add_argument("--include-norm-residual", action="store_true",
                         help="Wrap the SwiGLU FFN with RMSNorm and Residual add")
-    add_auto_tile_argument(parser)
-    parser.add_argument("--output-dir", type=Path, default=ROOT / "results" / "single-chip-energy")
+    parser.add_argument("--auto-tile", action=argparse.BooleanOptionalAction, default=True,
+                        help="Search legal software tiles for Decode timing (enabled by default)")
+    parser.add_argument("--output-dir", type=Path, help="Defaults to results/phase2/energy/<workload>")
     args = parser.parse_args(argv)
 
     arches = tuple(args.arch) if args.arch else tuple(ARCHITECTURES)
     auto_tile = args.auto_tile is not False
-    output_dir = args.output_dir.resolve()
+    output_dir = (args.output_dir or ROOT / "results" / "phase2" / "energy" / args.workload).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
     summaries = []

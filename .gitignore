@@ -90,6 +90,9 @@ tmp/
 /validation/issue3/run/
 # Local recovery copies retained during cleanup; portable evidence.zip and manifests remain versionable.
 /validation/archive/*/originals/
+/validation/archive/
+/validation/issue2/review.json
+/validation/issue2/review_context.json
 pdf/
 ppt/
 docs/

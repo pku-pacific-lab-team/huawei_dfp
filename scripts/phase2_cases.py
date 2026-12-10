@@ -11,7 +11,7 @@ from statistics import fmean
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts.run_models import SIMULATORS
+from src.models.simulators import SIMULATORS
 from src.models.block_graph import BlockCapacityError
 from src.models.chip import load_hardware
 from src.models.config import DecodeRequest
