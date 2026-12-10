@@ -1,5 +1,4 @@
-<!-- current-exhibits:start -->
-# 新型存算架构在 LLaMA3-70B 与 DeepSeek-R1 上的系统性评估（Ascend、TPU 各 8 片）
+# 自动生成的图表摘要（Ascend、TPU 各 8 片）
 
 四种架构统一到 12 nm、1 GHz，矩阵计算采用 INT8。系统时延由多片部署仿真给出，FFN 能耗采用单片动态口径。
 
@@ -82,4 +81,3 @@ SOW 目标为单核 AE > 2 TOPS/mm²、单核 EE > 20 TOPS/W、16 核 Die 输出
 [逐点数据、动态能耗分项、时延分项与容量记录](figures-8chip/figure-data.json)
 
 [绘图复现命令](figures-8chip/README.md#复现)
-<!-- current-exhibits:end -->

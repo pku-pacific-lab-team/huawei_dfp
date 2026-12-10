@@ -24,7 +24,7 @@ class TSPCIMSimulator:
             weight_residency=weight_residency)
 
     def compare_mxm(self, M, K, N, loop_order="KNM", workload=None, *, result=None, **policy):
-        # 使用与独立 tsp.py 相同的原生内核，半片对比传递实际模式和分配。
+        # 与原生 TSP 共用执行内核，半片对比传递实际模式和分配。
         if workload is None:
             workload = parse_workloads({"gemm": {"M": M, "K": K, "N": N}, "data_format": "INT8"})[0]
         if workload.shape != (M, K, N) or workload.data_format != "INT8":

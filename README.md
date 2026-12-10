@@ -1,6 +1,6 @@
 # CIM-TSP 存算架构系统性评估
 
-本工程复现第二阶段交付件三中的 LLaMA3-70B 和 DeepSeek-R1 评估。正文采用 Ascend、TPU 各 64 片，附录采用各 8 片；两个版本共用 TSP、CIM-TSP 的部署与单片 FFN 能耗。报告、逐点数据和运行参数见[中文成稿](deliverables/phase2/CIM-TSP存算架构系统性评估报告.md)、[64 片逐点数据](deliverables/phase2/figures/figure-data.json)、[8 片逐点数据](deliverables/phase2/figures-8chip/figure-data.json)和[仿真架构说明](ARCHITECTURE.md)。
+本工程复现第二阶段交付件三中的 LLaMA3-70B 和 DeepSeek-R1 评估。正式报告正文采用 Ascend、TPU 各 64 片，附录采用各 8 片。两种部署共用 TSP、CIM-TSP 的时延数据和单片 FFN 能耗。报告、逐点数据和运行参数见[中文成稿](deliverables/phase2/CIM-TSP存算架构系统性评估报告.md)、[64 片逐点数据](deliverables/phase2/figures/figure-data.json)、[8 片逐点数据](deliverables/phase2/figures-8chip/figure-data.json)和[仿真架构说明](ARCHITECTURE.md)。
 
 ## 从头复现
 
@@ -47,7 +47,7 @@ foreach ($chips in 64, 8) {
 | 扫描点、容量状态和代表点分解 | `results/phase2/cases/`、`results/phase2/cases-8chip/` |
 | 单片 FFN 逐点结果及 JSON、CSV 汇总 | `results/phase2/energy/<负载名>/` |
 | 两版逐点数据、配图和复现说明 | `deliverables/phase2/figures/`、`deliverables/phase2/figures-8chip/` |
-| 根据数据生成的两份 Markdown | `deliverables/phase2/dfp-system-evaluation.md`、`deliverables/phase2/dfp-system-evaluation-8chip.md` |
-| 中文成稿使用的五张排版图 | `deliverables/phase2/report-figures/`，随成稿提供 |
+| 64 片和 8 片自动生成的图表摘要 | `deliverables/phase2/dfp-system-evaluation.md`、`deliverables/phase2/dfp-system-evaluation-8chip.md`。重绘时覆盖这两份摘要。正式报告见页首的中文成稿。 |
+| 中文成稿的架构图和五张结果图 | `deliverables/phase2/report-figures/`。64 片绘图命令同时生成图1-1，五张结果排版图随成稿提供。 |
 
 仅更新表 6 的 Macro 面效时，运行 `python scripts/phase2_ae.py`。该命令复用已保存的逐点数据。回归测试命令为 `python -m unittest discover -s tests -t .`。
