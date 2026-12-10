@@ -17,7 +17,7 @@
       "configs/execution/blocks.json": "7503f2f2cd864bfe7fdaeb469062063cd6bda9b55c9c49767d4e89d65a5046e2",
       "configs/execution/vector.json": "ffbd81656a9d41dc8f6b2319004a035b820e59a4eb6ce6ae0040a90ca5b13194",
       "configs/hardware/ascend910_reference.json": "e5e2d378dc0a843925e14d822e803c8a75f9bf60da433c77109fae0ad18ee409",
-      "configs/hardware/cim_macro.json": "957a353c8830c2a2a491b131b33b632aa62a2f07aa4b4945486ce8deb59f5dc9",
+      "configs/hardware/cim_macro.json": "4fa619d6405af2cfd93a6a0adf6f4e8cfa55dee4db597321083a84cc387ce1b7",
       "configs/hardware/cim_tsp.json": "8cd053048608153815e076122fba5646b83df762730563144c4a1a1344523938",
       "configs/hardware/tpu_v4_reference.json": "ac8cbe3c1316ad758eec4955e03ee29189ebd17b0bf59e861bdf5a01d9a069de",
       "configs/hardware/tsp.json": "e0e74fd022578c44874b58f37287f76f2c1ecb39022adf99859e6812a7ae2dd5",
@@ -53,6 +53,27 @@
     "CIM array MAC dynamic energy",
     "single-chip LLaMA3-8B FFN dynamic energy at 8 tokens"
   ],
+  "sow_macro_ae": {
+    "scope": "macro",
+    "status": "literature_estimate",
+    "unit": "TOPS/mm²",
+    "reference": {
+      "process_nm": 12,
+      "activation_bits": 4,
+      "weight_bits": 4,
+      "clock_hz": 800000000,
+      "tops_per_mm2": 41.6,
+      "measurement_source": "https://doi.org/10.1109/VLSITechnologyandCir46769.2022.9830438",
+      "normalization_source": "https://patents.google.com/patent/US12482520B2/en#description"
+    },
+    "target_clock_hz": 1000000000.0,
+    "target_activation_bits": 8,
+    "target_weight_bits": 8,
+    "at_reference_clock_tops_per_mm2": 10.4,
+    "tops_per_mm2": 13.0,
+    "formula": "reference AE * reference bit product / target bit product * target clock / reference clock"
+  },
+  "macro_execution_sha256": "64c4ac4eda20b82d95f1f9cfa84af51d20d241cbf1411cf0414224084933d08c",
   "sow_targets": {
     "cluster_ae_min_exclusive_tops_per_mm2": 2,
     "cluster_ee_min_exclusive_tops_per_w": 20,
@@ -12624,7 +12645,7 @@
       "12 nm",
       "1 GHz",
       "51.2",
-      "待定",
+      "13.0（Macro 折算）",
       "23.14"
     ],
     [
@@ -12632,7 +12653,7 @@
       "12 nm",
       "1 GHz",
       "819",
-      "待定",
+      "13.0（Macro 折算）",
       "11.672"
     ]
   ]

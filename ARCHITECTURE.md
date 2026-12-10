@@ -1739,6 +1739,10 @@ CIM-TSP 与 Macro Python API 统一引用 schema 2 的 [cim_macro.json](configs/
 | 每行输入 / 局部输出 | 16 B / 128 B | 16 个 INT8 activation；32 个 INT32 局部和 |
 | 写入 wordline | 32 B，16 条/context | 详稿 §3.3.4 明确的写组织设计，不是已验证写带宽 |
 
+同一配置的可选字段 `area_efficiency_reference` 保存文献实测的工艺、输入与权重位宽、参考频率、Macro 面效和出处。仿真器将参考面效乘以参考与目标位宽乘积之比，再乘以目标与参考频率之比。位宽折算采用乘积反比近似，频率外推假设相同工艺下的面积与每周期吞吐保持不变。CIM-TSP 的原生结果在 `area.macro_estimate` 给出输入、公式与结果，完整 Cluster 和整片的物理面积仍需另行建模。
+
+在工程根目录运行 `python scripts/phase2_ae.py` 可从该配置和已保存的工作负载数据刷新交付件三表 6。需要同时更新现有 Word 交付件时，可追加 `--docx "交付件的完整路径.docx"`。
+
 设计来源与冻结版本见 [CIM 来源表](#cim-sources)。Macro 几何依据方案详稿 §3.1、§3.5，32 B 写组织依据最终 LW 设计 §3.3.4；已逐项核对原文。
 
 `documented` 表示有项目文档依据，不表示经过流片测量或 ASIC 时序验证。这里不沿用材料中的跨精度能耗假设，也不把材料的整机结果移植为本模型预测。
@@ -2101,7 +2105,7 @@ $env:PYTHONUTF8 = "1"
 | Ascend | L2 带宽为 3 TB/s 的 assumed 执行服务，配置无 null；HBM 十进制容量/全容量可用、Cube/核内服务、INT32 导出及精确队列仲裁仍为假设 | 硬件 schema 9、报告 schema 12；Vector 独立计算服务不进入 GEMM；冷 LRU 输入缓存接入依赖/资源流水，C/超大块绕过；缓存行/控制器/本地端口细节尚未模拟 |
 | TPU v4 | 21 项活动参数无 null；寄存器/ICI/工艺/面积规格另存归档；Scalar 库存已退出；SparseCore/SPMEM 已退役；CMEM 读写带宽为 libtpu v4 单值与 v4i 读写比例构造的代理，与 Vector、可用容量、VMEM 服务等假设一样尚需标定 | 硬件 schema 12、报告 schema 14；默认 tiled，冷完整 K 面板和容量约束双缓冲预取；bypass 保留对照。CMEM 已参与容量、流量和时间，Vector/Nonlinear 提供独立计算占用 API；无 null 不代表完成硬件验证 |
 | 原生 TSP | 参考参数已无 null；安装/MXM/VXM 与非线性代价为 assumed，仍待标定 | Issue #3 已提供共享 VXM 服务、独立 Vector、归一化及 FFN、Attention、MLA、MoE 等声明范围内的复合块；GEMM 默认加法能力不变。Issue #4 已接入 LLaMA 和 DeepSeek-R1 的逐片执行。六项非执行字段已退役，片外供给/互联由 Issue #6 独立系统层定义 |
-| CIM Macro | 活动能耗和面积系数尚未标定 | 当前只提供几何、II、context 状态与动作计数；独立局部时序参数/API 已退役，后续成本模型按动作与组件接入 |
+| CIM Macro | 项目 Macro 的实测面积与完整 Cluster 的外围面积待标定 | 仿真器提供几何、II、context 状态与动作计数，并使用 12 nm 文献工作点折算 Macro 面效。计算口径见[共享 CIM Macro 模型](#cim-macro)。 |
 | CIM-TSP | collector 实际容量、逐 bank/stream 调度与 assumed 服务仍待完善/标定 | 不保留无消费路径的容量占位；232.5 MiB 仅为已知小计，collector 容量未验证。共享 Nonlinear 来源保留，但不视为 GEMM 缺参 |
 
 后续取得新证据时，应同步更新 JSON 的数值或状态、来源版本、条件及适用的 verification，刷新核验台账并运行对应回归。允许明确接受未标定项，不以任意数值填满表格作为完成标准。

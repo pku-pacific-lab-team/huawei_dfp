@@ -73,12 +73,34 @@ class TSPCIMConfigTest(unittest.TestCase):
         spec = self.loader.create_tsp_spec(config)
         self.assertEqual(spec.derived()['int8_mac_per_cycle_chip']['value'], 409600)
         self.assertIsNone(spec.derived()['int8_tops_chip']['value'])
+        self.assertIsNone(spec.macro_area_efficiency())
         self.assertIn('shared_system.clock_ghz', spec.missing_parameters())
         reference_id = spec.reference_id
         config['parameters']['cores_per_cluster']['value'] = 1
         spec.provenance()['topology']['cores_per_cluster']['value'] = 2
         self.assertEqual(spec.reference_id, reference_id)
         self.assertEqual(spec.cluster.cores, 5)
+
+    def test_macro_area_estimate_uses_reference_precision_and_operating_clock(self):
+        spec = self.loader.create_tsp_spec(self.config)
+        ae = spec.macro_area_efficiency()
+        self.assertEqual((ae['scope'], ae['unit']), ('macro', 'TOPS/mm²'))
+        self.assertAlmostEqual(ae['at_reference_clock_tops_per_mm2'], 10.4)
+        self.assertAlmostEqual(ae['tops_per_mm2'], 13.0)
+        self.config['_native_reference_config']['parameters']['clock_ghz']['value'] = 0.8
+        self.config['_macro_profile']['area_efficiency_reference']['weight_bits'] = 2
+        scaled = self.loader.create_tsp_spec(self.config).macro_area_efficiency()
+        self.assertAlmostEqual(scaled['tops_per_mm2'], 5.2)
+        del self.config['_macro_profile']['area_efficiency_reference']
+        self.assertIsNone(self.loader.create_tsp_spec(self.config).macro_area_efficiency())
+
+    def test_macro_area_estimate_requires_valid_reference_data(self):
+        for field, value in (('weight_bits', True), ('clock_hz', 0), ('tops_per_mm2', float('nan')),
+                             ('process_nm', -1), ('measurement_source', '')):
+            config = copy.deepcopy(self.config)
+            config['_macro_profile']['area_efficiency_reference'][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.loader.create_tsp_spec(config)
 
     def test_retired_inventory_fields_and_old_schema_are_rejected(self):
         for name in ('physical_sram_bytes', 'additional_local_sram_bytes', 'collector_buffer_bytes'):
