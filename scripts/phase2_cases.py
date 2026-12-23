@@ -30,7 +30,7 @@ BATCHES = (1, 2, 4, 8)
 
 
 def case_directory(arch, hbm_chips):
-    if arch in ("ascend", "tpu") and hbm_chips == 8:
+    if arch in ("ascend", "tpu", "h100", "a100") and hbm_chips == 8:
         return DATA.parent / "cases-8chip"
     return DATA
 
@@ -42,7 +42,7 @@ def run_case(model, arch, batch, length, *, breakdown=False, hbm_chips=64):
     sim = SIMULATORS[model]
     stages = high_compute_stages(model, arch, backbone=True, hbm_chips=hbm_chips)
     options = dict(backbone=True, auto_tile=True, stages=stages)
-    profile = "high_compute_8" if arch in ("ascend", "tpu") and hbm_chips == 8 else "high_compute"
+    profile = "high_compute_8" if arch in ("ascend", "tpu", "h100", "a100") and hbm_chips == 8 else "high_compute"
     case = dict(model=model, architecture=arch, request=asdict(request), auto_tile=True,
                 placement_profile=profile, breakdown=breakdown)
     try:
@@ -90,7 +90,7 @@ def run_case(model, arch, batch, length, *, breakdown=False, hbm_chips=64):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("arch", choices=("ascend", "tpu", "tsp", "cim_tsp"))
+    parser.add_argument("arch", choices=("ascend", "tpu", "h100", "a100", "tsp", "cim_tsp"))
     parser.add_argument("model", choices=tuple(SIMULATORS))
     parser.add_argument("--batch", type=int, nargs="+", default=BATCHES)
     parser.add_argument("--length", type=int, nargs="+", help="Initial KV lengths (defaults to the model's scan grid)")

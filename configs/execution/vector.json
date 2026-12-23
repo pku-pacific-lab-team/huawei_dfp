@@ -26,6 +26,22 @@
       "tile_elements": 1024,
       "transfer_startup_cycles": 0,
       "compute_startup_cycles": 0
+    },
+    "h100": {
+      "scope": "single_sm",
+      "path": "hbm_smem_bypass_l2",
+      "schedule": "serial_tiles_and_stages",
+      "tile_elements": 1024,
+      "transfer_startup_cycles": 0,
+      "compute_startup_cycles": 0
+    },
+    "a100": {
+      "scope": "single_sm",
+      "path": "hbm_smem_bypass_l2",
+      "schedule": "serial_tiles_and_stages",
+      "tile_elements": 1024,
+      "transfer_startup_cycles": 0,
+      "compute_startup_cycles": 0
     }
   },
   "parameters": {

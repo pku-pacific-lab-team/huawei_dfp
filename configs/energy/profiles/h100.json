@@ -1,0 +1,225 @@
+{
+  "schema_version": 1,
+  "architecture": "h100",
+  "operating_point": {
+    "process_nm": 12,
+    "clock_hz": 1000000000
+  },
+  "accounting_policy": "disjoint_components_v1",
+  "coefficients": [
+    {
+      "component": "vector",
+      "action": "boundary_to_fp32",
+      "attributes": {
+        "precision_policy": "mixed_source_proxy"
+      },
+      "unit": "pJ/element",
+      "boundary": "conversion",
+      "value": 1.2981452843588583,
+      "status": "available",
+      "input_bases": [
+        "modeled_internal"
+      ]
+    },
+    {
+      "component": "vector",
+      "action": "boundary_to_int8",
+      "attributes": {
+        "precision_policy": "mixed_source_proxy"
+      },
+      "unit": "pJ/element",
+      "boundary": "conversion",
+      "value": 6.783402666739903,
+      "status": "available",
+      "input_bases": [
+        "modeled_internal"
+      ]
+    },
+    {
+      "component": "vector",
+      "action": "fp32_add",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 1.2981452843588583,
+      "status": "available",
+      "input_bases": [
+        "logical"
+      ]
+    },
+    {
+      "component": "vector",
+      "action": "fp32_exp",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 34.667790756903976,
+      "status": "available",
+      "input_bases": [
+        "logical"
+      ]
+    },
+    {
+      "component": "vector",
+      "action": "fp32_max",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 1.2981452843588583,
+      "status": "available",
+      "input_bases": [
+        "logical"
+      ]
+    },
+    {
+      "component": "vector",
+      "action": "fp32_mul",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 3.730248232943835,
+      "status": "available",
+      "input_bases": [
+        "logical"
+      ]
+    },
+    {
+      "component": "vector",
+      "action": "fp32_rcp",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 17.61498399351629,
+      "status": "available",
+      "input_bases": [
+        "logical"
+      ]
+    },
+    {
+      "component": "vector",
+      "action": "fp32_rsqrt",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 32.68252323530435,
+      "status": "available",
+      "input_bases": [
+        "logical"
+      ]
+    },
+    {
+      "component": "vector",
+      "action": "fp32_sub",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 1.2981452843588583,
+      "status": "available",
+      "input_bases": [
+        "logical"
+      ]
+    },
+    {
+      "component": "vector",
+      "action": "int32_add",
+      "attributes": {},
+      "unit": "pJ/op",
+      "boundary": "vector_op",
+      "value": 0.1402239054317115,
+      "status": "available",
+      "input_bases": [
+        "logical"
+      ]
+    },
+    {
+      "component": "tensorcore",
+      "action": "int8_mac",
+      "attributes": {},
+      "unit": "pJ/MAC",
+      "boundary": "digital_mac",
+      "value": 0.20923216888453475,
+      "status": "available",
+      "input_bases": [
+        "padded"
+      ]
+    },
+    {
+      "component": "hbm",
+      "action": "read",
+      "attributes": {},
+      "unit": "pJ/bit",
+      "boundary": "hbm",
+      "value": 3.59,
+      "status": "available",
+      "input_bases": [
+        "logical",
+        "padded"
+      ]
+    },
+    {
+      "component": "l2",
+      "action": "read",
+      "attributes": {},
+      "unit": "pJ/byte",
+      "boundary": "sram",
+      "value": 0.5468031758029408,
+      "status": "available",
+      "input_bases": [
+        "logical",
+        "padded"
+      ]
+    },
+    {
+      "component": "smem",
+      "action": "read",
+      "attributes": {},
+      "unit": "pJ/byte",
+      "boundary": "sram",
+      "value": 0.16469595333725603,
+      "status": "available",
+      "input_bases": [
+        "logical",
+        "padded"
+      ]
+    },
+    {
+      "component": "hbm",
+      "action": "write",
+      "attributes": {},
+      "unit": "pJ/bit",
+      "boundary": "hbm",
+      "value": 3.59,
+      "status": "available",
+      "input_bases": [
+        "logical",
+        "padded"
+      ]
+    },
+    {
+      "component": "l2",
+      "action": "write",
+      "attributes": {},
+      "unit": "pJ/byte",
+      "boundary": "sram",
+      "value": 0.48381879851245346,
+      "status": "available",
+      "input_bases": [
+        "logical",
+        "padded"
+      ]
+    },
+    {
+      "component": "smem",
+      "action": "write",
+      "attributes": {},
+      "unit": "pJ/byte",
+      "boundary": "sram",
+      "value": 0.28003698858707504,
+      "status": "available",
+      "input_bases": [
+        "logical",
+        "padded"
+      ]
+    }
+  ]
+}

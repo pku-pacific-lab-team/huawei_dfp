@@ -332,7 +332,7 @@ class Replay:
                         rate *= self.param["efficiency"]
                         wire_payload = ((size+vector_bytes-1)//vector_bytes)*vector_bytes if tsp else size
                         serialization = duration = wire_payload / rate
-                        flight = self.param["flight_ns"]
+                        flight = self.param.get(f"{medium}_flight_ns", self.param["flight_ns"])
                         if vector_bytes:
                             first_arrival = when + min(wire_payload, vector_bytes) / rate + flight
                             tail = (wire_payload - 1) % vector_bytes + 1
@@ -462,7 +462,9 @@ class Replay:
                     endpoint_window_limits=self.endpoint_windows if tsp else None,
                     endpoint_buffer_peaks=({k:v for k,v in windows.peak.items() if "_buffer:" in k} if timed else None),
                     schedule_policy=("offline deterministic port reservations; native compute excludes C2C SRAM service"
-                                     if tsp else "credit-limited dimension-order ICI" if ici else "direct NPU RoCE"),
+                                     if tsp else "credit-limited dimension-order ICI" if ici
+                                     else "HGX NVSwitch and NDR InfiniBand" if self.fabric.family == "gpu"
+                                     else "direct NPU RoCE"),
                     forwarding_storage=("local TSP SRAM; reserve valid bytes of each launch from incoming hop start "
                                         "through outgoing serialization; per-slot peak is a conservative bound"
                                         if tsp else "finite per-directed-VC ICI credit window" if ici else

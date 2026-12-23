@@ -126,9 +126,16 @@ class R1Test(unittest.TestCase):
                     action = "hbm_read_bytes"
                 for name, dimensions in (("content.score", score), ("position.score", position), pv):
                     node = nodes[name]
+                    shared_a = len(dimensions) if arch in ("ascend", "a100", "h100") and len(dimensions) > 1 else 1
                     def reads(m):
-                        return sum(kernels.resolve(kernels.kernel("gemm", m, k, n)).actions[action]["count"]
-                                   for k, n in dimensions)
+                        runs = [kernels.resolve(kernels.kernel("gemm", m, k, n), shared_a_units=shared_a)
+                                for k, n in dimensions]
+                        total = sum(r.actions[action]["count"] for r in runs)
+                        if shared_a > 1:
+                            shared = [r.shared_a_hbm_bytes for r in runs if r.shared_a_hbm_bytes]
+                            if len(shared) > 1:
+                                total -= sum(shared) - max(shared)
+                        return total
                     grouped_bytes = node["action_counts"][action]["count"]
                     self.assertEqual(node["phases"][0]["repetitions"], batch)
                     self.assertEqual(grouped_bytes, batch * reads(heads))

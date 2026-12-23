@@ -35,6 +35,10 @@ def compact_full_stages(model, arch):
         chips = list(range(22))
         groups = [chips[i:i + 2] for i in range(1, len(chips), 2)]
         owners = [min(i // 25, len(groups) - 1) for i in range(c["n_routed_experts"])]
+    elif arch in ("h100", "a100"):
+        chips = list(range(12))
+        groups = [chips[i:i + 2] for i in range(0, len(chips), 2)]
+        owners = [min(i // 43, len(groups) - 1) for i in range(c["n_routed_experts"])]
     else:
         chips = list(range(20))
         groups = [chips[:1], chips[1:]]

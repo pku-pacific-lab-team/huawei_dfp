@@ -48,6 +48,18 @@ TPU = {
                                          ("export", "INT32", ("read",)))
        for direction in directions},
 }
+GPU = {
+    "tensorcore_mac": ("tensorcore", "mac", "matrix", "INT8xINT8->INT32"),
+    "active_tensorcore_mac": ("tensorcore", "active_mac", "matrix", "INT8xINT8->INT32"),
+    "hbm_read_bytes": ("hbm", "read", "offchip_memory", "INT8"),
+    "hbm_write_bytes": ("hbm", "write", "offchip_memory", "INT32"),
+    "l2_fill_bytes": ("l2", "write", "onchip_memory", "INT8"),
+    "l2_read_bytes": ("l2", "read", "onchip_memory", "INT8"),
+    "smem_input_write_bytes": ("smem", "write", "onchip_memory", "INT8"),
+    "smem_input_read_bytes": ("smem", "read", "onchip_memory", "INT8"),
+    "smem_epilogue_write_bytes": ("smem", "write", "onchip_memory", "INT32"),
+    "smem_epilogue_read_bytes": ("smem", "read", "onchip_memory", "INT32"),
+}
 MEM = {f"mem_{direction}_{phase}_bytes": ("mem", direction, "onchip_memory", dtype)
        for direction, phase, dtype in (("read", "activation", "INT8"), ("read", "weight", "INT8"),
                                         ("read", "psum", "INT32"), ("write", "psum", "INT32"),
@@ -89,6 +101,8 @@ PROFILES = {
     "tpu": (14, {"tpu_v4_count", "tpu_v4_analytical"}, TPU, "single_tensorcore"),
     "tsp": (10, {"tsp_analytical_reference"}, TSP, "single_hem"),
     "cim_tsp": (10, {"cim_tsp_hemisphere_reference"}, CIM, "single_hem"),
+    "h100": (1, {"h100_analytical"}, GPU, "single_sm"),
+    "a100": (1, {"a100_analytical"}, GPU, "single_sm"),
 }
 
 
@@ -163,7 +177,9 @@ def adapt_gemm_report(architecture, report, *, operator=None, include_details=Fa
         target = aliases.get(key, (key,))[0]
         component, name, category, dtype = mapping[target]
         role = "summary" if key in aliases else "reference" if architecture == "cim_tsp" and key == "useful_mac" else "action"
-        basis = "logical" if architecture == "tpu" and key not in {"matrix_mac", "active_matrix_mac"} else "padded"
+        basis = ("logical" if architecture in {"tpu", "h100", "a100"}
+                 and key not in {"matrix_mac", "active_matrix_mac", "tensorcore_mac", "active_tensorcore_mac"}
+                 else "padded")
         if architecture == "cim_tsp":
             basis = ("logical" if key == "useful_mac" or key.startswith(("cross_", "logical_")) else
                      "padded" if key == "issued_mac" or key.startswith(("mem_", "weight_stream", "activation_stream", "psum_stream", "write_stream")) else "modeled_internal")

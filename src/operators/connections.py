@@ -4,13 +4,13 @@ from .types import OpResult
 
 def io_contract(result):
     arch, op = result.architecture, result.operator
-    hbm = arch in {"ascend", "tpu"}
+    hbm = arch in {"ascend", "tpu", "h100", "a100"}
     gemm = op.kind == "gemm"
     location = {"memory": "HBM" if hbm else "local_MEM", "architecture": arch,
                 "scope": "chip" if hbm else "single_hem",
                 "hemisphere": result.boundary.get("selected_hemisphere"),
                 "physical_device": None}
-    layout = "native_packed" if gemm and arch != "tpu" else "logical_dense"
+    layout = "native_packed" if gemm and arch not in {"tpu", "h100", "a100"} else "logical_dense"
     if op.kind in {"residual", "swiglu", "swiglu_ffn", "kv_cache", "decode_attention",
                    "rmsnorm_int8", "qkv_projection", "attention_output_projection", "rope", "embedding", "vocabulary_projection", "mla_preprocess", "mla_cache", "mla_decode_attention", "moe_experts", "moe_router", "moe_combine", "moe"}:
         layout = result.boundary["layout"]

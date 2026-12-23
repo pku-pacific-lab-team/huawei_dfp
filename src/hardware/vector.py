@@ -8,13 +8,13 @@ from .parameters import read_parameter
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SCOPES = {"ascend": "single_core", "tpu": "single_tensorcore", "tsp": "single_hem"}
-PATHS = {"ascend": "hbm_ub_bypass_l2", "tpu": "hbm_vmem_bypass_cmem", "tsp": "resident_mem_stream_vxm"}
+SCOPES = {"ascend": "single_core", "tpu": "single_tensorcore", "tsp": "single_hem", "h100": "single_sm", "a100": "single_sm"}
+PATHS = {"ascend": "hbm_ub_bypass_l2", "tpu": "hbm_vmem_bypass_cmem", "tsp": "resident_mem_stream_vxm", "h100": "hbm_smem_bypass_l2", "a100": "hbm_smem_bypass_l2"}
 
 
 class VectorExecution:
     def __init__(self, config, architecture):
-        if architecture not in {"ascend", "tpu", "tsp", "cim_tsp"}:
+        if architecture not in {"ascend", "tpu", "tsp", "cim_tsp", "h100", "a100"}:
             raise ValueError("Unsupported Vector architecture")
         if not isinstance(config, dict) or type(config.get("schema_version")) is not int or config["schema_version"] not in (1, 2):
             raise ValueError("Expected Vector execution schema 1 or 2")
@@ -28,7 +28,8 @@ class VectorExecution:
         if not isinstance(config["profile_id"], str) or not config["profile_id"].strip():
             raise ValueError("Vector profile_id is required")
         if not isinstance(config["policies"], dict) or set(config["policies"]) != set(SCOPES):
-            raise ValueError("Expected Ascend, TPU and shared TSP Vector policies")
+            raise ValueError("Expected Ascend, TPU, A100, H100 and shared TSP Vector policies")
+        policy_key = "tsp" if architecture == "cim_tsp" else architecture
         for arch, policy in config["policies"].items():
             fields = {"scope", "path", "schedule", "tile_elements", "transfer_startup_cycles",
                       "compute_startup_cycles"}

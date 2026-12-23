@@ -8,7 +8,7 @@ from .capacity import CapacityExceeded
 from .metrics import attach_timing_breakdowns
 from .operator_result import ActionSpec, NativeResult
 from .vector import cycles, positive, tile_groups
-from .vector_resources import ascend_services, tpu_services, resident_services
+from .vector_resources import ascend_services, gpu_services, tpu_services, resident_services
 
 
 def make_path(op, arch, spec, execution, mode, live_bytes, capacity, allocation, tile_elements):
@@ -46,24 +46,42 @@ def make_workspace_path(arch, spec, execution, mode, live_bytes, capacity, alloc
                     "stream_bpc_per_direction": resources.stream_bpc}
         required = ["mem_read_bpc", "mem_write_bpc", "stream_width_bytes", "streams_per_direction", "vxm_base_ops_per_cycle"]
     else:
-        local = "ub" if arch == "ascend" else "vmem"
-        available = spec.capacities["UB"] if arch == "ascend" else int(positive(spec.values["vmem_usable_bytes"], "vmem_usable_bytes"))
+        if arch == "ascend":
+            local = "ub"
+            local_scope = "core"
+            available = spec.capacities["UB"]
+            resources = ascend_services(spec, execution, timed)
+            clock = None if spec.clock_ghz is None else Fraction(str(spec.clock_ghz)) * 10**9
+            budget = spec.vector_parameters["base_ops_per_cycle"]
+            required = ["clock_freq_ghz", "chip.hbm_bandwidth_bytes_per_second", "chip.architectural_cores",
+                        "ascend_ub_read_bpc", "ascend_ub_write_bpc", "vector.base_ops_per_cycle"]
+        elif arch in {"h100", "a100"}:
+            local = "smem"
+            local_scope = "sm"
+            available = spec.capacities["SMEM"]
+            resources = gpu_services(spec, timed)
+            clock = None if spec.clock_ghz is None else Fraction(str(spec.clock_ghz)) * 10**9
+            budget = spec.vector_parameters["base_ops_per_cycle"]
+            required = ["clock_freq_ghz", "chip.hbm_bandwidth_bytes_per_second", "chip.architectural_sms",
+                        "transfers.smem_read_bpc", "transfers.smem_write_bpc", "vector.base_ops_per_cycle"]
+        else:
+            local = "vmem"
+            local_scope = "tensorcore"
+            available = int(positive(spec.values["vmem_usable_bytes"], "vmem_usable_bytes"))
+            resources = tpu_services(spec, timed)
+            clock = spec.values["clock_hz"]
+            budget = spec.values["vector_base_ops_per_cycle"]
+            required = ["clock_hz", "hbm_bandwidth_bytes_per_second", "tensorcores_per_chip",
+                        "vmem_bandwidth_bytes_per_second", "vector_base_ops_per_cycle"]
         per_element = scratch_per_element + stored_per_element
         max_tile = (available - local_fixed_bytes) // per_element
         if max_tile < 1:
             raise CapacityExceeded("unsupported_capacity: local memory cannot hold one Vector element and its operands",
                                    local, local_fixed_bytes + per_element, available)
-        resources = ascend_services(spec, execution, timed) if arch == "ascend" else tpu_services(spec, timed)
-        clock = (None if spec.clock_ghz is None else Fraction(str(spec.clock_ghz)) * 10**9) if arch == "ascend" else spec.values["clock_hz"]
         compute = spec.vector_service_cycles
-        budget = spec.vector_parameters["base_ops_per_cycle"] if arch == "ascend" else spec.values["vector_base_ops_per_cycle"]
         provenance = spec.provenance()
         services = {"hbm_bpc": resources.hbm_bpc, "local_read_bpc": resources.read_bpc,
                     "local_write_bpc": resources.write_bpc}
-        required = (["clock_freq_ghz", "chip.hbm_bandwidth_bytes_per_second", "chip.architectural_cores",
-                     "ascend_ub_read_bpc", "ascend_ub_write_bpc", "vector.base_ops_per_cycle"] if arch == "ascend" else
-                    ["clock_hz", "hbm_bandwidth_bytes_per_second", "tensorcores_per_chip",
-                     "vmem_bandwidth_bytes_per_second", "vector_base_ops_per_cycle"])
     tile, _ = tile_groups(elements, tile_elements, execution, max_tile)
     if resident:
         slices = len(allocation.slices)
@@ -76,13 +94,13 @@ def make_workspace_path(arch, spec, execution, mode, live_bytes, capacity, alloc
                     "compute_resource": "one_shared_vxm_service"}
     else:
         memory = {"hbm": {"scope": "chip", "capacity_bytes": capacity, "peak_bytes": live_bytes},
-                  local: {"scope": "core" if arch == "ascend" else "tensorcore", "capacity_bytes": available,
+                  local: {"scope": local_scope, "capacity_bytes": available,
                           "allocated_bytes": tile * per_element + local_fixed_bytes, "scratch_tile_bytes": tile * scratch_per_element}}
         boundary = {"start": "tensors_in_HBM", "end": "output_in_HBM", "cache_policy": "bypass_for_elementwise"}
     kwargs = dict(spec=native, timed=timed, tile=tile,
                   requested_tile=execution.policy["tile_elements"] if tile_elements is None else tile_elements,
                   clock=clock, startup=execution.policy["transfer_startup_cycles"], compute=compute, budget=budget,
-                  compute_prefix="vxm_" if resident else "vector." if arch == "ascend" else "vector_", memory=memory, boundary=boundary,
+                  compute_prefix="vxm_" if resident else "vector." if arch in {"ascend", "h100", "a100"} else "vector_", memory=memory, boundary=boundary,
                   provenance=provenance, references={"hardware": getattr(spec, "reference_id", None)}, services=services, required=required,
                   read_bpc=resources.read_bpc, write_bpc=resources.write_bpc)
     if resident:

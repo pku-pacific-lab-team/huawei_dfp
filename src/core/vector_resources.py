@@ -31,6 +31,15 @@ def tpu_services(spec, timed):
     return LocalServices(hbm, local, local)
 
 
+def gpu_services(spec, timed):
+    if not timed:
+        return LocalServices(None, None, None)
+    clock = positive(spec.clock_ghz, "clock_freq_ghz") * 10**9
+    hbm = positive(spec.chip["hbm_bandwidth_bytes_per_second"], "chip.hbm_bandwidth_bytes_per_second") / spec.architectural_sms / clock
+    return LocalServices(hbm, positive(spec.transfers["smem_read_bpc"], "transfers.smem_read_bpc"),
+                         positive(spec.transfers["smem_write_bpc"], "transfers.smem_write_bpc"))
+
+
 @dataclass(frozen=True)
 class ResidentAllocation:
     slices: tuple[int, ...]

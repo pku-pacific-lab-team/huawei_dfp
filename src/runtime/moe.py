@@ -72,7 +72,7 @@ def _simulate_moe_experts(operator, architecture, spec, *, mode="count", executi
     else:
         if mem_slices is not None or streams is not None or reserved_bytes != 0 or hemisphere != 0:
             raise ValueError("MEM allocation options require TSP or CIM-TSP")
-        capacity = int(positive(spec.chip["hbm_usable_bytes"] if architecture == "ascend" else spec.values["hbm_usable_bytes"], "HBM capacity"))
+        capacity = int(positive(spec.chip["hbm_usable_bytes"] if architecture in {"ascend", "h100", "a100"} else spec.values["hbm_usable_bytes"], "HBM capacity"))
         stripe = lambda size: size
     r, h, i = operator.routing, operator.hidden, operator.intermediate
     per_weight, globals_, shared, shared_sizes = expert_allocations(operator, architecture, spec, stripe, reserved_bytes)

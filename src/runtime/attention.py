@@ -34,7 +34,7 @@ def prepare(arch, spec, execution, attention_execution, mode, mem_slices, stream
     else:
         if mem_slices is not None or streams is not None or reserved_bytes != 0 or hemisphere != 0:
             raise ValueError("MEM allocation options require TSP or CIM-TSP")
-        capacity = int(positive(spec.chip["hbm_usable_bytes"] if arch == "ascend" else spec.values["hbm_usable_bytes"], "HBM capacity"))
+        capacity = int(positive(spec.chip["hbm_usable_bytes"] if arch in {"ascend", "h100", "a100"} else spec.values["hbm_usable_bytes"], "HBM capacity"))
         stripe = lambda size: size
     return execution, profile, allocation, capacity, stripe
 

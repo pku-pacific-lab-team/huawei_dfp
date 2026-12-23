@@ -9,7 +9,7 @@ from pathlib import Path
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "configs" / "system"
 CONFIGS = {"ascend": "ascend910_hccs", "tpu": "tpu_v4_ici", "tsp": "tsp_dragonfly",
-           "cim_tsp": "tsp_dragonfly"}
+           "cim_tsp": "tsp_dragonfly", "h100": "h100_nvlink_ib", "a100": "a100_nvlink_ib"}
 
 # Groq ISCA 2022, Fig. 11. Also used for older external TSP configuration files.
 TSP_VECTOR_BYTES = 320
@@ -22,7 +22,8 @@ def digest(value):
 
 def load_config(arch, folder=CONFIG_DIR):
     config = json.loads((folder / (CONFIGS[arch] + ".json")).read_bytes())
-    if config["family"] != ("tsp" if arch == "cim_tsp" else arch):
+    expected_family = "tsp" if arch == "cim_tsp" else "gpu" if arch in ("h100", "a100") else arch
+    if config["family"] != expected_family:
         raise ValueError("Fabric family does not match architecture")
     # Old external configuration files inherit new mechanisms, preserving their
     # explicitly supplied timing parameters and topology settings.
@@ -41,12 +42,17 @@ def load_config(arch, folder=CONFIG_DIR):
         "sram_direction_gbps": "GB/s",
     }
     for key, param in (config["parameters"] | config["bandwidth"]).items():
-        unit = "GB/s" if key in config["bandwidth"] else parameter_units.get(key)
+        if key in config["bandwidth"]:
+            unit = "GB/s"
+        elif key.endswith("_flight_ns") and key[:-10] in config["bandwidth"]:
+            unit = "ns"
+        else:
+            unit = parameter_units.get(key)
         if unit is None or not isinstance(param, dict) or param.get("unit") != unit:
             raise ValueError(f"Invalid fabric parameter or unit for {key}")
         v = param["value"]
         if v is not None and (type(v) not in (float, int) or not isfinite(v) or v < 0 or
-                              (v == 0 and key not in ("flight_ns", "startup_ns"))):
+                              (v == 0 and key not in ("flight_ns", "startup_ns") and not key.endswith("_flight_ns"))):
             raise ValueError(f"Invalid fabric parameter {key}")
     p = config["parameters"]
     if p["efficiency"]["value"] is not None and p["efficiency"]["value"] > 1:
@@ -77,6 +83,8 @@ class Fabric:
         self.spares = set()
         self.ici_edges = {}
         self.roce_edges = {}
+        self.nvlink_edges = {}
+        self.ib_edges = {}
         self._channels = {}
         self.ports = set()
         layout = config["layout"]
@@ -85,6 +93,8 @@ class Fabric:
             self._dragonfly(required_slots, layout, physical_slots)
         elif self.family == "ascend":
             self._ascend(max(required_slots, physical_slots), layout)
+        elif self.family == "gpu":
+            self._gpu(max(required_slots, physical_slots), layout)
         else:
             self._tpu(max(required_slots, physical_slots), layout)
         for neighbours in self.adj.values():
@@ -113,6 +123,12 @@ class Fabric:
         if kind == "roce":
             self.roce_edges[a,b] = 2*i
             self.roce_edges[b,a] = 2*i+1
+        elif kind == "nvlink":
+            self.nvlink_edges[a,b] = 2*i
+            self.nvlink_edges[b,a] = 2*i+1
+        elif kind == "ib":
+            self.ib_edges[a,b] = 2*i
+            self.ib_edges[b,a] = 2*i+1
 
     def _dragonfly(self, count, cfg, physical_slots):
         slots, nodes = cfg["slots_per_node"], cfg["nodes_per_rack"]
@@ -182,6 +198,24 @@ class Fabric:
             for l in range(leaves):
                 for spine in range(cfg["spines"]):
                     self._connect(-1-l, -1-leaves-spine, "roce")
+
+    def _gpu(self, count, cfg):
+        server = cfg["server_size"]
+        self.node_size = server
+        self.slots = ceil(count / server) * server
+        self.order = range(self.slots)
+        servers = self.slots // server
+        leaves = ceil(servers / cfg["servers_per_leaf"])
+        for s in range(servers):
+            nvswitch = -1 - s
+            leaf = -1 - servers - s // cfg["servers_per_leaf"]
+            for a in range(s * server, (s + 1) * server):
+                self._connect(a, nvswitch, "nvlink")
+                self._connect(a, leaf, "ib")
+        if leaves > 1:
+            for l in range(leaves):
+                for spine in range(cfg["spines"]):
+                    self._connect(-1 - servers - l, -1 - servers - leaves - spine, "ib")
 
     def _tpu(self, count, cfg):
         self.node_size = 1
@@ -254,6 +288,24 @@ class Fabric:
                 middle.extend((spine,right))
             endpoints = [src,*middle,dst]
             path = tuple(self.roce_edges[a,b] for a,b in zip(endpoints,endpoints[1:]))
+        elif self.family == "gpu":
+            cfg = self.config["layout"]
+            server = cfg["server_size"]
+            if src // server == dst // server:
+                nvswitch = -1 - src // server
+                path = (self.nvlink_edges[src, nvswitch], self.nvlink_edges[nvswitch, dst])
+            else:
+                servers = self.slots // server
+                per_leaf = server * cfg["servers_per_leaf"]
+                left = -1 - servers - src // per_leaf
+                right = -1 - servers - dst // per_leaf
+                middle = [left]
+                if left != right:
+                    leaves = ceil(servers / cfg["servers_per_leaf"])
+                    spine = -1 - servers - leaves - (src + dst) % cfg["spines"]
+                    middle.extend((spine, right))
+                endpoints = [src, *middle, dst]
+                path = tuple(self.ib_edges[a, b] for a, b in zip(endpoints, endpoints[1:]))
         elif self.family == "tpu":
             path = self._dor(src,dst)
         else:

@@ -7,7 +7,7 @@ from .composite_memory import LocalMemoryPath, ResidentMemoryPath
 from .metrics import attach_timing_breakdowns
 from .operator_result import ActionSpec, NativeResult
 from .vector import tile_groups, positive
-from .vector_resources import ascend_services, tpu_services, resident_services
+from .vector_resources import ascend_services, gpu_services, tpu_services, resident_services
 
 
 def make_path(arch, spec, execution, mode, live_bytes, capacity, allocation, tile_elements, transfer_size):
@@ -24,13 +24,24 @@ def make_path(arch, spec, execution, mode, live_bytes, capacity, allocation, til
         provenance = deepcopy(native.parameters)
         rates = {"mem_read_bpc": services.read_bpc, "mem_write_bpc": services.write_bpc, "stream_bpc": services.stream_bpc}
     else:
-        local = "ub" if arch == "ascend" else "vmem"
-        local_capacity = spec.capacities["UB"] if arch == "ascend" else int(positive(spec.values["vmem_usable_bytes"], "vmem_usable_bytes"))
+        if arch == "ascend":
+            local, local_scope = "ub", "core"
+            local_capacity = spec.capacities["UB"]
+            services = ascend_services(spec, execution, timed)
+            clock = None if spec.clock_ghz is None else Fraction(str(spec.clock_ghz)) * 10**9
+        elif arch in {"h100", "a100"}:
+            local, local_scope = "smem", "sm"
+            local_capacity = spec.capacities["SMEM"]
+            services = gpu_services(spec, timed)
+            clock = None if spec.clock_ghz is None else Fraction(str(spec.clock_ghz)) * 10**9
+        else:
+            local, local_scope = "vmem", "tensorcore"
+            local_capacity = int(positive(spec.values["vmem_usable_bytes"], "vmem_usable_bytes"))
+            services = tpu_services(spec, timed)
+            clock = spec.values["clock_hz"]
         tile, _ = tile_groups(transfer_size, tile_elements, execution, local_capacity)
-        services = ascend_services(spec, execution, timed) if arch == "ascend" else tpu_services(spec, timed)
-        clock = (None if spec.clock_ghz is None else Fraction(str(spec.clock_ghz)) * 10**9) if arch == "ascend" else spec.values["clock_hz"]
         memory = {"hbm": {"scope": "chip", "capacity_bytes": capacity, "peak_bytes": live_bytes},
-                  local: {"scope": "core" if arch == "ascend" else "tensorcore", "capacity_bytes": local_capacity, "allocated_bytes": tile}}
+                  local: {"scope": local_scope, "capacity_bytes": local_capacity, "allocated_bytes": tile}}
         provenance = spec.provenance()
         rates = {"hbm_bpc": services.hbm_bpc, "local_read_bpc": services.read_bpc, "local_write_bpc": services.write_bpc}
     kwargs = dict(spec=native, timed=timed, tile=tile,

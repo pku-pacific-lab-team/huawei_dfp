@@ -10,6 +10,10 @@ PROFILES = {
     "tsp": ("single_hem", "local_MEM", {"row_pipeline"}, {"background"}, set()),
     "cim_tsp": ("single_hem", "local_MEM", {"static_wave_pipeline"}, {"serialized", "background"},
                 {"local_pipeline", "context_switch"}),
+    "h100": ("single_sm", "HBM", {"resource_pipeline"}, {"serialized"},
+             {"compute_startup", "transfer_startup"}),
+    "a100": ("single_sm", "HBM", {"resource_pipeline"}, {"serialized"},
+             {"compute_startup", "transfer_startup"}),
 }
 
 
@@ -18,7 +22,7 @@ def read_execution(raw, architecture):
               "weight_load_overlap", "fixed_latency_cycles", "rules"}
     if architecture == "tpu":
         fields.update(("cmem_mode", "cmem_groups_mn", "cmem_buffer_slots"))
-    if architecture == "ascend":
+    if architecture in {"ascend", "h100", "a100"}:
         fields.add("l2")
     if not isinstance(raw, dict) or set(raw) != fields:
         raise ValueError("execution: explicit execution policy fields required")
@@ -54,6 +58,8 @@ def read_execution(raw, architecture):
         "tpu": {"fill_drain", "output_blocks", "input_sharing"},
         "tsp": {"inter_tile_overlap", "mem_read_write"},
         "cim_tsp": {"mapping", "wave_barrier", "mem_read_write"},
+        "h100": {"route_resources"},
+        "a100": {"route_resources"},
     }[architecture]
     if not isinstance(rules, dict) or set(rules) != expected:
         raise ValueError("execution.rules: unsupported rule fields")
@@ -74,7 +80,7 @@ def read_execution(raw, architecture):
         raw = {**raw, "rules": rules}
     if architecture in fixed and rules != fixed[architecture]:
         raise ValueError("execution.rules: unsupported analytical policy")
-    if architecture == "ascend":
+    if architecture in {"ascend", "h100", "a100"}:
         l2 = {"mode": "panel_lru", "initial_state": "cold",
               "capacity_policy": "equal_partition_all_capacity",
               "bandwidth_policy": "equal_partition_no_borrow",
@@ -82,11 +88,16 @@ def read_execution(raw, architecture):
               "miss_pipeline": "fetch_fill_read_serial", "request_order": "program_order"}
         if raw["l2"] != l2:
             raise ValueError("execution.l2: explicit supported panel-LRU policies required")
-        if type(rules["default_l1_k"]) is not int or rules["default_l1_k"] <= 0 or rules["default_l1_k"] % 32:
+        if architecture == "ascend" and (type(rules["default_l1_k"]) is not int or rules["default_l1_k"] <= 0 or rules["default_l1_k"] % 32):
             raise ValueError("execution.rules.default_l1_k must align to K32")
         routes = rules["route_resources"]
-        if not isinstance(routes, dict) or set(routes) != {"hbm_to_l2", "l2_fill", "l2_to_l1", "hbm_to_l1", "l1_l0a", "l1_l0b", "compute", "l0c_ub", "ub_to_hbm"}:
-            raise ValueError("execution.rules.route_resources: expected all nine stages including L2")
+        expected_routes = (
+            {"hbm_to_l2", "l2_fill", "l2_to_l1", "hbm_to_l1", "l1_l0a", "l1_l0b", "compute", "l0c_ub", "ub_to_hbm"}
+            if architecture == "ascend"
+            else {"hbm_to_l2", "l2_fill", "l2_to_smem", "hbm_to_smem", "smem_to_tc", "compute", "rf_to_smem", "smem_to_hbm"}
+        )
+        if not isinstance(routes, dict) or set(routes) != expected_routes:
+            raise ValueError("execution.rules.route_resources: expected all stages including L2")
         if any(not isinstance(v, list) or not v or
                any(not isinstance(r, str) or not r for r in v) or len(set(v)) != len(v) for v in routes.values()):
             raise ValueError("execution.rules.route_resources: invalid resource list")

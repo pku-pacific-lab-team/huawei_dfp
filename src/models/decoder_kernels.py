@@ -39,6 +39,7 @@ class LocalCost:
     tile_details: dict | None = None
     arithmetic_cycles: int = 0
     control_cycles: int = 0
+    shared_a_hbm_bytes: int = 0
 
 
 @dataclass(frozen=True)
@@ -77,7 +78,7 @@ class DecoderKernels:
             self.stripe = len(self.allocation.slices)
             self.capacity = native.mem_slice_capacity_bytes * self.stripe
             self.clock = native.clock_freq_ghz and native.clock_freq_ghz * 1e9
-        elif arch == "ascend":
+        elif arch in ("ascend", "h100", "a100"):
             self.capacity = spec.chip["hbm_usable_bytes"]
             self.clock = spec.clock_ghz and spec.clock_ghz * 1e9
         else:
@@ -101,11 +102,13 @@ class DecoderKernels:
     def kernel(self, kind, *args):
         return KernelCall(kind, args)
 
-    def resolve(self, call, tile=None):
+    def resolve(self, call, tile=None, *, shared_a_units=1):
         if call.phase is not None:
             return self.norm_run(call.kind, *call.args, tile=tile)[call.phase]
         if call.weight_residency is not None:
             return self.local_run(call.kind, *call.args, tile=tile, weight_residency=call.weight_residency)
+        if shared_a_units > 1 and call.kind == "gemm" and self.arch in ("ascend", "a100", "h100"):
+            return self.local_run(call.kind, *call.args, tile=tile, shared_a_units=shared_a_units)
         return self.local_run(call.kind, *call.args, tile=tile)
 
     def size(self, n):
@@ -120,7 +123,7 @@ class DecoderKernels:
         return LocalCost(result.cycle_count, result.action_ledger.counts_dict(), scratch, private, macs,
                          arithmetic_cycles=result.arithmetic_cycles, control_cycles=result.control_cycles)
 
-    def _kernel(self, kind, *dims, tile=None, weight_residency=None):
+    def _kernel(self, kind, *dims, tile=None, weight_residency=None, shared_a_units=1):
         arch, spec, mode = self.arch, self.spec, self.mode
         if kind == "gemm":
             op = Gemm(*dims)
@@ -133,9 +136,14 @@ class DecoderKernels:
                 policy["report_weight_buffer"] = True
             if weight_residency is not None:
                 policy["weight_residency"] = weight_residency
+            use_shared_a = shared_a_units > 1 and arch in ("ascend", "a100", "h100")
+            if use_shared_a:
+                policy["shared_a_units"] = shared_a_units
             record_tile = arch == "tpu" and mode == "timing" and tile is not None
-            result = simulate_gemm(op, arch, spec, mode=mode, include_details=record_tile, **policy)
+            result = simulate_gemm(op, arch, spec, mode=mode, include_details=record_tile or use_shared_a, **policy)
             cost = self._cost(result, macs=op.useful_macs)
+            if use_shared_a:
+                cost.shared_a_hbm_bytes = result.native_report["cache"]["shared_a_hbm_bytes"]
             if record_tile:
                 report = result.native_report
                 plan = report["counting_policy"]["selected"]

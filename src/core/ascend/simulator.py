@@ -26,11 +26,13 @@ class AscendSimulator:
         self.spec = spec
 
     def simulate(self, workload, mode="count", tile=None, l1_k=None,
-                 *, buffers=None, trace=False):
+                 *, buffers=None, trace=False, shared_a_units=1):
         if workload.data_format != "INT8" or workload.accumulation_dtype != "INT32" or workload.output_dtype != "INT32":
             raise ValueError("Ascend supports INT8 inputs / INT32 accumulation and output only; use --format INT8")
         if mode not in {"count", "timing"}:
             raise ValueError("mode must be count or timing")
+        if type(shared_a_units) is not int or shared_a_units < 1:
+            raise ValueError("shared_a_units must be a positive integer")
         execution = self.spec.execution
         tile = tuple(execution["default_tile_mkn"]) if tile is None else tile
         l1_k = execution["rules"]["default_l1_k"] if l1_k is None else l1_k
@@ -45,7 +47,16 @@ class AscendSimulator:
             rate, routes, parameters = _timing_inputs(spec)
         spec.require_count_capacities()
         plan = make_plan(workload, spec.capacities, spec.chip["hbm_usable_bytes"], tile, l1_k)
-        cache = PanelCache(spec.l2_capacity())
+        chip_l2_bytes = spec.chip["l2_bytes"]
+        a_strip_bytes = align_up(min(plan.m, workload.M), 16) * align_up(workload.K, 32)
+        shared_a_l2 = shared_a_units > 1 and a_strip_bytes <= chip_l2_bytes // 2
+        l2_capacity = (
+            max(0, spec.l2_capacity() - math.ceil(a_strip_bytes / shared_a_units))
+            if shared_a_l2 else spec.l2_capacity()
+        )
+        cache = PanelCache(l2_capacity)
+        seen_shared_a = set()
+        shared_a_hbm_bytes = 0
         input_tail = None
         allocation = buffer_slots(plan, spec.capacities, buffers)
         released = {name: [None] * entry["slots"] for name, entry in allocation.items() if name != "L1"}
@@ -56,17 +67,33 @@ class AscendSimulator:
         macs = active_macs = compute_cycles = output_tiles = compute_blocks = 0
         panels = chunks = 0
 
-        def transfer(route, size, dependencies=(), **coordinates):
+        def transfer(route, size, dependencies=(), *, service_size=None, **coordinates):
             # 每次搬运分别向上取整；先合并 byte 再取整会少计小传输的服务周期。
             stages[route]["bytes"] += size
             stages[route]["transfers"] += 1
             if timed:
-                service = math.ceil(size / routes[route]) + execution["fixed_latency_cycles"]["transfer_startup"]
+                payload = size if service_size is None else service_size
+                service = math.ceil(payload / routes[route]) + execution["fixed_latency_cycles"]["transfer_startup"]
                 stages[route]["cycles"] += service
                 return schedule.add(route, service, dependencies, bytes=size, **coordinates)
 
         def load_input(key, size, slot_readers, **coordinates):
-            nonlocal input_tail
+            nonlocal input_tail, shared_a_hbm_bytes
+            if shared_a_l2 and coordinates.get("operand") == "A":
+                first_miss = key not in seen_shared_a
+                state = "miss" if first_miss else "hit"
+                coords = {**coordinates, "cache_status": state, "cache_key": list(key), "shared_a_l2": True}
+                dependencies = [*slot_readers, input_tail]
+                if first_miss:
+                    seen_shared_a.add(key)
+                    shared_a_hbm_bytes += size
+                    amortized = Fraction(size, shared_a_units)
+                    fetch = transfer("hbm_to_l2", size, dependencies, service_size=amortized, **coords)
+                    fill = transfer("l2_fill", size, [fetch], service_size=amortized, **coords)
+                    dependencies = [fill]
+                loaded = transfer("l2_to_l1", size, dependencies, **coords)
+                input_tail = loaded
+                return loaded
             state = cache.access(key, size)
             coords = {**coordinates, "cache_status": state, "cache_key": list(key)}
             # Program-order completion makes logical LRU decisions match the
@@ -180,6 +207,8 @@ class AscendSimulator:
                        "output_tiles": output_tiles, "logical_output_bytes": 4 * workload.M * workload.N},
             "stages": stages,
             "cache": {"model": "operand_panel_lru", "status": "assumed", **cache.summary(),
+                      "shared_a_units": shared_a_units, "shared_a_l2": shared_a_l2,
+                      "shared_a_hbm_bytes": shared_a_hbm_bytes,
                       "accounting": "miss_bytes = HBM reads including oversize bypass; read_bytes = all cached input requests; fill_bytes = allocated misses. Rates are byte/request weighted, not cache-line hit rates."},
             "memory": {
                 **{name: {"scope": "core", "capacity_bytes": spec.capacities[name],

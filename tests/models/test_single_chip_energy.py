@@ -102,6 +102,21 @@ class SingleChipEnergyTest(unittest.TestCase):
                              {("ascend", 1), ("ascend", 8), ("cim_tsp", 1), ("cim_tsp", 8)})
             self.assertEqual(len(FFN_PRESETS), 2)
 
+    def test_shared_l2_deduplicates_activation_hbm_reads_across_cores(self):
+        # At batch=64 on LLaMA3-8B FFN, input A (256 KiB / 896 KiB) easily fits in shared L2
+        # (32/40/50 MiB), so chip-wide HBM read for each projection equals 1*A + 1*B, not U*A + B.
+        for arch in ("ascend", "a100", "h100"):
+            with self.subTest(arch=arch):
+                report = run_single_chip_ffn(arch, load_hardware(arch), workload="llama3_8b_ffn",
+                                             batch=64, decode_steps=1, auto_tile=True)
+                nodes = {n["id"]: n for n in report["profiles"]["p0"]["nodes"]}
+                self.assertEqual(nodes["ffn.gate"]["action_counts"]["hbm_read_bytes"]["count"],
+                                 64 * 4096 + 4096 * 14336)
+                self.assertEqual(nodes["ffn.down"]["action_counts"]["hbm_read_bytes"]["count"],
+                                 64 * 14336 + 14336 * 4096)
+                self.assertGreater(nodes["ffn.down"]["action_counts"]["l2_read_bytes"]["count"],
+                                   nodes["ffn.down"]["action_counts"]["hbm_read_bytes"]["count"])
+
 
 if __name__ == "__main__":
     unittest.main()
