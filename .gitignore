@@ -75,16 +75,13 @@ venv.bak/
 # Project specific
 *.png
 /deliverables/phase2/*
-!/deliverables/phase2/simulator-architecture.png
-!/deliverables/phase2/latency-64.png
-!/deliverables/phase2/latency-8.png
-!/deliverables/phase2/breakdown-64.png
-!/deliverables/phase2/breakdown-8.png
-!/deliverables/phase2/ffn-energy.png
-!/deliverables/phase2/figure-data-64.json
-!/deliverables/phase2/figure-data-8.json
-!/deliverables/phase2/macro-area-reference.json
-!/deliverables/phase2/table-data.json
+!/deliverables/phase2/*.md
+!/deliverables/phase2/v1/
+/deliverables/phase2/v1/*
+!/deliverables/phase2/v1/*.png
+!/deliverables/phase2/v2/
+/deliverables/phase2/v2/*
+!/deliverables/phase2/v2/*.png
 *.jpg
 *.jpeg
 *.gif
