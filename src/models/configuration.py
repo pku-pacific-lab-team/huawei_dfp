@@ -16,6 +16,17 @@ def _hardware(kernels):
             "vector": spec.vector_parameters,
             "transfers": spec.local_routes,
         }
+    if arch in ("h100", "a100"):
+        return {
+            "clock_freq_ghz": spec.clock_ghz,
+            "chip": {**spec.chip, "architectural_sms": spec.architectural_sms},
+            "memory": {name: {"usable_bytes": size, "physical_bytes": spec.physical_capacities[name]}
+                       for name, size in spec.capacities.items()},
+            "tensor_core": {key: spec.parameters["tensor_core." + key].value
+                            for key in ("units_per_sm", "m", "k", "n", "macs_per_cycle")},
+            "vector": spec.vector_parameters,
+            "transfers": spec.transfers,
+        }
     if arch == "tpu":
         return spec.values
 

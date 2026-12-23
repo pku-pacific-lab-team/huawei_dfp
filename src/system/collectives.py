@@ -46,7 +46,10 @@ def rounds(event, mapping, group_size, fabric=None):
         for r in ranks:
             groups[mapping[r]//group_size].append(r)
         if len(groups) == 1:
-            if fabric is not None and fabric.family == "tsp" and fabric.config["layout"]["local_topology"] == "clique":
+            if fabric is not None and (
+                (fabric.family == "tsp" and fabric.config["layout"]["local_topology"] == "clique")
+                or fabric.family == "gpu"
+            ):
                 # Each owner reduces its word stripe, then sends that stripe back to peers.
                 n = len(ranks)
                 parts = [(r,4*((size//4)//n + (i < (size//4)%n))) for i,r in enumerate(ranks)]
@@ -55,6 +58,42 @@ def rounds(event, mapping, group_size, fabric=None):
                 return
             yield from _ring(ranks, size)
             return
+        if fabric is not None and fabric.family == "gpu":
+            ordered_groups = [groups[k] for k in sorted(groups)]
+            per_node = len(ordered_groups[0])
+            if per_node > 1 and all(len(g) == per_node for g in ordered_groups):
+                # Rail-parallel hierarchical All-Reduce:
+                # 1) Intra-node NVSwitch Reduce-Scatter across S local GPUs
+                # 2) Inter-node S-rail parallel Ring All-Reduce over NDR IB
+                # 3) Intra-node NVSwitch All-Gather
+                words = size // 4
+                stripes = [4 * (words // per_node + (r < words % per_node)) for r in range(per_node)]
+                rs_round = [
+                    (group[src_i], group[rail], stripes[rail], stripes[rail] // 4)
+                    for group in ordered_groups
+                    for rail in range(per_node) if stripes[rail]
+                    for src_i in range(per_node) if src_i != rail
+                ]
+                if rs_round:
+                    yield rs_round
+                rail_rings = [
+                    list(_ring([group[rail] for group in ordered_groups], stripes[rail]))
+                    for rail in range(per_node) if stripes[rail]
+                ]
+                if rail_rings:
+                    for step_rounds in zip(*rail_rings, strict=True):
+                        combined = [transfer for ring_round in step_rounds for transfer in ring_round]
+                        if combined:
+                            yield combined
+                ag_round = [
+                    (group[rail], group[dst_i], stripes[rail], 0)
+                    for group in ordered_groups
+                    for rail in range(per_node) if stripes[rail]
+                    for dst_i in range(per_node) if dst_i != rail
+                ]
+                if ag_round:
+                    yield ag_round
+                return
         tree = []
         stride = 1
         while stride < max(map(len, groups.values())):

@@ -1,6 +1,7 @@
 """Load the four architecture profiles and describe their chip resource shares."""
 from ..runtime.backends import BACKENDS, get_backend
 from ..utils.ascend_config import AscendConfigLoader
+from ..utils.gpu_config import GPUConfigLoader
 from ..utils.tpu_config import TPUConfigLoader
 from ..utils.tsp_config import TSPConfigLoader
 from ..utils.cim_tsp_config import TSPCIMConfigLoader
@@ -11,6 +12,10 @@ def load_hardware(architecture):
         raise ValueError(f"Unsupported architecture: {architecture}")
     if architecture == "ascend":
         return AscendConfigLoader().load_hardware()
+    if architecture == "h100":
+        return GPUConfigLoader().load_hardware("h100_reference.json")
+    if architecture == "a100":
+        return GPUConfigLoader().load_hardware("a100_reference.json")
     if architecture == "tpu":
         return TPUConfigLoader().load_hardware()
     loader = TSPCIMConfigLoader() if architecture == "cim_tsp" else TSPConfigLoader()
@@ -23,6 +28,11 @@ def chip_resources(architecture, spec):
     if architecture == "ascend":
         unit = "ai_core"
         units = spec.architectural_cores
+        rates = {"hbm_bytes_per_second": spec.chip["hbm_bandwidth_bytes_per_second"],
+                 "l2_bytes_per_cycle": spec.chip["l2_bytes_per_cycle"]}
+    elif architecture in ("h100", "a100"):
+        unit = "sm"
+        units = spec.architectural_sms
         rates = {"hbm_bytes_per_second": spec.chip["hbm_bandwidth_bytes_per_second"],
                  "l2_bytes_per_cycle": spec.chip["l2_bytes_per_cycle"]}
     elif architecture == "tpu":

@@ -134,7 +134,7 @@ class OpResult:
             if "matrix_compute" in services:
                 compute = services["matrix_compute"]
                 control = services.get("matrix_fill_drain", 0)
-            elif architecture == "ascend" and "compute_cycles" in timing:
+            elif architecture in {"ascend", "h100", "a100"} and "compute_cycles" in timing:
                 compute = timing["compute_cycles"]
             else:
                 compute = elapsed.get("compute", 0) + elapsed.get("vector_compute", 0)
@@ -165,7 +165,7 @@ class OpResult:
             "resource_requirements": deepcopy(self.resource_requirements),
             "action_counts": self.action_ledger.counts_dict(),
             "coverage": {
-                "offchip_memory": "native_payload_counts" if self.architecture in {"ascend", "tpu"} else "outside_native_boundary",
+                "offchip_memory": "native_payload_counts" if self.architecture in {"ascend", "tpu", "h100", "a100"} else "outside_native_boundary",
                 "interconnect": "onchip_streams_only" if self.architecture in {"tsp", "cim_tsp"} else "not_modeled",
                 "physical_memory_transactions": "not_modeled",
             },

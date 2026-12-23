@@ -1,0 +1,9 @@
+{
+  "process_nm": 12,
+  "activation_bits": 4,
+  "weight_bits": 4,
+  "clock_hz": 800000000,
+  "tops_per_mm2": 41.6,
+  "measurement_source": "https://doi.org/10.1109/VLSITechnologyandCir46769.2022.9830438",
+  "normalization_source": "https://patents.google.com/patent/US12482520B2/en#description"
+}

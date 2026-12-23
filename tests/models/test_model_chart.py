@@ -89,9 +89,9 @@ class ModelChartTests(unittest.TestCase):
             bb, full, comparison = plot_system_matrices(out, out/"backbone", out/"full")
             for path_to_chart in (bb, full, comparison):
                 self.assertIn("固定分块", ElementTree.parse(path_to_chart).find("{*}title").text)
-            self.assertEqual([float(r.get("data-us-per-step")) for r in bars(bb)], [1500]*8)
-            self.assertEqual([float(r.get("data-us-per-step")) for r in bars(full)], [2200]*8)
-            self.assertEqual(len(bars(comparison)), 16)
+            self.assertEqual([float(r.get("data-us-per-step")) for r in bars(bb)], [1500]*(2*len(ARCHITECTURES)))
+            self.assertEqual([float(r.get("data-us-per-step")) for r in bars(full)], [2200]*(2*len(ARCHITECTURES)))
+            self.assertEqual(len(bars(comparison)), 4*len(ARCHITECTURES))
             for bar in bars(comparison):
                 expected = 2200 if bar.get("data-series")=="full" else (
                     1500 if bar.get("data-model")=="llama3_70b" else 1500*61/4)

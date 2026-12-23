@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "model": "h100_analytical",
+  "clock_freq_ghz": {
+    "value": 1,
+    "unit": "GHz",
+    "scope": "sm"
+  },
+  "memory": {
+    "SMEM": {
+      "physical_bytes": {
+        "value": 262144,
+        "unit": "byte",
+        "scope": "sm"
+      },
+      "usable_bytes": {
+        "value": 233472,
+        "unit": "byte",
+        "scope": "sm"
+      }
+    },
+    "RF": {
+      "physical_bytes": {
+        "value": 262144,
+        "unit": "byte",
+        "scope": "sm"
+      },
+      "usable_bytes": {
+        "value": 262144,
+        "unit": "byte",
+        "scope": "sm"
+      }
+    }
+  },
+  "tensor_core": {
+    "units_per_sm": {
+      "value": 4,
+      "unit": "unit",
+      "scope": "sm"
+    },
+    "m": {
+      "value": 16,
+      "unit": "element",
+      "scope": "sm"
+    },
+    "k": {
+      "value": 32,
+      "unit": "element",
+      "scope": "sm"
+    },
+    "n": {
+      "value": 8,
+      "unit": "element",
+      "scope": "sm"
+    },
+    "macs_per_cycle": {
+      "value": 4096,
+      "unit": "MAC/cycle",
+      "scope": "sm"
+    }
+  },
+  "vector": {
+    "base_ops_per_cycle": {
+      "value": 128,
+      "unit": "op/cycle",
+      "scope": "sm"
+    },
+    "int32_add_cost": {
+      "value": 2,
+      "unit": "equivalent_op/op",
+      "scope": "sm"
+    },
+    "fp32_basic_op_cost": {
+      "value": 1,
+      "unit": "equivalent_op/op",
+      "scope": "sm"
+    },
+    "fp32_exp_cost": {
+      "value": 15,
+      "unit": "equivalent_op/op",
+      "scope": "sm"
+    },
+    "fp32_rsqrt_cost": {
+      "value": 12,
+      "unit": "equivalent_op/op",
+      "scope": "sm"
+    }
+  },
+  "transfers": {
+    "smem_read_bpc": {
+      "value": 128,
+      "unit": "byte/cycle",
+      "scope": "sm"
+    },
+    "smem_write_bpc": {
+      "value": 128,
+      "unit": "byte/cycle",
+      "scope": "sm"
+    }
+  },
+  "chip": {
+    "architectural_sms": {
+      "value": 132,
+      "unit": "sm",
+      "scope": "chip"
+    },
+    "l2_bytes": {
+      "value": 52428800,
+      "unit": "byte",
+      "scope": "chip"
+    },
+    "l2_bytes_per_cycle": {
+      "value": 6554,
+      "unit": "byte/cycle",
+      "scope": "chip"
+    },
+    "hbm_physical_bytes": {
+      "value": 80000000000,
+      "unit": "byte",
+      "scope": "chip"
+    },
+    "hbm_usable_bytes": {
+      "value": 80000000000,
+      "unit": "byte",
+      "scope": "chip"
+    },
+    "hbm_bandwidth_bytes_per_second": {
+      "value": 3350000000000,
+      "unit": "byte/s",
+      "scope": "chip"
+    }
+  },
+  "execution": {
+    "scope": "single_sm",
+    "resident_boundary": "HBM",
+    "schedule": "resource_pipeline",
+    "default_tile_mkn": [
+      64,
+      128,
+      64
+    ],
+    "buffer_slots": 2,
+    "weight_load_overlap": "serialized",
+    "fixed_latency_cycles": {
+      "compute_startup": 0,
+      "transfer_startup": 0
+    },
+    "rules": {
+      "route_resources": {
+        "hbm_to_l2": [
+          "tma_load",
+          "hbm"
+        ],
+        "l2_fill": [
+          "tma_load",
+          "l2"
+        ],
+        "l2_to_smem": [
+          "tma_load",
+          "l2",
+          "smem"
+        ],
+        "hbm_to_smem": [
+          "tma_load",
+          "hbm",
+          "smem"
+        ],
+        "smem_to_tc": [
+          "smem_ld",
+          "smem"
+        ],
+        "compute": [
+          "tensor_core"
+        ],
+        "rf_to_smem": [
+          "epilogue",
+          "smem"
+        ],
+        "smem_to_hbm": [
+          "tma_store",
+          "hbm",
+          "smem"
+        ]
+      }
+    },
+    "l2": {
+      "mode": "panel_lru",
+      "initial_state": "cold",
+      "capacity_policy": "equal_partition_all_capacity",
+      "bandwidth_policy": "equal_partition_no_borrow",
+      "output_policy": "bypass",
+      "oversized_read_policy": "bypass_no_allocate",
+      "miss_pipeline": "fetch_fill_read_serial",
+      "request_order": "program_order"
+    }
+  }
+}

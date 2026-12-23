@@ -71,6 +71,39 @@
     },
     {
       "match": {
+        "architecture": [
+          "h100",
+          "a100"
+        ],
+        "category": "matrix",
+        "component": "tensorcore",
+        "name": "active_mac",
+        "dtype": "INT8xINT8->INT32",
+        "unit": "MAC",
+        "basis": "padded"
+      },
+      "boundary": "digital_mac",
+      "target": {
+        "action": "int8_mac"
+      }
+    },
+    {
+      "match": {
+        "architecture": [
+          "h100",
+          "a100"
+        ],
+        "category": "matrix",
+        "component": "tensorcore",
+        "name": "mac",
+        "dtype": "INT8xINT8->INT32",
+        "unit": "MAC",
+        "basis": "padded"
+      },
+      "disposition": "diagnostic"
+    },
+    {
+      "match": {
         "architecture": "tsp",
         "category": "matrix",
         "component": "mxm",
@@ -348,8 +381,49 @@
     {
       "match": {
         "architecture": [
+          "h100",
+          "a100"
+        ],
+        "category": "onchip_memory",
+        "component": "l2",
+        "name": [
+          "read",
+          "write"
+        ],
+        "unit": "byte",
+        "basis": "logical"
+      },
+      "boundary": "sram",
+      "target": {}
+    },
+    {
+      "match": {
+        "architecture": [
+          "h100",
+          "a100"
+        ],
+        "category": "onchip_memory",
+        "component": "smem",
+        "name": [
+          "read",
+          "write"
+        ],
+        "unit": "byte",
+        "basis": [
+          "logical",
+          "padded"
+        ]
+      },
+      "boundary": "sram",
+      "target": {}
+    },
+    {
+      "match": {
+        "architecture": [
           "ascend",
-          "tpu"
+          "tpu",
+          "h100",
+          "a100"
         ],
         "category": "offchip_memory",
         "component": "hbm",

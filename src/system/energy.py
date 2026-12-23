@@ -46,7 +46,7 @@ class LinkTraffic:
                 coords = zip(fabric.coords(a), fabric.coords(b), cube)
                 if any(y < x or x // width != y // width for x, y, width in coords):
                     self.tpu_exclusions[cable] = "TPU ICI wrap or cross-cube edge"
-        elif fabric.family == "ascend":
+        elif fabric.family in ("ascend", "gpu"):
             self.slots_per_leaf = layout["server_size"] * layout["servers_per_leaf"]
 
     def record(self, row):
@@ -56,10 +56,11 @@ class LinkTraffic:
         reason = None
         if medium == "ici":
             reason = self.tpu_exclusions.get(row["link"] // 2)
-        elif medium == "roce":
+        elif medium in ("roce", "ib"):
             start, end = (self.rank_map[row[k]] // self.slots_per_leaf for k in ("src_rank", "dst_rank"))
             if start != end:
-                reason = "Ascend RoCE path traverses multiple leaves"
+                reason = ("GPU IB path traverses multiple leaves" if medium == "ib"
+                          else "Ascend RoCE path traverses multiple leaves")
         counts = self.by_medium[medium][reason]
         counts["payload_byte_hops"] += row["bytes"]
         if self.tsp_frames:

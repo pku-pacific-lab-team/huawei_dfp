@@ -1,0 +1,48 @@
+{
+  "family": "gpu",
+  "layout": {
+    "server_size": 8,
+    "servers_per_leaf": 8,
+    "spines": 4
+  },
+  "bandwidth": {
+    "nvlink": {
+      "value": 300,
+      "unit": "GB/s"
+    },
+    "ib": {
+      "value": 25,
+      "unit": "GB/s"
+    }
+  },
+  "parameters": {
+    "efficiency": {
+      "value": 0.8,
+      "unit": "fraction"
+    },
+    "startup_ns": {
+      "value": 200,
+      "unit": "ns"
+    },
+    "flight_ns": {
+      "value": 80,
+      "unit": "ns"
+    },
+    "ib_flight_ns": {
+      "value": 1000,
+      "unit": "ns"
+    },
+    "endpoint_gbps": {
+      "value": 300,
+      "unit": "GB/s"
+    },
+    "reduce_adds_ns": {
+      "value": 16,
+      "unit": "INT32 adds/ns"
+    },
+    "packet_bytes": {
+      "value": 32768,
+      "unit": "B"
+    }
+  }
+}

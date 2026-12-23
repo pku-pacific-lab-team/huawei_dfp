@@ -1,4 +1,4 @@
-"""Run single-chip SwiGLU FFN energy comparison across the four architectures at 12nm / 1GHz."""
+"""Run single-chip SwiGLU FFN energy comparison across all six architectures at 12nm / 1GHz."""
 
 import argparse
 import csv

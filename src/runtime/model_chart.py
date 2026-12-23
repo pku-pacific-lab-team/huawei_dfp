@@ -1,4 +1,4 @@
-"""System latency charts for the four Decode simulators."""
+"""System latency charts for the six Decode simulators."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,8 +6,14 @@ from math import ceil, floor, isfinite, log10
 from xml.sax.saxutils import escape
 
 
-
-ARCHITECTURES = {"ascend": "Ascend", "tpu": "TPU", "tsp": "TSP", "cim_tsp": "CIM-TSP"}
+ARCHITECTURES = {
+    "ascend": "Ascend",
+    "tpu": "TPU",
+    "a100": "A100",
+    "h100": "H100",
+    "tsp": "TSP",
+    "cim_tsp": "CIM-TSP",
+}
 MODELS = {"llama3_70b": ("LLaMA3-70B", "#2465a8"), "deepseek_r1": ("DeepSeek-R1", "#c45c21")}
 
 
@@ -176,15 +182,15 @@ def _cycle_svg(cycles, requests, backbone, auto_tile):
                     f'<text x="76" y="{row+5:.2f}" text-anchor="end" font-size="14">10'
                     f'<tspan dy="-6" font-size="10">{exponent}</tspan></text>'])
     for group, (arch, label) in enumerate(ARCHITECTURES.items()):
-        center = 216 + 260 * group
-        svg.append(f'<text x="{center}" y="524" text-anchor="middle" font-size="18" font-weight="600">{label}</text>')
+        center = 166 + 168 * group
+        svg.append(f'<text x="{center}" y="524" text-anchor="middle" font-size="16" font-weight="600">{label}</text>')
         for index, (model, (name, color)) in enumerate(MODELS.items()):
             value = cycles[arch, model]
-            x = center - 56 + 112 * index
+            x = center - 34 + 68 * index
             row = y(log10(value))
-            svg.extend([f'<rect class="bar" x="{x-38}" y="{row:.2f}" width="76" height="{bottom-row:.2f}" fill="{color}">'
+            svg.extend([f'<rect class="bar" x="{x-26}" y="{row:.2f}" width="52" height="{bottom-row:.2f}" fill="{color}">'
                         f'<title>{label} · {name} · {value:,} cycles</title></rect>',
-                        f'<text x="{x}" y="{row-9:.2f}" text-anchor="middle" font-size="14">{value:,}</text>'])
+                        f'<text x="{x}" y="{row-9:.2f}" text-anchor="middle" font-size="12">{value:,}</text>'])
     svg.append('</g></svg>')
     return "\n".join(svg) + "\n"
 

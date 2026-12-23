@@ -34,7 +34,7 @@ class Execution:
         else:
             if mem_slices is not None or streams is not None or reserved_bytes != 0 or hemisphere != 0:
                 raise ValueError("MEM allocation options require TSP or CIM-TSP")
-            self.capacity = int(positive(spec.chip["hbm_usable_bytes"] if arch == "ascend" else spec.values["hbm_usable_bytes"], "HBM capacity"))
+            self.capacity = int(positive(spec.chip["hbm_usable_bytes"] if arch in {"ascend", "h100", "a100"} else spec.values["hbm_usable_bytes"], "HBM capacity"))
             self.stripe = lambda size: size
         self.reserved = self.stripe(reserved_bytes)
         self.children, self.timeline = [], []

@@ -16,6 +16,16 @@
           "architecture": "tpu",
           "medium": "ici",
           "scope": "Electrical mesh edge within one 4x4x4 cube"
+        },
+        {
+          "architecture": "h100",
+          "medium": "nvlink",
+          "scope": "Intra-node NVLink 4 hop between GPU and NVSwitch"
+        },
+        {
+          "architecture": "a100",
+          "medium": "nvlink",
+          "scope": "Intra-node NVLink 3 hop between GPU and NVSwitch"
         }
       ]
     },
@@ -42,6 +52,16 @@
           "architecture": "ascend",
           "medium": "roce",
           "scope": "NPU-to-leaf or leaf-to-NPU hop on a two-hop, single-leaf path"
+        },
+        {
+          "architecture": "h100",
+          "medium": "ib",
+          "scope": "GPU-to-leaf or leaf-to-GPU NDR InfiniBand hop on a two-hop, single-leaf path"
+        },
+        {
+          "architecture": "a100",
+          "medium": "ib",
+          "scope": "GPU-to-leaf or leaf-to-GPU HDR InfiniBand hop on a two-hop, single-leaf path"
         }
       ]
     },

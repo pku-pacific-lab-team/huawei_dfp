@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def report_estimate(hw, conditions, *, reference=None):
-    ref = reference if reference is not None else json.loads((ROOT / "deliverables/phase2/macro-area-reference.json").read_bytes())
+    ref = reference if reference is not None else json.loads((ROOT / "configs/hardware/macro_area_reference.json").read_bytes())
     for key in ("clock_hz", "process_nm", "activation_bits", "weight_bits"):
         if type(ref.get(key)) is not int or ref[key] <= 0:
             raise ValueError(f"Invalid Macro reference {key}")

@@ -1,11 +1,11 @@
 [
   {
-    "system_dynamic_j": 7.673836025633663,
+    "system_dynamic_j": 4.593373333603984,
     "model": "llama3_70b",
     "architecture": "ascend",
     "active_chips": 64,
-    "system_ns": 9899093.333333338,
-    "dynamic_pj": 7583462780648.591,
+    "system_ns": 7978133.333332367,
+    "dynamic_pj": 4503000088618.912,
     "macs": 68620124160
   },
   {
@@ -36,12 +36,12 @@
     "macs": 68620124160
   },
   {
-    "system_dynamic_j": 0.38249727711365517,
+    "system_dynamic_j": 0.25155388032418097,
     "model": "deepseek_r1",
     "architecture": "ascend",
     "active_chips": 64,
-    "system_ns": 760209.8666666693,
-    "dynamic_pj": 379196974507.0717,
+    "system_ns": 647209.866666666,
+    "dynamic_pj": 248253577717.59747,
     "macs": 2413068288
   },
   {

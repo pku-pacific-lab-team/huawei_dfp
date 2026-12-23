@@ -80,11 +80,19 @@ class BlockGraph:
         cycles, macs, active, control = 0, 0, 0, 0
         for label, runs, repeats in phases:
             elapsed = wave_active = wave_control = 0
+            shared_a_units = 1
+            if self.k.arch in ("ascend", "a100", "h100") and label in ("local_gemm", "head_gemm", "grouped_head_gemm"):
+                active_calls = [c for c in runs if c is not None]
+                if (len(active_calls) > 1
+                        and all(c.kind == "gemm" for c in active_calls)
+                        and len({c.args[:2] for c in active_calls}) == 1):
+                    shared_a_units = len(active_calls)
+            wave_shared_a = []
             for i, call in enumerate(runs):
                 if call is None:
                     continue
                 try:
-                    run = self.k.resolve(call, tile)
+                    run = self.k.resolve(call, tile, shared_a_units=shared_a_units)
                     if tile is None and self.k.resident and run.scratch:
                         available = self.k.capacity - live_bytes[i] - call.extra_workspace
                         fallback = self.k.execution.policy["tile_elements"]
@@ -116,6 +124,13 @@ class BlockGraph:
                         entry.update(count=None, status="unavailable")
                     else:
                         entry["count"] += row["count"] * repeats
+                if run.shared_a_hbm_bytes:
+                    wave_shared_a.append(run.shared_a_hbm_bytes)
+            if shared_a_units > 1 and len(wave_shared_a) > 1:
+                dedup = (sum(wave_shared_a) - max(wave_shared_a)) * repeats
+                for key in ("hbm_read_bytes", "l2_fill_bytes"):
+                    if key in actions and actions[key]["count"] is not None:
+                        actions[key]["count"] -= dedup
             cycles += elapsed * repeats
             active += wave_active * repeats
             control += wave_control * repeats

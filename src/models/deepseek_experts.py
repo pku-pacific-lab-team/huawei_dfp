@@ -28,7 +28,7 @@ class R1Kernels(DecoderKernels):
         super().__init__(arch, spec, mode, config_dir=config_dir)
         self.router = router_spec(config, 1)
 
-    def _kernel(self, kind, *dims, tile=None):
+    def _kernel(self, kind, *dims, tile=None, weight_residency=None, shared_a_units=1):
         if kind == "route_phase":
             operation, reads, writes, n, reduction = dims
             op = self.router
@@ -54,7 +54,7 @@ class R1Kernels(DecoderKernels):
             )
             raw = block_moe.combine(op, path, self.execution, self.block, self.mode)
         else:
-            return super()._kernel(kind, *dims, tile=tile)
+            return super()._kernel(kind, *dims, tile=tile, weight_residency=weight_residency, shared_a_units=shared_a_units)
         return self._cost(
             adapt_native_result(op.spec, self.arch, raw), path.memory["resident_bytes"] if self.resident else 0
         )
